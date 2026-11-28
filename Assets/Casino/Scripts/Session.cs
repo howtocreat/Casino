@@ -1,0 +1,297 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using UnityEngine;
+
+namespace Casino
+{
+    [Serializable]
+    public sealed class RoundRecord
+    {
+        [SerializeField] private GameKind game;
+        [SerializeField] private long wagerCents;
+        [SerializeField] private long profitCents;
+        [SerializeField] private RoundOutcome outcome;
+        [SerializeField] private string choice;
+        [SerializeField] private string result;
+        [SerializeField] private string playedAtUtc;
+
+        public GameKind Game => game;
+        public decimal Wager => wagerCents / 100m;
+        public decimal Profit => profitCents / 100m;
+        public RoundOutcome Outcome => outcome;
+        public string Choice => choice;
+        public string Result => result;
+        public string PlayedAt => DateTimeOffset.Parse(playedAtUtc, CultureInfo.InvariantCulture)
+            .ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+
+        internal RoundRecord(RoundResult round, string choice, string result)
+        {
+            game = round.Game;
+            wagerCents = Session.ToCents(round.Wager);
+            profitCents = Session.ToCents(round.Profit);
+            outcome = round.Outcome;
+            this.choice = choice;
+            this.result = result;
+            playedAtUtc = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        }
+    }
+
+    internal sealed class Session
+    {
+        internal const int StartingChips = 10000;
+        internal const int GiftChips = 777;
+
+        [Serializable]
+        private sealed class Preferences
+        {
+            public bool compactAnimations;
+            public bool showTips = true;
+            public bool showAdvisor = true;
+            public bool showOdds = true;
+        }
+
+        [Serializable]
+        private sealed class RecordsExport
+        {
+            public string appVersion;
+            public string exportedAtUtc;
+            public string currency = "QM";
+            public int minorUnitsPerCoin = 100;
+            public List<RoundRecord> rounds;
+        }
+
+        [Serializable]
+        private sealed class SavedSession
+        {
+            public int schemaVersion = 1;
+            public string appVersion;
+            public string savedAtUtc;
+            public long balanceCents;
+            public List<RoundRecord> rounds;
+        }
+
+        private readonly string directory;
+        private readonly string preferencesPath;
+        private readonly string checkpointPath;
+        private readonly Preferences preferences;
+        private readonly List<RoundRecord> rounds = new List<RoundRecord>();
+
+        internal decimal Balance { get; private set; } = StartingChips;
+        internal bool HasSavedSession => ReadCheckpoint() != null;
+        internal bool CompactAnimations => preferences.compactAnimations;
+        internal bool ShowTips => preferences.showTips;
+        internal bool ShowAdvisor => preferences.showAdvisor;
+        internal bool ShowOdds => preferences.showOdds;
+        internal IReadOnlyList<RoundRecord> Rounds => rounds;
+        internal decimal NetProfit { get; private set; }
+        internal decimal TotalWagered { get; private set; }
+        internal int Wins { get; private set; }
+        internal int Losses { get; private set; }
+        internal int Pushes { get; private set; }
+
+        internal Session(string directory)
+        {
+            this.directory = directory;
+            preferencesPath = Path.Combine(directory, "preferences.json");
+            checkpointPath = Path.Combine(directory, "checkpoint.json");
+            preferences = ReadPreferences(preferencesPath) ??
+                ReadPreferences(Path.Combine(directory, "session.json")) ??
+                ReadPreferences(Path.Combine(directory, "session.json.bak")) ?? new Preferences();
+        }
+
+        internal void Credit(decimal coins)
+        {
+            Balance += coins;
+            SaveCheckpoint();
+        }
+
+        internal void SetAnimations(bool compact)
+        {
+            preferences.compactAnimations = compact;
+            SavePreferences();
+        }
+
+        internal void SetShowTips(bool show)
+        {
+            preferences.showTips = show;
+            SavePreferences();
+        }
+
+        internal void SetShowAdvisor(bool show)
+        {
+            preferences.showAdvisor = show;
+            SavePreferences();
+        }
+
+        internal void SetShowOdds(bool show)
+        {
+            preferences.showOdds = show;
+            SavePreferences();
+        }
+
+        internal void Record(RoundResult round, string choice, string result, bool holdWinnings = false)
+        {
+            var entry = new RoundRecord(round, choice, result);
+            if (!holdWinnings)
+                Balance += entry.Profit;
+            rounds.Insert(0, entry);
+            TotalWagered += entry.Wager;
+            NetProfit += entry.Profit;
+            switch (entry.Outcome)
+            {
+                case RoundOutcome.Win: Wins++; break;
+                case RoundOutcome.Loss: Losses++; break;
+                case RoundOutcome.Push: Pushes++; break;
+            }
+            SaveCheckpoint();
+        }
+
+        internal bool RestoreCheckpoint()
+        {
+            SavedSession saved = ReadCheckpoint();
+            if (saved == null)
+                return false;
+            Balance = Math.Max(0m, saved.balanceCents / 100m);
+            rounds.Clear();
+            NetProfit = TotalWagered = 0;
+            Wins = Losses = Pushes = 0;
+            if (saved.rounds != null)
+            {
+                foreach (RoundRecord entry in saved.rounds)
+                {
+                    rounds.Add(entry);
+                    TotalWagered += entry.Wager;
+                    NetProfit += entry.Profit;
+                    switch (entry.Outcome)
+                    {
+                        case RoundOutcome.Win: Wins++; break;
+                        case RoundOutcome.Loss: Losses++; break;
+                        case RoundOutcome.Push: Pushes++; break;
+                    }
+                }
+            }
+            return true;
+        }
+
+        internal void SaveCheckpoint()
+        {
+            try
+            {
+                Directory.CreateDirectory(directory);
+                var snapshot = new SavedSession
+                {
+                    appVersion = CasinoController.Version,
+                    savedAtUtc = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                    balanceCents = ToCents(Balance),
+                    rounds = rounds
+                };
+                string temporary = checkpointPath + ".tmp";
+                File.WriteAllText(temporary, JsonUtility.ToJson(snapshot), new UTF8Encoding(false));
+                if (File.Exists(checkpointPath))
+                    File.Replace(temporary, checkpointPath, null);
+                else
+                    File.Move(temporary, checkpointPath);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Casino checkpoint could not be saved: {exception.Message}");
+            }
+        }
+
+        private SavedSession ReadCheckpoint()
+        {
+            try
+            {
+                if (!File.Exists(checkpointPath))
+                    return null;
+                var saved = new SavedSession();
+                JsonUtility.FromJsonOverwrite(File.ReadAllText(checkpointPath), saved);
+                return saved.schemaVersion == 1 && (saved.balanceCents != ToCents(StartingChips) || saved.rounds?.Count > 0)
+                    ? saved : null;
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException ||
+                                              exception is ArgumentException)
+            {
+                Debug.LogWarning($"Casino checkpoint could not be read: {exception.Message}");
+                return null;
+            }
+        }
+
+        internal void ClearRecords()
+        {
+            rounds.Clear();
+            NetProfit = TotalWagered = 0;
+            Wins = Losses = Pushes = 0;
+            SaveCheckpoint();
+        }
+
+        internal string ExportRecords()
+        {
+            var snapshot = new RecordsExport
+            {
+                appVersion = CasinoController.Version,
+                exportedAtUtc = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                rounds = rounds
+            };
+
+            string exports = Path.Combine(directory, "Exports");
+            Directory.CreateDirectory(exports);
+            string timestamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
+            string path = Path.Combine(exports, $"casino-records-{timestamp}-{Guid.NewGuid():N}.json");
+            string temporary = path + ".tmp";
+            try
+            {
+                File.WriteAllText(temporary, JsonUtility.ToJson(snapshot, true), new UTF8Encoding(false));
+                File.Move(temporary, path);
+                return path;
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+        }
+
+        internal static long ToCents(decimal amount) => checked((long)(amount * 100m));
+
+        private static Preferences ReadPreferences(string path)
+        {
+            try
+            {
+                if (!File.Exists(path))
+                    return null;
+
+                var saved = new Preferences();
+                JsonUtility.FromJsonOverwrite(File.ReadAllText(path), saved);
+                return saved;
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException ||
+                                              exception is ArgumentException)
+            {
+                Debug.LogWarning($"Casino preferences could not be read: {exception.Message}");
+                return null;
+            }
+        }
+
+        private void SavePreferences()
+        {
+            try
+            {
+                Directory.CreateDirectory(directory);
+                string temporary = preferencesPath + ".tmp";
+                File.WriteAllText(temporary, JsonUtility.ToJson(preferences), new UTF8Encoding(false));
+                if (File.Exists(preferencesPath))
+                    File.Replace(temporary, preferencesPath, null);
+                else
+                    File.Move(temporary, preferencesPath);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Casino preferences could not be saved: {exception.Message}");
+            }
+        }
+    }
+}
+

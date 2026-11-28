@@ -1,0 +1,39 @@
+# Unity generated directories
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Bb]uilds/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+
+# Standalone .NET test build outputs (keep Tests/**/*.csproj tracked)
+/Tests/**/bin/
+/Tests/**/obj/
+
+# Local portable binaries & versioned binary/source archives (kept on local disk; publish via GitHub Releases)
+/Casino-Portable.exe
+/Versions/**/*.exe
+/Versions/**/*.zip
+!/Versions/**/README.md
+
+# IDE & Unity generated project files at repository root
+/.vs/
+/.vscode/
+/.idea/
+/*.csproj
+/*.sln
+*.csproj.user
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.tmp
+sysinfo.txt
+crashlytics-build.properties

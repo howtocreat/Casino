@@ -1,0 +1,208 @@
+using System;
+using System.Globalization;
+using UnityEngine.UIElements;
+
+namespace Casino
+{
+    // Rules guide, session history and preferences pages extracted from CasinoView.
+    public sealed partial class CasinoView
+    {
+        private void BuildRules(VisualElement body)
+        {
+            body.Add(Heading("玩法规则", "点数、下注条件和净赔付。", "TABLE GUIDE"));
+            var grid = Box("rules-grid");
+            grid.Add(RuleCard(Tables[0],
+                "J、Q、K 和 10 为 0 点，A 为 1 点。两手各发两张，各自合计只取个位。",
+                "任一方先取得 8 或 9 点即停牌。闲家 0–5 点补牌，6–7 点停牌，庄家按自身点数及闲家第三张牌决定是否补牌。",
+                "押闲赢赔 1:1，押庄赢赔 0.95:1，押和赢赔 8:1。开出和局时，押闲或押庄退回原注。",
+                "闲对和庄对看对应一方起手两张是否同点数，命中赔 11:1。"));
+            grid.Add(RuleCard(Tables[1],
+                "2–10 按牌面计点，人头牌为 10 点。A 可算 1 或 11 点，尽量取较高且不超过 21 的总点数。",
+                "玩家超过 21 立即落败。本桌采用 H17。庄家 16 点及以下补牌，硬 17 或 18 至 21 点停牌。软 17 中有一张 A 按 11 点计，例如 A＋6，庄家仍须补牌。若补到 10 点牌，A 改按 1 点计，牌面总点数为硬 17，庄家停牌。",
+                "使用六副牌。庄家明牌为 A 或 10 点时检查黑杰克。天然二十一点胜出赔 3:2，普通胜出赔 1:1，牌力相同退回原注。",
+                "同点数的起手牌可分成最多四手。分 A 后每手仅补一张。可加倍的两张牌加倍后只补一张。原手牌起手、庄家明牌非 A 时可投降，退回一半下注。"));
+            grid.Add(RuleCard(Tables[2],
+                "掷三枚六面骰。总点数 4–10 为小，11–17 为大，三个相同点数为全骰。",
+                "开出全骰时，押大和押小均落败，单双按三骰总点数判断。押全骰可命中任意三同点，押围骰要猜对具体点数。",
+                "大、小和单双赔 1:1，全骰赔 24:1。可切换下注类别体验三军、围点、长牌、短牌及其他点数组合，选项旁显示净赔付。"));
+            grid.Add(RuleCard(Tables[3],
+                "单零轮盘共有 37 个号码，0 为绿色，1–36 各有 18 个红色和黑色号码。",
+                "外圈可押红黑、单双和高低，开出 0 时这六种选择落败。内圈有单号、两门、三门、四门、六门及更多组合。",
+                "红黑、单双和高低命中赔 1:1，单号命中赔 35:1。其他组合的净赔付会在选项旁显示。"));
+            grid.Add(RuleCard(Tables[4],
+                "花旗骰使用两枚骰子。首掷的 7、11 或 2、3、12 可能直接决定基本注，掷出 4、5、6、8、9、10 可建立点数。",
+                "定点后，过线要先再次掷到定点，不过线要先掷到 7，不过线首掷 12 退注。两种线注定点后都可追加赔率注。",
+                "区域、险点、四门和点数对 7 只看一次掷骰。点数对 7 开出其它点数退注。双骰可能需要多次掷骰。"));
+            grid.Add(RuleCard(Tables[5],
+                "玩家和庄家各有五张牌，庄家亮一张。玩家选跟注时加押底注的两倍，选弃牌则损失底注。",
+                "庄家有一对或更高牌型、或 A、K 高牌才合格。不合格时底注赔 1:1，跟注退回。合格则按五张牌型比大小，跟注赔付随玩家牌型而变。"));
+            grid.Add(RuleCard(Tables[6],
+                "盖住一堆筹粒后，每组移走四枚，最后剩 1、2、3 或 4 枚。",
+                "整除时按 4 番。可押番、角、稔、丫及三红，选项会标出命中条件和扣除 5% 赢利佣金后的净赔率。"));
+            grid.Add(RuleCard(Tables[7],
+                "玩家和庄家各发一张牌。A 最高，花色不影响大小。玩家牌高则赢，牌低则输。",
+                "平手时可补一倍原注再战，或退让取回半注。再战同点净赢两倍原注。单独押首轮同点，命中赔 10:1。"));
+            grid.Add(RuleCard(FindTable(CasinoPage.Slots),
+                "每转动一次，三条各有 20 个停位的转轴独立抽取停位。只看中央横线，以派彩表中倍率最高的匹配项结算。",
+                "派彩倍率包含原注。单颗左起樱桃退回原注。三枚红 7 的总派彩为 500 倍原注。"));
+            grid.Add(RuleCard(FindTable(CasinoPage.Holdem),
+                "赌场有五档德州场次，每档两桌，按总体 QM 币余额匹配入场区间，默认携带全部资金入局，盲注与下注直接从右上角 QM 币实时扣除。每手组满五人后发牌，赢家净利润收取 3%，每人每手最多两个大盲。",
+                "全押后按实际投入分别结算主池和边池，同牌型和踢脚同点时平分。每手结束后会一直保留展示牌面与结果，由玩家自行点击「开始下一手」继续。"));
+            body.Add(grid);
+        }
+
+        private VisualElement RuleCard(TableInfo info, params string[] paragraphs)
+        {
+            var card = Box("rule-card");
+            card.Add(Txt(info.English, "eyebrow"));
+            card.Add(Txt(info.Title, "rule-title"));
+            card.Add(Txt(MinimumText(info.Page), "game-minimum"));
+            foreach (string paragraph in paragraphs)
+                card.Add(Txt(paragraph, "rule-paragraph"));
+            card.Add(Btn("进入游戏  ›", () => controller.Navigate(info.Page), "button-secondary rule-link"));
+            return card;
+        }
+
+        private void BuildRecords(VisualElement body)
+        {
+            body.Add(Heading("对局记录", "当前这次游戏的已结算对局。关闭游戏后自动清空。", "SESSION HISTORY"));
+
+            var summary = Box("record-summary");
+            summary.Add(Stat("对局数", controller.RoundsPlayed.ToString(CultureInfo.InvariantCulture)));
+            summary.Add(Stat("总下注", CoinAmount(controller.TotalWagered)));
+            summary.Add(Stat("玩家净额", Signed(controller.NetProfit) + " QM 币", ProfitColor(controller.NetProfit)));
+            string rate = controller.TotalWagered > 0
+                ? (controller.NetProfit / controller.TotalWagered).ToString("0.00%", CultureInfo.InvariantCulture) : "—";
+            summary.Add(Stat("净回报率", rate));
+            body.Add(summary);
+
+            var history = Box("history");
+            var top = Box("history-top");
+            var info = Box("history-info");
+            info.Add(Txt("已结算对局", "history-title"));
+            info.Add(Txt("胜 " + controller.Wins + "   负 " + controller.Losses + "   和 " + controller.Pushes, "history-counts"));
+            top.Add(info);
+            if (!confirmClearRecords)
+            {
+                var tools = Box("record-tools");
+                var export = Btn("导出 JSON", controller.ExportRecords, "button-secondary", "export-records");
+                export.SetEnabled(controller.Records.Count > 0);
+                tools.Add(export);
+                var clear = Btn("清空记录", () =>
+                {
+                    confirmClearRecords = true;
+                    Render();
+                }, "button-secondary", "clear-records");
+                clear.SetEnabled(controller.Records.Count > 0);
+                tools.Add(clear);
+                top.Add(tools);
+            }
+            history.Add(top);
+
+            if (confirmClearRecords)
+                history.Add(BuildClearRecordsConfirmation());
+            if (!string.IsNullOrWhiteSpace(controller.RecordsFeedback))
+            {
+                var feedback = Txt(controller.RecordsFeedback, "records-feedback");
+                feedback.name = "records-feedback";
+                feedback.pickingMode = PickingMode.Position;
+                feedback.selection.isSelectable = true;
+                history.Add(feedback);
+            }
+
+            if (controller.Records.Count == 0)
+            {
+                var empty = Box("history-empty");
+                empty.Add(Txt("还没有对局", "empty-title"));
+                empty.Add(Txt("完成一局游戏后，会在这里看到结算。", "empty-description"));
+                empty.Add(Btn("返回大厅", () => controller.Navigate(CasinoPage.Lobby), "button-secondary empty-button"));
+                history.Add(empty);
+            }
+            else
+            {
+                history.Add(RecordLine("时间", "游戏", "选择", "结果", "下注 (QM)", "净额 (QM)", "history-columns", null));
+                foreach (var record in controller.Records)
+                    history.Add(RecordLine(record.PlayedAt, FindTable(PageFor(record.Game)).Title, record.Choice,
+                        record.Result, Amount(record.Wager), Signed(record.Profit), "history-row", ProfitColor(record.Profit)));
+            }
+            body.Add(history);
+        }
+
+        private VisualElement BuildClearRecordsConfirmation()
+        {
+            var confirm = Box("records-confirm");
+            confirm.Add(Txt("清空本次游戏的 " + Amount(controller.RoundsPlayed) + " 局记录？", "records-confirm-title"));
+            confirm.Add(Txt("清空后，对局统计会从下一局重新计算。", "records-confirm-copy"));
+
+            var actions = Box("record-tools");
+            actions.Add(Btn("取消", () =>
+            {
+                confirmClearRecords = false;
+                Render();
+            }, "button-secondary", "cancel-clear-records"));
+            actions.Add(Btn("确认清空记录", () =>
+            {
+                confirmClearRecords = false;
+                controller.ClearRecords();
+            }, "button-danger", "confirm-clear-records"));
+            confirm.Add(actions);
+            return confirm;
+        }
+
+        private static VisualElement Stat(string title, string value, string color = null)
+        {
+            var item = Box("stat");
+            item.Add(Txt(title, "stat-label"));
+            item.Add(Txt(value, color == null ? "stat-value" : "stat-value " + color));
+            return item;
+        }
+
+        private static VisualElement RecordLine(string time, string game, string choice, string result,
+            string wager, string net, string classes, string color)
+        {
+            var row = Box(classes);
+            row.Add(Txt(time, "record-time"));
+            row.Add(Txt(game, "record-game"));
+            row.Add(Txt(choice, "record-choice"));
+            row.Add(Txt(result, "record-result"));
+            row.Add(Txt(wager, "record-wager"));
+            row.Add(Txt(net, color == null ? "record-net" : "record-net " + color));
+            return row;
+        }
+
+        private void BuildSettings(VisualElement body)
+        {
+            body.Add(Heading("设置", "调整游戏桌的显示偏好。", "PREFERENCES"));
+            var settings = Box("settings-panel");
+            settings.Add(Setting("精简动画", "立即揭晓牌面、骰子、轮盘和转轴结果。", controller.CompactAnimations, controller.SetAnimations, "toggle-animations"));
+            var tips = Setting("显示规则提示", "在游戏桌下方显示简要规则和玩法入口。", controller.ShowTips, controller.SetShowTips, "toggle-tips");
+            settings.Add(tips);
+            settings.Add(Setting("AI 策略助手", "显示选注或当前行动的期望收益与建议。",
+                controller.ShowAdvisor, controller.SetShowAdvisor, "toggle-advisor"));
+            var odds = Setting("赔率与概率", "显示本桌派彩、命中概率和动态结算说明。",
+                controller.ShowOdds, controller.SetShowOdds, "toggle-odds");
+            odds.AddToClassList("setting-last");
+            settings.Add(odds);
+            body.Add(settings);
+
+            var about = Box("about-panel");
+            about.Add(Txt("澳门雅局 · v" + CasinoController.Version, "history-title"));
+            about.Add(Txt("每次启动从 10,000 QM 币和空白记录开始。商店以模拟美元定价。", "rule-paragraph"));
+            body.Add(about);
+        }
+
+        private static VisualElement Setting(string title, string description, bool enabled, Action<bool> apply, string name)
+        {
+            var row = Box("setting-row");
+            var copy = Box("setting-copy");
+            copy.Add(Txt(title, "setting-title"));
+            copy.Add(Txt(description, "setting-description"));
+            row.Add(copy);
+            var button = Btn(enabled ? "已开启" : "已关闭", () => apply(!enabled), "setting-toggle", name);
+            button.EnableInClassList("choice-selected", enabled);
+            button.tooltip = title;
+            row.Add(button);
+            return row;
+        }
+    }
+}
