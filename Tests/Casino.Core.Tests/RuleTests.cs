@@ -21,7 +21,9 @@ internal static class RuleTests
             ("FloorNoticesReliefProfitBreakdown", TestFloorNoticesAndAccounting),
             ("FloorPopulationQueuesAndPlayerPriority", TestFloorQueuesAndPopulation),
             ("MacauRoadmapsBeadBigRoadAndHotCold", TestMacauRoadmaps),
-            ("ChipRackFeltRefundAndLiveFloorRoadmaps", TestChipRackAndLiveFloorRoadmaps)
+            ("ChipRackFeltRefundAndLiveFloorRoadmaps", TestChipRackAndLiveFloorRoadmaps),
+            ("HallOfHonorsCatalogProgressAndJsonPersistence", TestHallOfHonorsAndPersistence),
+            ("ClubFloorBlueprintPersonasAndWealthStanding", TestBlueprintPersonasAndWealth)
         };
 
         foreach (var (name, run) in suites)
@@ -454,5 +456,191 @@ internal static class RuleTests
             "Partial chip refund above minimum failed.");
         Require(bacTable.RefundPlayerBet("Banker", 200, now) == 300 && bacTable.PlayerReserved == 0m && bacTable.PlayerTickets.Count == 0,
             "Refund dropping below table minimum must remove the entire sub-minimum bet.");
+    }
+
+    private static void TestHallOfHonorsAndPersistence()
+    {
+        Require(typeof(AchievementTracker).Assembly == typeof(CasinoRules).Assembly &&
+                typeof(FloorBlueprint).Assembly == typeof(CasinoRules).Assembly &&
+                !typeof(AchievementTracker).Assembly.GetReferencedAssemblies().Any(a => a.Name.StartsWith("UnityEngine", StringComparison.Ordinal)),
+            "AchievementTracker and FloorBlueprint must remain in Casino.Core with zero UnityEngine references.");
+
+        var catalog = AchievementTracker.Catalog;
+        Require(catalog.Count == 32 &&
+                catalog.Select(a => a.Id).Distinct().Count() == 32 &&
+                catalog.Select(a => a.Emblem).Distinct().Count() == 32,
+            "Expected 32 unique achievements with 32 distinct vector emblems.");
+
+        foreach (AchievementCategory cat in Enum.GetValues(typeof(AchievementCategory)))
+            Require(catalog.Count(a => a.Category == cat) == 8, $"Category {cat} should contain 8 achievements.");
+
+        Require(catalog.Count(a => a.Tier == AchievementTier.BronzeJade) == 8 &&
+                catalog.Count(a => a.Tier == AchievementTier.SilverScholar) == 10 &&
+                catalog.Count(a => a.Tier == AchievementTier.GildedMaster) == 8 &&
+                catalog.Count(a => a.Tier == AchievementTier.ObsidianLegend) == 6,
+            "Tier distribution across the 32 achievements did not match 8/10/8/6.");
+
+        string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "casino-honors-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var tracker = new AchievementTracker(tempDir);
+            DateTimeOffset t0 = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+
+            // 1. Gift/Store, Table Observations & Unclaimed Pickup
+            tracker.RecordGiftOrStore(t0);
+            for (int id = 0; id < 5; id++)
+                tracker.ObserveTableInspection(id, t0);
+            tracker.RecordUnclaimedPickup(500m, t0);
+            Require(tracker.IsUnlocked("cc_gift_or_store") &&
+                    tracker.IsUnlocked("cc_observe_five_tables") &&
+                    tracker.IsUnlocked("cc_unclaimed_pickup"),
+                "Club interaction achievements failed to unlock.");
+
+            // 2. Streaks, Wager, Multi-Game Mastery & Specific Table Feats
+            GameKind[] allTen = (GameKind[])Enum.GetValues(typeof(GameKind));
+            for (int i = 0; i < allTen.Length; i++)
+            {
+                tracker.RecordRound(new AchievementRoundContext
+                {
+                    Game = allTen[i],
+                    Wager = 6000m,
+                    Profit = i == 0 ? 25000m : 500m,
+                    Outcome = RoundOutcome.Win,
+                    IsBaccaratNatural9Win = allTen[i] == GameKind.Baccarat,
+                    IsBaccaratBonusBetWin = allTen[i] == GameKind.Baccarat,
+                    IsBlackjackNaturalWin = allTen[i] == GameKind.Blackjack,
+                    IsBlackjackSplitOrDoubleWin = allTen[i] == GameKind.Blackjack,
+                    IsWarChallengeWin = allTen[i] == GameKind.CasinoWar,
+                    FiveCardCategory = allTen[i] == GameKind.Holdem ? 8 : -1,
+                    HoldemBigBlind = allTen[i] == GameKind.Holdem ? 1000 : 0,
+                    CrapsEstablishedPoint = allTen[i] == GameKind.Craps ? 6 : 0,
+                    IsRouletteInsideHit = allTen[i] == GameKind.Roulette,
+                    IsSicBoHighOddsHit = allTen[i] == GameKind.SicBo,
+                    SlotPayoutMultiplier = allTen[i] == GameKind.Slots ? 50 : 0
+                }, t0.AddMinutes(i + 1));
+            }
+
+            Require(tracker.IsUnlocked("cm_first_hand") &&
+                    tracker.IsUnlocked("cm_baccarat_natural9") &&
+                    tracker.IsUnlocked("cm_baccarat_pair_tie") &&
+                    tracker.IsUnlocked("cm_blackjack_natural") &&
+                    tracker.IsUnlocked("cm_blackjack_split_win") &&
+                    tracker.IsUnlocked("cm_war_challenge") &&
+                    tracker.IsUnlocked("cm_holdem_monster") &&
+                    tracker.IsUnlocked("cm_royal_flush_or_quads") &&
+                    tracker.IsUnlocked("cl_streak_3") &&
+                    tracker.IsUnlocked("cl_streak_6") &&
+                    tracker.IsUnlocked("cl_wager_50k") &&
+                    tracker.IsUnlocked("cl_single_win_2k") &&
+                    tracker.IsUnlocked("cl_single_win_20k") &&
+                    tracker.IsUnlocked("mc_fantan_win") &&
+                    tracker.IsUnlocked("mc_three_games") &&
+                    tracker.IsUnlocked("mc_all_ten_games") &&
+                    tracker.IsUnlocked("mc_craps_point_win") &&
+                    tracker.IsUnlocked("mc_roulette_inside") &&
+                    tracker.IsUnlocked("mc_sicbo_high_odds") &&
+                    tracker.IsUnlocked("mc_slots_big_hit") &&
+                    tracker.IsUnlocked("mc_holdem_vip_win"),
+                "Expected card mastery, chip legend, and Macau connoisseur feats to unlock.");
+
+            // 3. Floor Ecosystem Observation (Richest #1, 519 Full House + Queue, Dragon Road, Relief 10x, House Tycoon)
+            var floor = new CasinoFloor(2026);
+            for (int r = 0; r < 12; r++)
+                floor.Tables.First(t => t.Game == GameKind.Baccarat).Roadmap.RecordBaccarat(BaccaratBet.Banker, 8);
+            floor.RecordHouseProfit(GameKind.Baccarat, -55_000m); // house +55,000
+            for (int k = 0; k < 10; k++)
+            {
+                CasinoPatron idle = floor.Patrons.First(p => p.Table == null);
+                idle.Wallet = 0m;
+                Require(idle.ClaimRelief(), "Relief claim setup failed.");
+            }
+            floor.SetPatronCount(519, 10.0);
+            foreach (CasinoPatron p in floor.Patrons)
+            {
+                for (int g = 0; g < p.Interests.Length; g++)
+                    p.Interests[g] = g == (int)GameKind.Slots ? 5.0 : 0.0;
+                p.ReadyAt = 0;
+            }
+            for (int step = 1; step <= 8; step++)
+                floor.Tick(10.0 + step * 1.4, compact: true);
+
+            tracker.ObserveBalanceAndFloor(500_000m, floor, t0.AddMinutes(30));
+            Require(tracker.IsUnlocked("cl_bankroll_25k") &&
+                    tracker.IsUnlocked("cl_bankroll_100k") &&
+                    tracker.IsUnlocked("cl_richest_on_floor") &&
+                    tracker.IsUnlocked("cc_roadmap_dragon") &&
+                    tracker.IsUnlocked("cc_patron_relief_10") &&
+                    tracker.IsUnlocked("cc_full_house_519") &&
+                    tracker.IsUnlocked("cc_house_tycoon"),
+                "Floor ecosystem observation achievements failed to unlock.");
+
+            // Finish remaining 40 rounds to unlock cc_rounds_50 -> all 32/32 unlocked!
+            for (int extraRound = 0; extraRound < 40; extraRound++)
+            {
+                tracker.RecordRound(new AchievementRoundContext
+                {
+                    Game = GameKind.Slots,
+                    Wager = 10m,
+                    Profit = -10m,
+                    Outcome = RoundOutcome.Loss
+                }, t0.AddMinutes(40));
+            }
+            Require(tracker.UnlockedCount == 32 && tracker.CurrentWinStreak == 0 && tracker.BestWinStreak == 10,
+                $"Expected all 32 achievements unlocked (got {tracker.UnlockedCount}/32).");
+
+            // 4. Reload from achievements.json & verify persistence, filters, and ResetAll
+            Require(System.IO.File.Exists(tracker.FilePath), "achievements.json was not written to disk.");
+            var reloaded = new AchievementTracker(tempDir);
+            Require(reloaded.UnlockedCount == 32 &&
+                    reloaded.TotalSettledRounds == 50 &&
+                    reloaded.PendingToastCount == 0 &&
+                    reloaded.GetAllStatuses(AchievementCategory.CardMastery, true).Count == 8 &&
+                    !string.IsNullOrEmpty(reloaded.GetStatus("cm_first_hand").FormattedUnlockedLocalTime),
+                "Reloaded AchievementTracker did not preserve all 32 unlocked honors and metadata.");
+
+            reloaded.ResetAll();
+            var afterReset = new AchievementTracker(tempDir);
+            Require(reloaded.UnlockedCount == 0 && afterReset.UnlockedCount == 0 && afterReset.TotalSettledRounds == 0,
+                "ResetAll did not clear achievements both in memory and in achievements.json.");
+        }
+        finally
+        {
+            if (System.IO.Directory.Exists(tempDir))
+                System.IO.Directory.Delete(tempDir, true);
+        }
+    }
+
+    private static void TestBlueprintPersonasAndWealth()
+    {
+        var floor = new CasinoFloor(303);
+        var placements = FloorBlueprint.BuildPlacements(floor.Tables);
+        Require(placements.Count == 86 &&
+                placements.Select(p => p.Table.Id).Distinct().Count() == 86 &&
+                placements.Count(p => p.Zone == ClubZone.MainConcourse) == 28 &&
+                placements.Count(p => p.Zone == ClubZone.PavilionSalon) == 28 &&
+                placements.Count(p => p.Zone == ClubZone.GoldenReelArcade) == 20 &&
+                placements.Count(p => p.Zone == ClubZone.HoldemRooms) == 10 &&
+                placements.All(p => p.NormalizedX >= 0f && p.NormalizedX <= 1f && p.NormalizedY >= 0f && p.NormalizedY <= 1f),
+            "2D Club Blueprint placements did not cover all 86 tables across the 4 zones.");
+
+        floor.SetPatronCount(120, 0);
+        var labels = floor.Patrons.Select(p => p.PersonaLabel).Distinct().ToHashSet();
+        Require(floor.Patrons.All(p => !string.IsNullOrWhiteSpace(p.PersonaLabel) && !string.IsNullOrWhiteSpace(p.PersonaSummary)) &&
+                labels.Contains("观望名流") &&
+                (labels.Contains("搏杀派") || labels.Contains("紧凶派")) &&
+                labels.Contains("稳健客"),
+            "Resident patrons did not produce expected Chinese personality labels.");
+
+        decimal richestGuestFunds = floor.Patrons.Max(p => p.Funds);
+        WealthStanding topStanding = floor.ComputeWealthStanding(richestGuestFunds + 100m);
+        WealthStanding bottomStanding = floor.ComputeWealthStanding(0m);
+        Require(topStanding.Rank == 1 && topStanding.IsFirstOverall && topStanding.TotalParticipants == 121 &&
+                bottomStanding.Rank == 121 && !bottomStanding.IsFirstOverall && bottomStanding.DeficitToNext > 0m,
+            "WealthStanding ranking calculation failed.");
+
+        floor.SetPatronCount(0, 1.0);
+        WealthStanding soloStanding = floor.ComputeWealthStanding(10_000m);
+        Require(soloStanding.Rank == 1 && soloStanding.TotalParticipants == 1 && soloStanding.IsFirstOverall,
+            "WealthStanding with 0 patrons should rank player #1 of 1.");
     }
 }

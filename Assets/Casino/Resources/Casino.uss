@@ -3108,3 +3108,704 @@
     width: 142px;
     margin: 0 8px 0 0;
 }
+
+
+/* === 2.0.0 DealSequencer, 2D Club Blueprint Map, Hall of Honors & Patron Personas === */
+
+/* DealSequencer card slide, dice tumble, roulette winning glow & chip flight */
+.card-just-dealt {
+    translate: 0 -6px;
+}
+
+.die-tumbling {
+    rotate: 7deg;
+    border-color: #f2d69e;
+    background-color: #fbf2de;
+}
+
+.felt-cell.roulette-cell-winner {
+    border-width: 2px;
+    border-color: #ffe29a;
+    background-color: #7d5f24;
+}
+
+.fantan-four-group.fantan-group-fresh {
+    border-color: #f2d69e;
+    background-color: #244535;
+}
+
+.stage-chip-flight-layer {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    overflow: hidden;
+}
+
+.chip-flight-carrier {
+    position: absolute;
+    translate: -50% -50%;
+    flex-direction: row;
+    align-items: center;
+    padding: 5px 10px;
+    border-radius: 18px;
+    border-width: 1px;
+    background-color: rgba(16, 36, 28, 0.92);
+    border-color: #e8c689;
+}
+
+.chip-flight-carrier.chip-flight-loss {
+    background-color: rgba(54, 28, 28, 0.88);
+    border-color: #ba786d;
+}
+
+.chip-flight-tokens {
+    flex-direction: row;
+    align-items: center;
+    margin-right: 7px;
+}
+
+.chip-flight-label {
+    color: #ffe4a8;
+    font-size: 13px;
+    -unity-font-style: bold;
+}
+
+.chip-flight-loss .chip-flight-label {
+    color: #f0b2a8;
+}
+
+/* Patron Chinese Personality Tag & Wealth Standing Banner */
+.patron-name-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.patron-persona-tag {
+    margin-left: 5px;
+    margin-top: 1px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: #7f6a43;
+    background-color: #28271b;
+    color: #edd096;
+    font-size: 10px;
+    -unity-font-style: bold;
+}
+
+.poker-seat .patron-persona-tag,
+.floor-seat .patron-persona-tag {
+    margin-left: 0;
+    margin-top: 2px;
+    margin-bottom: 2px;
+}
+
+.focus-top-cards {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.focus-wealth-banner {
+    width: 49%;
+    flex-direction: row;
+    align-items: center;
+    padding: 14px 16px;
+    background-color: #162b22;
+    border-width: 1px;
+    border-left-width: 3px;
+    border-color: #8f7448;
+    border-radius: 7px;
+}
+
+.focus-wealth-banner.focus-wealth-crown {
+    background-color: #242a1c;
+    border-color: #e8c689;
+}
+
+.focus-house-card {
+    width: 49%;
+    margin-bottom: 0;
+    border-width: 1px;
+    border-color: var(--line);
+    border-radius: 7px;
+}
+
+.focus-wealth-badge {
+    min-width: 64px;
+    height: 64px;
+    margin-right: 14px;
+    padding: 0 8px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: #c7a469;
+    background-color: #2a281a;
+    color: var(--gold-light);
+    font-size: 24px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    flex-shrink: 0;
+}
+
+.focus-wealth-body {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+}
+
+/* 2D Club Overhead Blueprint Map */
+.floor-top-bar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.floor-top-bar .floor-tabs {
+    margin-bottom: 4px;
+}
+
+.blueprint-legend {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 4px 10px;
+    background-color: #0e1f19;
+    border-width: 1px;
+    border-color: #3a5042;
+    border-radius: 5px;
+}
+
+.legend-item {
+    font-size: 11px;
+    margin-right: 11px;
+    color: #b7c6b9;
+}
+
+.legend-guest { color: #f4d699; }
+.legend-empty { color: #718c7c; }
+.legend-reveal { color: #ffe5a3; -unity-font-style: bold; }
+.legend-queue { color: #f2a79e; }
+
+.floor-blueprint-map {
+    width: 62%;
+    margin-right: 14px;
+    padding: 12px;
+    background-color: #0b1814;
+    border-width: 2px;
+    border-color: #7d663f;
+    border-radius: 9px;
+}
+
+.blueprint-wings-row {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: stretch;
+}
+
+.blueprint-wing {
+    width: 49.2%;
+    padding: 9px 10px;
+    background-color: #10231c;
+    border-width: 1px;
+    border-color: #4b614d;
+    border-radius: 7px;
+}
+
+.blueprint-wing-header {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 6px;
+    margin-bottom: 7px;
+    border-bottom-width: 1px;
+    border-bottom-color: #3a4f40;
+}
+
+.blueprint-wing-titles {
+    flex-direction: row;
+    align-items: baseline;
+    flex-wrap: wrap;
+}
+
+.blueprint-wing-title {
+    color: var(--gold-light);
+    font-size: 14px;
+    -unity-font-style: bold;
+    margin-right: 7px;
+}
+
+.blueprint-wing-en {
+    color: #8da292;
+    font-size: 9px;
+    letter-spacing: 1px;
+}
+
+.blueprint-promenade {
+    margin: 8px 0;
+    padding: 4px 8px;
+    background-color: #17241a;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-color: #6b5736;
+    align-items: center;
+}
+
+.blueprint-promenade-label {
+    color: #d6b87c;
+    font-size: 10px;
+    letter-spacing: 1.4px;
+    -unity-text-align: middle-center;
+}
+
+.blueprint-pit-row {
+    margin-bottom: 6px;
+}
+
+.blueprint-pit-meta {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 3px;
+}
+
+.blueprint-pit-name {
+    color: #d7e0d5;
+    font-size: 11px;
+    -unity-font-style: bold;
+}
+
+.blueprint-pit-queue {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background-color: #5d2828;
+    border-width: 1px;
+    border-color: #c88962;
+    color: #ffe2b8;
+    font-size: 10px;
+    -unity-font-style: bold;
+}
+
+.blueprint-nodes-strip {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+}
+
+.casino .blueprint-node {
+    width: 13.4%;
+    min-width: 36px;
+    height: 38px;
+    margin-bottom: 3px;
+    position: relative;
+    align-items: center;
+    justify-content: center;
+    background-color: #0d1d17;
+    border-width: 1px;
+    border-color: #2f463a;
+    border-radius: 5px;
+}
+
+.casino .blueprint-node:hover {
+    border-color: #d9b87a;
+    background-color: #173026;
+}
+
+.casino .blueprint-node-slot {
+    width: 9.2%;
+    min-width: 26px;
+    height: 40px;
+}
+
+.casino .blueprint-node-poker {
+    width: 47%;
+    min-width: 38px;
+    height: 38px;
+}
+
+.blueprint-node-code {
+    color: #efe4cd;
+    font-size: 9px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    margin-bottom: 4px;
+}
+
+.blueprint-node-slot .blueprint-node-code {
+    font-size: 8px;
+    margin-top: 8px;
+    margin-bottom: 0;
+}
+
+.blueprint-node-queue {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    padding: 0 3px;
+    border-radius: 3px;
+    background-color: #7c2d2d;
+    color: #ffe8c2;
+    font-size: 8px;
+    -unity-font-style: bold;
+}
+
+.blueprint-slot-bank {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    padding: 4px;
+    background-color: #161f18;
+    border-radius: 5px;
+}
+
+.blueprint-poker-suites {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+}
+
+.blueprint-poker-alcove {
+    width: 32%;
+    margin-bottom: 5px;
+    padding: 4px 5px;
+    background-color: #132820;
+    border-width: 1px;
+    border-color: #465d4b;
+    border-radius: 5px;
+}
+
+.blueprint-alcove-title {
+    color: var(--gold-light);
+    font-size: 10px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+.blueprint-alcove-blinds {
+    color: #9bb09f;
+    font-size: 9px;
+    margin-bottom: 3px;
+    -unity-text-align: middle-center;
+}
+
+.blueprint-alcove-tables {
+    flex-direction: row;
+    justify-content: space-between;
+}
+
+.casino .floor-guest:hover {
+    border-color: #ab8d57;
+    background-color: #193328;
+}
+
+/* Hall of Honors (成就馆) & Floating Unlock Toast */
+.honor-toast-overlay {
+    position: absolute;
+    top: 84px;
+    right: 38px;
+    max-width: 390px;
+    flex-direction: row;
+    align-items: center;
+    padding: 10px 15px;
+    background-color: rgba(28, 34, 23, 0.96);
+    border-width: 2px;
+    border-color: #e8c689;
+    border-radius: 9px;
+}
+
+.honor-toast-copy {
+    margin-left: 11px;
+    flex-shrink: 1;
+}
+
+.honor-toast-eyebrow {
+    color: #f4d898;
+    font-size: 10px;
+    -unity-font-style: bold;
+    letter-spacing: 1px;
+}
+
+.honor-toast-title {
+    color: #fff4dc;
+    font-size: 16px;
+    -unity-font-style: bold;
+    margin-top: 1px;
+}
+
+.honor-toast-desc {
+    color: #d6ceb8;
+    font-size: 11px;
+    margin-top: 2px;
+    white-space: normal;
+}
+
+.honor-medal {
+    width: 64px;
+    height: 64px;
+    flex-shrink: 0;
+}
+
+.honor-medal-mini {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+}
+
+.honors-summary-panel {
+    padding: 16px 18px;
+    margin-bottom: 14px;
+    background-color: var(--panel);
+    border-width: 1px;
+    border-color: #7d663f;
+    border-radius: 9px;
+}
+
+.honors-summary-header {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 9px;
+}
+
+.honors-master-track {
+    height: 11px;
+    border-radius: 6px;
+    background-color: #0b1713;
+    border-width: 1px;
+    border-color: #4f614d;
+    overflow: hidden;
+    margin-bottom: 14px;
+}
+
+.honors-master-fill {
+    height: 100%;
+    background-color: #dfb974;
+    border-radius: 5px;
+}
+
+.honors-tiers-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+}
+
+.honors-tier-pill {
+    width: 24%;
+    min-width: 170px;
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 11px;
+    margin-bottom: 4px;
+    background-color: #142a21;
+    border-width: 1px;
+    border-color: #435949;
+    border-radius: 7px;
+}
+
+.honors-tier-copy {
+    margin-left: 10px;
+}
+
+.honors-tier-name {
+    color: var(--gold-light);
+    font-size: 13px;
+    -unity-font-style: bold;
+}
+
+.honors-tier-count {
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 2px;
+}
+
+.honors-filter-bar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.honors-filter-bar .control-label {
+    margin-top: 4px;
+    margin-right: 8px;
+}
+
+.honors-grid {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+}
+
+.honor-card {
+    width: 49.2%;
+    flex-direction: row;
+    align-items: center;
+    padding: 13px 15px;
+    margin-bottom: 11px;
+    border-width: 1px;
+    border-radius: 8px;
+    background-color: var(--panel);
+    border-color: #384c3e;
+}
+
+.honor-card-locked {
+    background-color: #0e1e18;
+    border-color: #2c3d32;
+    opacity: 0.86;
+}
+
+.honor-card-unlocked {
+    background-color: #172e24;
+    border-color: #9e814d;
+}
+
+.honor-card-unlocked.honor-tier-obsidianlegend {
+    background-color: #1f1c20;
+    border-color: #e6be6e;
+}
+
+.honor-card-body {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin-left: 14px;
+}
+
+.honor-card-header {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.honor-card-title {
+    color: var(--ink);
+    font-size: 16px;
+    -unity-font-style: bold;
+}
+
+.honor-card-unlocked .honor-card-title {
+    color: #fbead0;
+}
+
+.honor-tier-badge {
+    padding: 2px 7px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: #6b5a3c;
+    background-color: #242419;
+    color: var(--gold);
+    font-size: 10px;
+    -unity-font-style: bold;
+}
+
+.honor-tier-obsidianlegend .honor-tier-badge {
+    background-color: #2b181d;
+    border-color: #d8af60;
+    color: #ffe4a3;
+}
+
+.honor-card-desc {
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 4px;
+    white-space: normal;
+}
+
+.honor-card-track {
+    height: 6px;
+    margin-top: 8px;
+    border-radius: 3px;
+    background-color: #0b1612;
+    overflow: hidden;
+}
+
+.honor-card-fill {
+    height: 100%;
+    background-color: #657c6a;
+}
+
+.honor-card-unlocked .honor-card-fill {
+    background-color: #e2bd78;
+}
+
+.honor-card-meta {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    margin-top: 5px;
+}
+
+.honor-card-progress {
+    color: #b8c7ba;
+    font-size: 11px;
+}
+
+.honor-card-time {
+    color: var(--weak);
+    font-size: 11px;
+}
+
+.honor-card-unlocked .honor-card-time {
+    color: var(--gold-light);
+    -unity-font-style: bold;
+}
+
+.honors-empty {
+    padding: 26px 0;
+    -unity-text-align: middle-center;
+}
+
+.honors-reset-section {
+    margin-top: 12px;
+}
+
+.honors-reset-bar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 15px;
+    background-color: #10201a;
+    border-width: 1px;
+    border-color: #36493c;
+    border-radius: 7px;
+}
+
+.narrow .floor-blueprint-map {
+    width: 100%;
+    margin-right: 0;
+    margin-bottom: 12px;
+}
+
+.narrow .floor-layout {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.narrow .blueprint-wings-row {
+    flex-direction: column;
+}
+
+.narrow .blueprint-wing {
+    width: 100%;
+    margin-bottom: 8px;
+}
+
+.narrow .honor-card,
+.narrow .focus-wealth-banner,
+.narrow .focus-house-card {
+    width: 100%;
+    margin-bottom: 10px;
+}
+
+.small .honors-tier-pill {
+    width: 48%;
+}

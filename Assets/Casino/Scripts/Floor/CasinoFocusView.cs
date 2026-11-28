@@ -5,10 +5,14 @@ using UnityEngine.UIElements;
 
 namespace Casino
 {
-    // 「专注」 page: casino profit breakdown, per-game queue overview, sortable patron roster and floor population control.
+    // 「专注」 page: real-time player wealth standing, casino profit breakdown, per-game queues, and patron roster with personality tags.
     public sealed partial class CasinoView
     {
         internal static readonly string[] FocusSortLabels = { "利润率", "净盈亏", "资金", "救济次数" };
+        private VisualElement focusWealthCard;
+        private Label focusWealthRankBadge;
+        private Label focusWealthTitle;
+        private Label focusWealthDetail;
         private Label focusProfit;
         private Label focusBreakdown;
         private Label focusQueueHeader;
@@ -24,6 +28,10 @@ namespace Casino
 
         private void ResetFocusReferences()
         {
+            focusWealthCard = null;
+            focusWealthRankBadge = null;
+            focusWealthTitle = null;
+            focusWealthDetail = null;
             focusProfit = null;
             focusBreakdown = null;
             focusQueueHeader = null;
@@ -38,12 +46,34 @@ namespace Casino
         {
             CasinoFloor floor = controller.Floor;
             page.Add(Heading("专注", $"{floor.Tables.Count} 张桌与机器 · 赌场容量 {floor.SeatCapacity} 席 · 在场赌客 {CasinoFloor.MinimumPatrons}–{floor.MaximumPatrons} 人可调", "CASINO FLOOR"));
-            var summary = Box("focus-summary");
+
+            var topCards = Box("focus-top-cards");
+
+            focusWealthCard = Box("focus-wealth-banner");
+            focusWealthCard.name = "focus-wealth-rank";
+            focusWealthRankBadge = Txt(string.Empty, "focus-wealth-badge");
+            focusWealthRankBadge.name = "focus-wealth-badge";
+            var wealthBody = Box("focus-wealth-body");
+            wealthBody.Add(Txt("全场实时富豪榜 · 你的席位", "eyebrow"));
+            focusWealthTitle = Txt(string.Empty, "focus-profit");
+            focusWealthTitle.name = "focus-wealth-title";
+            focusWealthDetail = Txt(string.Empty, "floor-muted");
+            focusWealthDetail.name = "focus-wealth-detail";
+            wealthBody.Add(focusWealthTitle);
+            wealthBody.Add(focusWealthDetail);
+            focusWealthCard.Add(focusWealthRankBadge);
+            focusWealthCard.Add(wealthBody);
+            topCards.Add(focusWealthCard);
+
+            var summary = Box("focus-summary focus-house-card");
+            summary.Add(Txt("俱乐部经营账本", "eyebrow"));
             focusProfit = Txt(string.Empty, "focus-profit");
             focusBreakdown = Txt(string.Empty, "floor-muted");
             summary.Add(focusProfit);
             summary.Add(focusBreakdown);
-            page.Add(summary);
+            topCards.Add(summary);
+
+            page.Add(topCards);
 
             var queueSection = Box("focus-queues");
             focusQueueHeader = Txt(string.Empty, "play-title");
@@ -151,6 +181,31 @@ namespace Casino
             if (focusRoster == null)
                 return;
             CasinoFloor floor = controller.Floor;
+            WealthStanding standing = floor.ComputeWealthStanding(controller.Balance);
+
+            if (focusWealthCard != null)
+            {
+                focusWealthCard.EnableInClassList("focus-wealth-crown", standing.IsFirstOverall);
+                focusWealthRankBadge.text = $"#{standing.Rank}";
+                focusWealthTitle.text = standing.IsFirstOverall && standing.PatronCount > 0
+                    ? $"第 {standing.Rank} 名 / 共 {standing.TotalParticipants} 人 · 全场首富  ·  余额 {CoinAmount(standing.PlayerFunds)}"
+                    : $"第 {standing.Rank} 名 / 共 {standing.TotalParticipants} 人  ·  余额 {CoinAmount(standing.PlayerFunds)}";
+
+                if (standing.PatronCount == 0)
+                {
+                    focusWealthDetail.text = "当前场内暂无常驻赌客，你独自位列榜首；可在下方调高在场人数同场竞逐。";
+                }
+                else if (standing.IsFirstOverall)
+                {
+                    focusWealthDetail.text = $"已超越全场全部 {standing.PatronCount} 名赌客！次席：{standing.TopPatron.Name}（{standing.TopPatron.PersonaLabel} · {CoinAmount(standing.TopPatron.Funds)}）";
+                }
+                else
+                {
+                    focusWealthDetail.text = $"已超越 {standing.SurpassedPatrons}/{standing.PatronCount} 名赌客  ·  距前一名 {standing.NextAheadPatron.Name}（{standing.NextAheadPatron.PersonaLabel}）差 {CoinAmount(standing.DeficitToNext)}\n" +
+                                             $"当前全场首富：{standing.TopPatron.Name}（{standing.TopPatron.PersonaLabel} · {CoinAmount(standing.TopPatron.Funds)}）";
+                }
+            }
+
             focusProfit.text = $"赌场净利润 {Signed(floor.Profit)} QM 币";
             string games = string.Join("  ·  ", Enum.GetValues(typeof(GameKind)).Cast<GameKind>()
                 .Where(game => game != GameKind.Holdem && floor.HouseProfit(game) != 0)
@@ -208,11 +263,17 @@ namespace Casino
         {
             var row = Box("focus-row");
             var identity = Box("focus-cell");
+            var nameLine = Box("patron-name-row");
+            nameLine.Add(Txt(patron.Name, "floor-guest-name"));
+            var personaBadge = Txt(patron.PersonaLabel, "patron-persona-tag");
+            personaBadge.tooltip = patron.PersonaSummary;
+            nameLine.Add(personaBadge);
+
             var status = Txt(string.Empty, "floor-muted");
             var funds = Txt(string.Empty, "focus-cell");
             var performance = Txt(string.Empty, "focus-cell");
             var activity = Txt(string.Empty, "focus-cell");
-            identity.Add(Txt(patron.Name, "floor-guest-name"));
+            identity.Add(nameLine);
             identity.Add(status);
             row.Add(identity);
             row.Add(funds);

@@ -266,6 +266,12 @@ namespace Casino
 
         internal void OnPokerSettled(double now) => EndRound(now);
 
+        internal void EnsureNextRoundAfter(double minNextAt)
+        {
+            if (nextAt < minNextAt)
+                nextAt = minNextAt;
+        }
+
         private HouseBet[] ChooseBets()
         {
             CasinoPatron[] candidates = Guests.Where(guest => guest.Wallet >= Minimum).ToArray();

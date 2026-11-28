@@ -4,6 +4,32 @@ using System.Linq;
 
 namespace Casino
 {
+    internal readonly struct WealthStanding
+    {
+        internal readonly int Rank;
+        internal readonly int TotalParticipants;
+        internal readonly int PatronCount;
+        internal readonly decimal PlayerFunds;
+        internal readonly CasinoPatron TopPatron;
+        internal readonly CasinoPatron NextAheadPatron;
+        internal readonly decimal DeficitToNext;
+
+        internal bool IsFirstOverall => Rank == 1;
+        internal int SurpassedPatrons => Math.Max(0, PatronCount - (Rank - 1));
+
+        internal WealthStanding(int rank, int totalParticipants, int patronCount, decimal playerFunds,
+            CasinoPatron topPatron, CasinoPatron nextAheadPatron, decimal deficitToNext)
+        {
+            Rank = rank;
+            TotalParticipants = totalParticipants;
+            PatronCount = patronCount;
+            PlayerFunds = playerFunds;
+            TopPatron = topPatron;
+            NextAheadPatron = nextAheadPatron;
+            DeficitToNext = deficitToNext;
+        }
+    }
+
     internal sealed class WinNotice
     {
         internal readonly string Winner;
@@ -46,13 +72,44 @@ namespace Casino
         internal decimal HouseGamesProfit => houseByGame.Sum();
         internal decimal HouseProfit(GameKind game) => houseByGame[(int)game];
         internal decimal PokerRake { get; private set; }
+        internal int TotalReliefClaims => everyone.Sum(guest => guest.ReliefClaims);
         /// <summary>Relief is issued by the venue's promotion budget and is not charged to table profit.</summary>
-        internal decimal ReliefIssued => everyone.Sum(guest => guest.ReliefClaims) * (decimal)ReliefAmount;
+        internal decimal ReliefIssued => TotalReliefClaims * (decimal)ReliefAmount;
         internal decimal Profit => HouseGamesProfit + PokerRake;
         internal double NoticeStartedAt { get; private set; }
         internal double NoticeEndsAt => hideAt;
         internal int SeatCapacity => tables.Sum(table => table.Capacity);
         internal int MaximumPatrons => SeatCapacity * 3 / 2;
+
+        internal WealthStanding ComputeWealthStanding(decimal playerFunds)
+        {
+            int patronCount = patrons.Count;
+            int richer = 0;
+            CasinoPatron top = null;
+            CasinoPatron nextAhead = null;
+
+            for (int i = 0; i < patronCount; i++)
+            {
+                CasinoPatron guest = patrons[i];
+                if (top == null || guest.Funds > top.Funds || (guest.Funds == top.Funds && guest.Number < top.Number))
+                    top = guest;
+
+                if (guest.Funds > playerFunds)
+                {
+                    richer++;
+                    if (nextAhead == null || guest.Funds < nextAhead.Funds ||
+                        (guest.Funds == nextAhead.Funds && guest.Number > nextAhead.Number))
+                    {
+                        nextAhead = guest;
+                    }
+                }
+            }
+
+            int rank = richer + 1;
+            int total = patronCount + 1;
+            decimal deficit = nextAhead != null ? nextAhead.Funds - playerFunds : 0m;
+            return new WealthStanding(rank, total, patronCount, playerFunds, top, nextAhead, deficit);
+        }
 
         internal CasinoFloor(int? seed = null)
         {

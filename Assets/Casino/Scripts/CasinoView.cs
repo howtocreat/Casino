@@ -61,6 +61,8 @@ namespace Casino
             0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8,
             23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26
         };
+
+        internal static int WheelSlotIndex(int number) => Math.Max(0, Array.IndexOf(WheelOrder, number));
         private static readonly int[][] DiePips =
         {
             new[] { 4 }, new[] { 0, 8 }, new[] { 0, 4, 8 },
@@ -123,8 +125,15 @@ namespace Casino
         private Label fanTanSummaryLabel;
         private int lastFanTanBeads = -1;
         private int lastFanTanRem = -1;
+        private int lastFanTanSwept = -1;
         private object lastAnimatedRound;
         private bool wasRevealing;
+        private int lastSequencerRevision = -1;
+        private VisualElement stageChipFlightLayer;
+        private VisualElement chipFlightCarrier;
+        private VisualElement chipFlightTokens;
+        private Label chipFlightAmountLabel;
+        private int mountedFlightId = -1;
 
         // Betting panel incremental elements
         private readonly Dictionary<int, Button> chipRackButtons = new Dictionary<int, Button>();
@@ -161,6 +170,7 @@ namespace Casino
             root.AddToClassList("casino");
             controller.FloorChanged += UpdateLive;
             controller.AnnouncementChanged += ShowAnnouncement;
+            controller.HonorToastChanged += RefreshHonorToast;
             root.RegisterCallback<GeometryChangedEvent>(evt =>
             {
                 root.EnableInClassList("narrow", evt.newRect.width < 1050);
@@ -173,6 +183,8 @@ namespace Casino
             EnsureShellMounted();
 
             CasinoPage current = controller.ActivePage;
+            if (IsTablePage(current) && controller.SeatedTable == null)
+                return;
             bool pageChanged = mountedPage != current;
             bool tableChanged = IsTablePage(current) && mountedTable != controller.SeatedTable;
             lastPage = current;
@@ -221,6 +233,7 @@ namespace Casino
 
             scroll.Add(shellBody);
             root.Add(scroll);
+            root.Add(BuildHonorToastOverlay());
         }
 
         private void RefreshHeader()
@@ -255,6 +268,9 @@ namespace Casino
                 case CasinoPage.Focus:
                     BuildFocus(pageHost);
                     break;
+                case CasinoPage.Achievements:
+                    BuildAchievements(pageHost);
+                    break;
                 case CasinoPage.Rules:
                     BuildRules(pageHost);
                     break;
@@ -286,6 +302,9 @@ namespace Casino
                     break;
                 case CasinoPage.Focus:
                     UpdateFocus();
+                    break;
+                case CasinoPage.Achievements:
+                    RefreshAchievements();
                     break;
                 case CasinoPage.Rules:
                     break;
@@ -338,8 +357,15 @@ namespace Casino
             fanTanSummaryLabel = null;
             lastFanTanBeads = -1;
             lastFanTanRem = -1;
+            lastFanTanSwept = -1;
             lastAnimatedRound = null;
             wasRevealing = false;
+            lastSequencerRevision = -1;
+            stageChipFlightLayer = null;
+            chipFlightCarrier = null;
+            chipFlightTokens = null;
+            chipFlightAmountLabel = null;
+            mountedFlightId = -1;
 
             chipRackButtons.Clear();
             customWagerField = null;
@@ -361,6 +387,7 @@ namespace Casino
 
             ResetFloorReferences();
             ResetFocusReferences();
+            ResetAchievementsReferences();
             ResetInfoReferences();
             ResetStoreReferences();
             ResetSlotsAndPokerReferences();
@@ -388,6 +415,7 @@ namespace Casino
             AddNav(nav, "大厅", CasinoPage.Lobby, "nav-lobby");
             AddNav(nav, "赌场", CasinoPage.Floor, "nav-floor");
             AddNav(nav, "专注", CasinoPage.Focus, "nav-focus");
+            AddNav(nav, "成就", CasinoPage.Achievements, "nav-achievements");
             AddNav(nav, "玩法", CasinoPage.Rules, "nav-rules");
             AddNav(nav, "商店", CasinoPage.Store, "nav-store");
             AddNav(nav, "记录", CasinoPage.Records, "nav-records");
@@ -619,6 +647,7 @@ namespace Casino
             tableTipBox.Add(Btn("完整玩法  ›", () => controller.Navigate(CasinoPage.Rules), "table-tip-link"));
             stage.Add(tableTipBox);
 
+            MountChipFlightOverlay(stage);
             layout.Add(stage);
 
             playPanel = Box("play-panel");
@@ -800,13 +829,18 @@ namespace Casino
             };
             bool startedReveal = controller.IsRevealing && !wasRevealing;
             bool roundJustChanged = !ReferenceEquals(lastAnimatedRound, currentRound);
+            int seqRev = controller.Sequencer.VisualRevision;
+            bool seqStepChanged = lastSequencerRevision != seqRev;
             wasRevealing = controller.IsRevealing;
             lastAnimatedRound = currentRound;
+            lastSequencerRevision = seqRev;
+
+            UpdateChipFlightOverlay();
 
             switch (page)
             {
                 case CasinoPage.Baccarat:
-                    if (roundJustChanged || startedReveal || stageDynamicView.childCount == 0)
+                    if (roundJustChanged || startedReveal || seqStepChanged || stageDynamicView.childCount == 0)
                     {
                         stageDynamicView.Clear();
                         ShowBaccarat(stageDynamicView);
@@ -820,14 +854,23 @@ namespace Casino
 
                 case CasinoPage.SicBo:
                     var sbRound = controller.SeatedTable.PublicRound as SicBoRound;
+                    bool sbTumbling = controller.Sequencer.TryGetDiceTumble(controller.FloorTime, 0, out _);
                     bool showSb = sbRound != null && !controller.IsRevealing;
                     for (int i = 0; i < stageDiceElements.Count; i++)
-                        UpdateDie(stageDiceElements[i], showSb ? sbRound.Dice[i] : 0);
-                    if (startedReveal && stageDiceElements.Count > 0)
-                        AnimateReveal(stageDiceElements[0].parent);
+                    {
+                        int face = 0;
+                        if (sbTumbling && controller.Sequencer.TryGetDiceTumble(controller.FloorTime, i, out int tf))
+                            face = tf;
+                        else if (showSb)
+                            face = sbRound.Dice[i];
+                        stageDiceElements[i].EnableInClassList("die-tumbling", sbTumbling);
+                        UpdateDie(stageDiceElements[i], face);
+                    }
                     if (sicBoTotalLabel != null)
                     {
-                        if (!showSb)
+                        if (sbTumbling)
+                            sicBoTotalLabel.text = controller.Sequencer.StatusCaption;
+                        else if (!showSb)
                             sicBoTotalLabel.text = "等待开盅掷骰";
                         else
                         {
@@ -840,50 +883,83 @@ namespace Casino
 
                 case CasinoPage.Roulette:
                     var rlRound = controller.SeatedTable.PublicRound as RouletteRound;
+                    bool isSpinningWheel = controller.Sequencer.TryGetRouletteSpin(
+                        controller.FloorTime, out RouletteRound spinRl, out float wheelDeg, out float ballRad, out float ballRadiusPct, out bool pocketLanded);
                     bool showRl = rlRound != null && !controller.IsRevealing;
-                    if (startedReveal && rouletteWheelImage != null)
-                        AnimateReveal(rouletteWheelImage, spin: true);
+                    if (rouletteWheelImage != null)
+                        rouletteWheelImage.style.rotate = new Rotate(new Angle(isSpinningWheel ? wheelDeg : 0f));
+
                     if (rouletteWheelMarker != null)
                     {
-                        rouletteWheelMarker.style.display = showRl ? DisplayStyle.Flex : DisplayStyle.None;
-                        if (showRl)
+                        rouletteWheelMarker.style.display = (isSpinningWheel || showRl) ? DisplayStyle.Flex : DisplayStyle.None;
+                        if (isSpinningWheel)
                         {
-                            float angle = Array.IndexOf(WheelOrder, rlRound.Number) * Mathf.PI * 2f / WheelOrder.Length;
-                            rouletteWheelMarker.style.left = Length.Percent(50 + Mathf.Sin(angle) * 37);
-                            rouletteWheelMarker.style.top = Length.Percent(50 - Mathf.Cos(angle) * 37);
+                            rouletteWheelMarker.style.left = Length.Percent(50f + Mathf.Sin(ballRad) * ballRadiusPct);
+                            rouletteWheelMarker.style.top = Length.Percent(50f - Mathf.Cos(ballRad) * ballRadiusPct);
+                        }
+                        else if (showRl)
+                        {
+                            float angle = WheelSlotIndex(rlRound.Number) * Mathf.PI * 2f / WheelOrder.Length;
+                            rouletteWheelMarker.style.left = Length.Percent(50f + Mathf.Sin(angle) * 37f);
+                            rouletteWheelMarker.style.top = Length.Percent(50f - Mathf.Cos(angle) * 37f);
                         }
                     }
+
+                    RouletteRound shownRoulette = isSpinningWheel && pocketLanded ? spinRl : (showRl ? rlRound : null);
+                    int? highlightedPocket = shownRoulette?.Number;
+                    foreach (var kv in rouletteNumberCells)
+                        kv.Value.EnableInClassList("roulette-cell-winner", highlightedPocket.HasValue && kv.Key == highlightedPocket.Value);
+
                     if (rouletteWheelCenter != null)
                     {
-                        rouletteWheelCenter.text = showRl ? rlRound.Number.ToString(CultureInfo.InvariantCulture) : "—";
-                        rouletteWheelCenter.EnableInClassList("wheel-zero", showRl && rlRound.Number == 0);
-                        rouletteWheelCenter.EnableInClassList("wheel-red", showRl && rlRound.IsRed);
+                        rouletteWheelCenter.text = shownRoulette != null ? shownRoulette.Number.ToString(CultureInfo.InvariantCulture) : "—";
+                        rouletteWheelCenter.EnableInClassList("wheel-zero", shownRoulette != null && shownRoulette.Number == 0);
+                        rouletteWheelCenter.EnableInClassList("wheel-red", shownRoulette != null && shownRoulette.IsRed);
                     }
                     if (rouletteWheelCaption != null)
                     {
-                        rouletteWheelCaption.text = !showRl ? "0–36 · 单零" :
-                            rlRound.Number == 0 ? "绿色 · 零" :
-                            (rlRound.IsRed ? "红色" : "黑色") + " · " + (rlRound.Number % 2 == 0 ? "双数" : "单数");
+                        rouletteWheelCaption.text = isSpinningWheel && !pocketLanded ? controller.Sequencer.StatusCaption :
+                            shownRoulette == null ? "0–36 · 单零" :
+                            shownRoulette.Number == 0 ? "绿色 · 零" :
+                            (shownRoulette.IsRed ? "红色" : "黑色") + " · " + (shownRoulette.Number % 2 == 0 ? "双数" : "单数");
                     }
                     break;
 
                 case CasinoPage.Craps:
                     var crapsRound = controller.ExtraRound;
+                    bool crapsTumbling = controller.Sequencer.TryGetDiceTumble(controller.FloorTime, 0, out _);
                     bool showCraps = crapsRound != null && !controller.IsRevealing;
                     bool hasDice = showCraps && crapsRound.LastDice.Count == 2;
                     for (int i = 0; i < stageDiceElements.Count; i++)
-                        UpdateDie(stageDiceElements[i], hasDice ? crapsRound.LastDice[i] : 0);
-                    if (startedReveal && stageDiceElements.Count > 0)
-                        AnimateReveal(stageDiceElements[0].parent);
+                    {
+                        int face = 0;
+                        if (crapsTumbling && controller.Sequencer.TryGetDiceTumble(controller.FloorTime, i, out int tf))
+                            face = tf;
+                        else if (hasDice)
+                            face = crapsRound.LastDice[i];
+                        stageDiceElements[i].EnableInClassList("die-tumbling", crapsTumbling);
+                        UpdateDie(stageDiceElements[i], face);
+                    }
                     RefreshAdditionalStatus(showCraps ? crapsRound : null);
-                    RefreshCrapsPuck(showCraps ? crapsRound.CrapsPoint : 0);
+                    RefreshCrapsPuck(showCraps ? crapsRound.CrapsPoint : (crapsRound?.CrapsPoint ?? 0));
                     break;
 
                 case CasinoPage.FanTan:
                     var ftRound = controller.SeatedTable.PublicRound as AdditionalRound;
-                    bool showFt = ftRound != null && !controller.IsRevealing;
-                    RefreshFanTanVisual(showFt ? ftRound.FanTanTotalBeads : 0, showFt ? ftRound.FanTanRemainder : 0);
-                    RefreshAdditionalStatus(showFt ? ftRound : null);
+                    if (controller.Sequencer.TryGetFanTanSweep(out int sweepTotal, out int sweepRem, out bool cupOpen,
+                        out int sweptGroups, out int remPile, out bool remReady))
+                    {
+                        RefreshFanTanVisual(sweepTotal, sweepRem, cupOpen, sweptGroups, remReady, controller.Sequencer.StatusCaption);
+                        RefreshAdditionalStatus(null);
+                    }
+                    else
+                    {
+                        bool showFt = ftRound != null && !controller.IsRevealing;
+                        int fullGroups = showFt ? (ftRound.FanTanTotalBeads - ftRound.FanTanRemainder) / 4 : 0;
+                        RefreshFanTanVisual(showFt ? ftRound.FanTanTotalBeads : 0, showFt ? ftRound.FanTanRemainder : 0,
+                            showFt, fullGroups, showFt, null);
+                        RefreshAdditionalStatus(showFt ? ftRound : null);
+                    }
                     break;
 
                 case CasinoPage.StudPoker:
@@ -915,32 +991,34 @@ namespace Casino
                 kv.Value.EnableInClassList("craps-point-active", kv.Key == activePoint);
         }
 
-        private void RefreshFanTanVisual(int totalBeads, int remainder)
+        private void RefreshFanTanVisual(int totalBeads, int remainder, bool cupLifted, int sweptGroups, bool showRemainder, string customCaption)
         {
-            bool revealed = remainder > 0 && totalBeads > 0;
-            fanTanCup?.SetLifted(revealed);
+            fanTanCup?.SetLifted(cupLifted);
 
-            if (lastFanTanBeads == totalBeads && lastFanTanRem == remainder)
-                return;
-            lastFanTanBeads = totalBeads;
-            lastFanTanRem = remainder;
-
-            if (fanTanGroupsHost != null)
+            if (lastFanTanBeads != totalBeads || lastFanTanRem != remainder || lastFanTanSwept != sweptGroups)
             {
-                fanTanGroupsHost.Clear();
-                if (revealed)
+                lastFanTanBeads = totalBeads;
+                lastFanTanRem = remainder;
+                lastFanTanSwept = sweptGroups;
+
+                if (fanTanGroupsHost != null)
                 {
-                    int fullGroups = (totalBeads - remainder) / 4;
-                    int shownGroups = Math.Min(fullGroups, 12);
-                    for (int g = 0; g < shownGroups; g++)
+                    fanTanGroupsHost.Clear();
+                    if (cupLifted && sweptGroups > 0)
                     {
-                        var cluster = Box("fantan-four-group");
-                        for (int b = 0; b < 4; b++)
-                            cluster.Add(Box("fantan-jade-mini"));
-                        fanTanGroupsHost.Add(cluster);
+                        int shownGroups = Math.Min(sweptGroups, 12);
+                        for (int g = 0; g < shownGroups; g++)
+                        {
+                            var cluster = Box("fantan-four-group");
+                            if (g == shownGroups - 1 && !showRemainder)
+                                cluster.AddToClassList("fantan-group-fresh");
+                            for (int b = 0; b < 4; b++)
+                                cluster.Add(Box("fantan-jade-mini"));
+                            fanTanGroupsHost.Add(cluster);
+                        }
+                        if (sweptGroups > shownGroups)
+                            fanTanGroupsHost.Add(Txt($"+{sweptGroups - shownGroups} 组", "fantan-more-groups"));
                     }
-                    if (fullGroups > shownGroups)
-                        fanTanGroupsHost.Add(Txt($"+{fullGroups - shownGroups} 组", "fantan-more-groups"));
                 }
             }
 
@@ -950,16 +1028,19 @@ namespace Casino
                 for (int i = 0; i < 4; i++)
                 {
                     var bead = Box("fantan-bead");
-                    bead.EnableInClassList("active", revealed && i < remainder);
+                    bead.EnableInClassList("active", showRemainder && remainder > 0 && i < remainder);
                     fanTanRemainderHost.Add(bead);
                 }
             }
 
             if (fanTanSummaryLabel != null)
             {
-                fanTanSummaryLabel.text = revealed
-                    ? $"白玉筹粒共 {totalBeads} 粒 · 拨开 {(totalBeads - remainder) / 4} 组四粒 · 余 {remainder} 番"
-                    : "银盅覆定 · 开盅后以竹拨四粒一组点算余数";
+                if (!string.IsNullOrEmpty(customCaption))
+                    fanTanSummaryLabel.text = customCaption;
+                else if (showRemainder && totalBeads > 0)
+                    fanTanSummaryLabel.text = $"白玉筹粒共 {totalBeads} 粒 · 拨开 {(totalBeads - remainder) / 4} 组四粒 · 余 {remainder} 番";
+                else
+                    fanTanSummaryLabel.text = "银盅覆定 · 开盅后以竹拨四粒一组点算余数";
             }
         }
 
@@ -1025,8 +1106,32 @@ namespace Casino
             _ => string.Empty
         };
 
+        private static int? PartialBaccaratScore(IReadOnlyList<Card> cards, int visibleCount)
+        {
+            if (cards == null || visibleCount <= 0)
+                return null;
+            int total = 0;
+            int n = Math.Min(visibleCount, cards.Count);
+            for (int i = 0; i < n; i++)
+                total += cards[i].Rank < 10 ? cards[i].Rank : 0;
+            return total % 10;
+        }
+
         private void ShowBaccarat(VisualElement stage)
         {
+            if (controller.Sequencer.TryGetBaccaratState(out BaccaratRound seqRound, out int pVis, out int bVis, out _))
+            {
+                var pCards = seqRound.PlayerCards.Take(pVis).ToArray();
+                var bCards = seqRound.BankerCards.Take(bVis).ToArray();
+                var seqHands = Box("hands");
+                seqHands.Add(BuildHand("闲家", pCards, PartialBaccaratScore(seqRound.PlayerCards, pVis),
+                    Math.Max(0, 2 - pVis), false, animateLastCard: pVis > 0));
+                seqHands.Add(BuildHand("庄家", bCards, PartialBaccaratScore(seqRound.BankerCards, bVis),
+                    Math.Max(0, 2 - bVis), false, animateLastCard: bVis > 0));
+                stage.Add(seqHands);
+                return;
+            }
+
             var round = controller.SeatedTable.PublicRound as BaccaratRound;
             bool show = round != null && !controller.IsRevealing;
             var hands = Box("hands");
@@ -1034,12 +1139,37 @@ namespace Casino
                 0, show && round.Winner == BaccaratBet.Player));
             hands.Add(BuildHand("庄家", show ? round.BankerCards : null, show ? round.BankerScore : (int?)null,
                 0, show && round.Winner == BaccaratBet.Banker));
-            AnimateReveal(hands);
             stage.Add(hands);
         }
 
         private void ShowBlackjack(VisualElement stage)
         {
+            if (controller.Sequencer.TryGetBlackjackState(out BlackjackRound seqBj, out int pVis, out int dVis, out bool showHoleBack, out _))
+            {
+                bool seqSplit = seqBj.Hands.Count > 1;
+                var seqHands = Box(seqSplit ? "hands blackjack-split" : "hands");
+                var dealerVisible = seqBj.DealerCards.Take(Math.Min(dVis, seqBj.DealerCards.Count)).ToArray();
+                int? dScore = dealerVisible.Length > 0 ? BlackjackPoints.Count(dealerVisible).Total : (int?)null;
+                var seqDealer = BuildHand("庄家", dealerVisible, dScore, showHoleBack ? 1 : 0, false, animateLastCard: dealerVisible.Length > 1);
+
+                if (seqSplit)
+                    seqHands.Add(seqDealer);
+
+                for (int index = 0; index < seqBj.Hands.Count; index++)
+                {
+                    var hand = seqBj.Hands[index];
+                    var pCards = pVis >= 99 ? hand.Cards : (IReadOnlyList<Card>)hand.Cards.Take(Math.Min(pVis, hand.Cards.Count)).ToArray();
+                    int? pScore = pCards.Count > 0 ? BlackjackPoints.Count(pCards).Total : (int?)null;
+                    string title = seqSplit ? "第 " + (index + 1) + " 手牌" : "玩家";
+                    seqHands.Add(BuildHand(title, pCards, pScore, 0, false, "下注 " + CoinAmount(hand.Wager), animateLastCard: pVis < 99 && pCards.Count > 0));
+                }
+
+                if (!seqSplit)
+                    seqHands.Add(seqDealer);
+                stage.Add(seqHands);
+                return;
+            }
+
             var round = controller.Blackjack;
             bool show = round != null && !controller.IsRevealing;
             bool split = show && round.Hands.Count > 1;
@@ -1074,12 +1204,23 @@ namespace Casino
                     hands.Add(dealer);
             }
 
-            AnimateReveal(hands);
             stage.Add(hands);
         }
 
         private void ShowCardAdditional(VisualElement stage, CasinoPage page)
         {
+            if (controller.Sequencer.TryGetExtraCardState(out AdditionalRound seqRound, out int pVis, out int dVis, out int dHidden))
+            {
+                int totalSlots = page == CasinoPage.StudPoker ? 5 : Math.Max(1, seqRound.PlayerCards.Count);
+                var pCards = seqRound.PlayerCards.Take(Math.Min(pVis, seqRound.PlayerCards.Count)).ToArray();
+                var dCards = seqRound.DealerCards.Take(Math.Min(dVis, seqRound.DealerCards.Count)).ToArray();
+                var seqHands = Box("hands");
+                seqHands.Add(BuildHand("玩家", pCards, null, Math.Max(0, totalSlots - pCards.Length), false, animateLastCard: pCards.Length > 0));
+                seqHands.Add(BuildHand("庄家", dCards, null, dHidden, false, animateLastCard: dCards.Length > 0));
+                stage.Add(seqHands);
+                return;
+            }
+
             var round = controller.ExtraRound;
             bool show = round != null && !controller.IsRevealing;
             int openingCards = page == CasinoPage.StudPoker ? 5 : 1;
@@ -1088,7 +1229,6 @@ namespace Casino
                 show ? 0 : openingCards, show && round.Result == null));
             hands.Add(BuildHand("庄家", show ? round.DealerCards : Array.Empty<Card>(), null,
                 show ? round.HiddenDealerCards : openingCards, false));
-            AnimateReveal(hands);
             stage.Add(hands);
 
             if (show)
@@ -1100,7 +1240,7 @@ namespace Casino
             }
         }
 
-        private VisualElement BuildHand(string name, IReadOnlyList<Card> cards, int? score, int hidden, bool highlight, string meta = null)
+        private VisualElement BuildHand(string name, IReadOnlyList<Card> cards, int? score, int hidden, bool highlight, string meta = null, bool animateLastCard = false)
         {
             var hand = Box("hand");
             hand.EnableInClassList("hand-highlight", highlight);
@@ -1118,8 +1258,13 @@ namespace Casino
             }
             else
             {
-                foreach (var card in cards)
-                    row.Add(FaceCard(card));
+                for (int i = 0; i < cards.Count; i++)
+                {
+                    var cardEl = FaceCard(cards[i]);
+                    if (animateLastCard && i == cards.Count - 1)
+                        cardEl.AddToClassList("card-just-dealt");
+                    row.Add(cardEl);
+                }
                 for (int i = 0; i < hidden; i++)
                     row.Add(BackCard());
             }
@@ -1127,6 +1272,64 @@ namespace Casino
             if (!string.IsNullOrEmpty(meta))
                 hand.Add(Txt(meta, "hand-meta"));
             return hand;
+        }
+
+        private void MountChipFlightOverlay(VisualElement stage)
+        {
+            stage.style.position = Position.Relative;
+            stageChipFlightLayer = Box("stage-chip-flight-layer");
+            stageChipFlightLayer.pickingMode = PickingMode.Ignore;
+            chipFlightCarrier = Box("chip-flight-carrier");
+            chipFlightCarrier.pickingMode = PickingMode.Ignore;
+            chipFlightCarrier.style.display = DisplayStyle.None;
+            chipFlightTokens = Box("chip-flight-tokens");
+            chipFlightTokens.pickingMode = PickingMode.Ignore;
+            chipFlightAmountLabel = Txt(string.Empty, "chip-flight-label");
+            chipFlightCarrier.Add(chipFlightTokens);
+            chipFlightCarrier.Add(chipFlightAmountLabel);
+            stageChipFlightLayer.Add(chipFlightCarrier);
+            stage.Add(stageChipFlightLayer);
+        }
+
+        private void UpdateChipFlightOverlay()
+        {
+            if (chipFlightCarrier == null)
+                return;
+
+            ChipFlightState flight = controller.Sequencer.LastChipFlight;
+            double now = controller.FloorTime;
+            if (!flight.IsActive(now))
+            {
+                chipFlightCarrier.style.display = DisplayStyle.None;
+                return;
+            }
+
+            if (mountedFlightId != flight.Id)
+            {
+                mountedFlightId = flight.Id;
+                chipFlightTokens.Clear();
+                int whole = Math.Max(10, (int)Math.Min(int.MaxValue, decimal.Floor(flight.Amount)));
+                IReadOnlyList<int> parts = WagerLimits.DecomposeChips(whole, 4);
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    var chip = new CasinoChipGraphic(parts[i]);
+                    chip.style.marginLeft = i == 0 ? 0 : -10;
+                    chipFlightTokens.Add(chip);
+                }
+                chipFlightAmountLabel.text = (flight.ToPlayer ? "+" : "−") + Amount(flight.Amount) + " QM";
+                chipFlightCarrier.EnableInClassList("chip-flight-win", flight.ToPlayer);
+                chipFlightCarrier.EnableInClassList("chip-flight-loss", !flight.ToPlayer);
+            }
+
+            chipFlightCarrier.style.display = DisplayStyle.Flex;
+            float t = flight.Progress(now);
+            float ease = 1f - Mathf.Pow(1f - t, 3f);
+            float xPct = flight.ToPlayer ? Mathf.Lerp(50f, 82f, ease) : Mathf.Lerp(50f, 50f, ease);
+            float yPct = flight.ToPlayer ? Mathf.Lerp(18f, 86f, ease) : Mathf.Lerp(72f, 12f, ease);
+            float alpha = t < 0.12f ? t / 0.12f : (t > 0.82f ? (1f - t) / 0.18f : 1f);
+            chipFlightCarrier.style.left = Length.Percent(xPct);
+            chipFlightCarrier.style.top = Length.Percent(yPct);
+            chipFlightCarrier.style.opacity = Mathf.Clamp01(alpha);
         }
 
         private static VisualElement BackCard()
@@ -1199,7 +1402,9 @@ namespace Casino
 
             if (controller.IsRevealing)
             {
-                tableResultMain.text = string.IsNullOrEmpty(controller.TableFeedback) ? "正在揭晓结果…" : controller.TableFeedback;
+                string seqCaption = controller.Sequencer.StatusCaption;
+                tableResultMain.text = !string.IsNullOrEmpty(seqCaption) ? seqCaption :
+                    (string.IsNullOrEmpty(controller.TableFeedback) ? "正在揭晓结果…" : controller.TableFeedback);
                 tableResultNet.style.display = DisplayStyle.None;
             }
             else if (result != null)

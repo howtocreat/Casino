@@ -260,6 +260,12 @@ namespace Casino
         private void ShowHoldem(VisualElement stage)
         {
             HoldemRound round = controller.PlayerPokerRound;
+            bool compact = controller.CompactAnimations;
+            int visibleBoard = controller.Sequencer.GetHoldemVisibleBoardCount(round, compact);
+            int visibleHole = controller.Sequencer.GetHoldemVisibleHoleCount(round, compact);
+            bool showdownOpen = controller.Sequencer.IsHoldemShowdownRevealed(round, compact);
+            bool boardAnimating = controller.Sequencer.IsHoldemRunoutAnimating(round, compact);
+
             var opponents = Box("poker-opponents");
             if (round == null)
             {
@@ -271,8 +277,8 @@ namespace Casino
                 for (int index = 1; index < round.Seats.Count; index++)
                 {
                     HoldemRound.Seat seat = round.Seats[index];
-                    string status = HoldemSeatStatus(round, index);
-                    bool reveal = round.Showdown && !seat.Folded;
+                    string status = (round.Result != null && !showdownOpen && !seat.Folded) ? "等待公共牌揭晓" : HoldemSeatStatus(round, index);
+                    bool reveal = showdownOpen && !seat.Folded;
                     var panel = HoldemSeat(seat.Name, seat.Chips, status, reveal ? seat.Hole : null);
                     panel.EnableInClassList("poker-folded", seat.Folded);
                     opponents.Add(panel);
@@ -281,20 +287,23 @@ namespace Casino
             stage.Add(opponents);
 
             var board = Box("poker-board");
-            string street = round?.Street switch
-            {
-                HoldemStreet.Preflop => "翻牌前",
-                HoldemStreet.Flop => "翻牌",
-                HoldemStreet.Turn => "转牌",
-                HoldemStreet.River => round.Showdown ? "摊牌" : "河牌",
-                _ => "公共牌"
-            };
+            string street = round == null ? "公共牌" :
+                visibleBoard == 0 ? "翻牌前" :
+                visibleBoard < 3 ? $"翻牌揭晓中 ({visibleBoard}/3)" :
+                visibleBoard == 3 ? "翻牌" :
+                visibleBoard == 4 ? "转牌" :
+                showdownOpen ? "摊牌" : "河牌";
             board.Add(Txt(street + "  ·  底池 " + PokerAmount(round?.Pot ?? 0), "poker-board-title"));
             var cards = Box("poker-cards");
             for (int index = 0; index < 5; index++)
             {
-                if (round != null && index < round.Board.Count)
-                    cards.Add(FaceCard(round.Board[index]));
+                if (round != null && index < visibleBoard)
+                {
+                    var fc = FaceCard(round.Board[index]);
+                    if (boardAnimating && index == visibleBoard - 1)
+                        fc.AddToClassList("card-just-dealt");
+                    cards.Add(fc);
+                }
                 else
                 {
                     var empty = new VectorPlayingCard();
@@ -308,13 +317,17 @@ namespace Casino
             var player = Box("poker-player");
             var playerCards = Box("poker-cards");
             if (round != null)
-                foreach (Card card in round.Seats[0].Hole)
-                    playerCards.Add(FaceCard(card));
+            {
+                for (int i = 0; i < round.Seats[0].Hole.Length; i++)
+                {
+                    playerCards.Add(i < visibleHole ? FaceCard(round.Seats[0].Hole[i]) : BackCard());
+                }
+            }
             player.Add(playerCards);
             string playerStatus = round == null ? PokerAmount(controller.PokerHolding) :
                 PokerAmount(round.Seats[0].Chips) + "  ·  " + HoldemSeatStatus(round, 0);
             player.Add(Txt("你的筹码 · " + playerStatus, "poker-seat-title"));
-            if (round?.Result != null)
+            if (round?.Result != null && (!boardAnimating || showdownOpen))
                 player.Add(Txt(round.ResultDetail, "poker-seat-status"));
             stage.Add(player);
         }
@@ -327,6 +340,12 @@ namespace Casino
             if (guest != null)
                 seat.Add(Avatar(guest.Number.ToString("00")));
             seat.Add(Txt(name, "poker-seat-title"));
+            if (guest != null)
+            {
+                var personaTag = Txt(guest.PersonaLabel, "patron-persona-tag");
+                personaTag.tooltip = guest.PersonaSummary;
+                seat.Add(personaTag);
+            }
             seat.Add(Txt(PokerAmount(chips), "poker-seat-chips"));
             var cards = Box("poker-cards");
             cards.Add(hole == null ? BackCard() : FaceCard(hole[0]));

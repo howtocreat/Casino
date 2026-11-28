@@ -27,7 +27,7 @@ namespace Casino
 
     public sealed partial class CasinoController
     {
-        public const string Version = "1.7.0";
+        public const string Version = "2.0.0";
 
         public static IReadOnlyList<QmPack> Packs { get; } = Array.AsReadOnly(new[]
         {
@@ -102,6 +102,18 @@ namespace Casino
             ReceiptId = "QM-SIM-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
             StoreFeedback = string.Empty;
             RefreshBalance();
+            Achievements.RecordGiftOrStore();
+            Achievements.ObserveBalanceAndFloor(Balance, Floor);
+            PumpHonorToast(FloorTime);
+            Notify();
+        }
+
+        public void ResetAchievements()
+        {
+            Achievements.ResetAll();
+            ActiveHonorToast = null;
+            HonorToastEndsAt = 0;
+            HonorToastChanged?.Invoke();
             Notify();
         }
 

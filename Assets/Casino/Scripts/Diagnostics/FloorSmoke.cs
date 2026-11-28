@@ -18,7 +18,8 @@ namespace Casino
             TestPokerEntry();
             TestFocusControlsAndResume();
             TestIncrementalUiFeltRoadmapsAndSettings();
-            UnityEngine.Debug.Log("CASINO_FLOOR_SMOKE PASS: 1.7.0 verified — incremental UI, procedural audio safe degradation, Macau chip rack & VIP plaques, vector cards, interactive felt & Roulette border highlights, Craps puck, Fan-Tan silver cup & jade beads, Macau roadmaps, settings persistence, and all 1.6.2 floor/Hold'em invariants.");
+            TestV200SequencerBlueprintHonorsAndPersonas();
+            UnityEngine.Debug.Log("CASINO_FLOOR_SMOKE PASS: 2.0.0 verified — DealSequencer multi-step suspense & safe interruption, 2D 86-table Club Blueprint Map, 32-honor Hall of Honors with vector octagonal medals & achievements.json persistence, patron Chinese personas & real-time wealth ranking, plus all 1.7.0/1.6.2 invariants.");
         }
 
         private static void Require(bool condition, string message)
@@ -489,7 +490,7 @@ namespace Casino
                 view.Render();
 
                 // 1. Store 8-tier USD 0.00 simulated top-up & 777 gift code preserved
-                Require(CasinoController.Version == "1.7.0" && CasinoController.Packs.Count == 8, "Expected v1.7.0 and 8 QM store packs.");
+                Require(CasinoController.Version == "2.0.0" && CasinoController.Packs.Count == 8, "Expected v2.0.0 and 8 QM store packs.");
                 VisualElement persistentHeader = root[0];
                 VisualElement persistentTicker = root[1];
                 game.Navigate(CasinoPage.Store);
@@ -638,6 +639,196 @@ namespace Casino
                         reloaded.ResolutionHeight == 1080 &&
                         reloaded.Fullscreen,
                     "Audio volumes and windowed/fullscreen resolution were not persisted to preferences.json.");
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, true);
+            }
+        }
+
+        private static void TestV200SequencerBlueprintHonorsAndPersonas()
+        {
+            string directory = Path.Combine(Directory.GetCurrentDirectory(), "Logs", "v200-smoke-" + Guid.NewGuid().ToString("N"));
+            var root = new VisualElement();
+            try
+            {
+                using var game = new CasinoController(null, directory, 200);
+                game.SetAnimations(false); // Enable full step-by-step DealSequencer animations!
+                var view = new CasinoView(root, game);
+                game.Changed += view.Render;
+                view.Render();
+
+                VisualElement header = root[0];
+                VisualElement ticker = root[1];
+                VisualElement toast = root.Q("honor-unlock-toast");
+                Require(root.Q("nav-achievements") != null && toast != null &&
+                        toast.style.display == DisplayStyle.None,
+                    "Top nav must include Achievements and mount hidden non-layout-shifting honor toast overlay.");
+
+                // 1. 2D Overhead Club Blueprint Map (86 nodes across 4 zones) + 5-table inspection honor unlock
+                game.Navigate(CasinoPage.Floor);
+                Require(root.Q("floor-blueprint-map") != null &&
+                        root.Q("floor-zone-mainconcourse") != null &&
+                        root.Q("floor-zone-pavilionsalon") != null &&
+                        root.Q("floor-zone-goldenreelarcade") != null &&
+                        root.Q("floor-zone-holdemrooms") != null &&
+                        root.Query<BlueprintTableNode>().ToList().Count == 86 &&
+                        root.Query<Label>(className: "patron-persona-tag").ToList().Count >= 30,
+                    "Floor page must render 86 miniature BlueprintTableNodes across 4 club zones and patron persona tags.");
+
+                for (int idx = 0; idx < 5; idx++)
+                    game.ObserveTable(game.Floor.Tables[idx * 17]);
+
+                Require(game.Achievements.IsUnlocked("cc_observe_five_tables") &&
+                        game.ActiveHonorToast?.Id == "cc_observe_five_tables" &&
+                        toast.style.display == DisplayStyle.Flex &&
+                        game.Audio.LastCue == CasinoSoundCue.HonorUnlock &&
+                        ReferenceEquals(header, root[0]) && ReferenceEquals(ticker, root[1]),
+                    "Inspecting 5 tables on 2D blueprint did not trigger HonorUnlock sound and floating toast without layout rebuild.");
+
+                double time = 0;
+                game.TickFloor(time += 3.8);
+                Require(game.ActiveHonorToast == null && toast.style.display == DisplayStyle.None,
+                    "Honor toast did not auto-hide after 3.6 seconds.");
+
+                // 2. Baccarat step-by-step DealSequencer reveal & winner/loser chip flight
+                CasinoTable bacTable = game.Floor.Tables.First(t => t.Game == GameKind.Baccarat);
+                game.ObserveTable(bacTable);
+                game.JoinObservedTable();
+                while ((!game.CanPlay || game.SeatedTable != bacTable) && time < 30)
+                    game.TickFloor(time += 0.25);
+                Require(game.SeatedTable == bacTable && game.CanPlay, "Could not enter Baccarat for sequencer test.");
+
+                decimal balBeforeBet = game.Balance;
+                int roundsBeforeBac = game.RoundsPlayed;
+                game.SelectBet("Banker");
+                game.SelectWager(200);
+                game.Play();
+                Require(game.Balance == balBeforeBet - 200m, "Baccarat bet was not reserved.");
+
+                // Advance just past betting close + house step so DealSequencer starts Baccarat sequence
+                while (!game.Sequencer.IsSequencing && game.RoundsPlayed == roundsBeforeBac && time < 50)
+                    game.TickFloor(time += 0.20);
+                Require(game.Sequencer.IsSequencing && game.IsRevealing &&
+                        game.RoundsPlayed == roundsBeforeBac && game.Balance == balBeforeBet - 200m,
+                    "Baccarat should enter step-by-step DealSequencer reveal before finalizing settlement.");
+
+                game.TickFloor(time += 0.40);
+                Require(game.Sequencer.TryGetBaccaratState(out _, out int pVis, out int bVis, out _) &&
+                        (pVis >= 1 || bVis >= 1) && game.RoundsPlayed == roundsBeforeBac,
+                    "Baccarat DealSequencer did not progressively reveal cards.");
+
+                while (game.Sequencer.IsSequencing && time < 60)
+                    game.TickFloor(time += 0.25);
+                Require(!game.IsRevealing && game.RoundsPlayed == roundsBeforeBac + 1 &&
+                        game.Achievements.IsUnlocked("cm_first_hand"),
+                    "Baccarat sequence did not settle cleanly once finished.");
+
+                // 3. Mid-Animation Interruption Safety A: Leave / Navigate away mid-Roulette wheel spin!
+                CasinoTable rlTable = game.Floor.Tables.First(t => t.Game == GameKind.Roulette);
+                game.ObserveTable(rlTable);
+                game.JoinObservedTable();
+                while ((!game.CanPlay || game.SeatedTable != rlTable) && time < 85)
+                    game.TickFloor(time += 0.25);
+                int roundsBeforeRl = game.RoundsPlayed;
+                game.PlaceRouletteFelt(CasinoRules.RouletteOptions.First(o => o.Kind == RouletteBet.Red));
+                while (!game.Sequencer.IsSequencing && game.RoundsPlayed == roundsBeforeRl && time < 105)
+                    game.TickFloor(time += 0.20);
+                Require(game.Sequencer.IsSequencing && game.Sequencer.SequencingGame == GameKind.Roulette,
+                    "Roulette did not enter ball deceleration sequence.");
+
+                // Interrupt mid-spin by switching page to Achievements!
+                game.Navigate(CasinoPage.Achievements);
+                Require(!game.IsRevealing && !game.Sequencer.IsSequencing && game.RoundsPlayed == roundsBeforeRl + 1,
+                    "Navigating away mid-Roulette spin did not flush and settle exactly once.");
+                // Tick further to guarantee NO duplicate settlement ever happens
+                for (int extra = 0; extra < 12; extra++)
+                    game.TickFloor(time += 0.4);
+                Require(game.RoundsPlayed == roundsBeforeRl + 1, "Mid-animation navigation caused duplicate settlement!");
+
+                // 4. Mid-Animation Interruption Safety B: Toggle CompactAnimations ON mid-FanTan 4-bead sweep & mid-Slots spin!
+                CasinoTable ftTable = game.Floor.Tables.First(t => t.Game == GameKind.FanTan);
+                game.ObserveTable(ftTable);
+                game.JoinObservedTable();
+                while ((!game.CanPlay || game.SeatedTable != ftTable) && time < 135)
+                    game.TickFloor(time += 0.25);
+                int roundsBeforeFt = game.RoundsPlayed;
+                game.Play();
+                while (!game.Sequencer.IsSequencing && game.RoundsPlayed == roundsBeforeFt && time < 155)
+                    game.TickFloor(time += 0.20);
+                Require(game.Sequencer.IsSequencing && game.Sequencer.SequencingGame == GameKind.FanTan,
+                    "Fan-Tan did not enter 4-bead sweep sequence.");
+                game.TickFloor(time += 0.45);
+                // Toggle CompactAnimations ON mid-sweep -> must immediately skip wait and settle once!
+                game.SetAnimations(true);
+                Require(!game.IsRevealing && !game.Sequencer.IsSequencing && game.RoundsPlayed == roundsBeforeFt + 1,
+                    "Enabling CompactAnimations mid-FanTan sweep did not skip immediately and settle once.");
+
+                // Re-enable full animations and interrupt a solo Slots spin mid-reel via ReturnToFloor
+                game.SetAnimations(false);
+                CasinoTable slotTable = game.Floor.Tables.First(t => t.Game == GameKind.Slots);
+                game.ObserveTable(slotTable);
+                game.JoinObservedTable();
+                while ((!game.CanPlay || game.SeatedTable != slotTable) && time < 175)
+                    game.TickFloor(time += 0.25);
+                int roundsBeforeSlot = game.RoundsPlayed;
+                game.Play();
+                game.TickFloor(time += 0.30); // trigger queuedDeal -> slotSpin active
+                Require(game.IsRevealing && slotTable.SoloPlayerRound, "Slots spin did not start.");
+                game.ReturnToFloor(); // Interrupt mid-spin!
+                Require(!game.IsRevealing && !slotTable.SoloPlayerRound && game.RoundsPlayed == roundsBeforeSlot + 1,
+                    "Leaving Slots mid-spin left SoloPlayerRound stuck or failed to settle once.");
+
+                // 5. Focus Wealth Ranking & Becoming #1 Richest on Floor
+                game.Navigate(CasinoPage.Focus);
+                Require(root.Q("focus-wealth-rank") != null &&
+                        !string.IsNullOrEmpty(root.Q<Label>("focus-wealth-badge")?.text) &&
+                        root.Query<Label>(className: "patron-persona-tag").ToList().Count >= 30,
+                    "Focus page is missing real-time wealth rank banner or patron persona tags.");
+
+                // Top up in simulated store to surpass richest patron (> 230,000 QM) and verify #1 Rank + cl_richest_on_floor
+                game.Navigate(CasinoPage.Store);
+                for (int topUp = 0; topUp < 12; topUp++)
+                {
+                    game.SelectPack("qm-10000");
+                    game.ConfirmCheckout();
+                    game.CancelCheckout();
+                }
+                game.Navigate(CasinoPage.Focus);
+                Require(game.Floor.ComputeWealthStanding(game.Balance).IsFirstOverall &&
+                        root.Q<Label>("focus-wealth-badge")?.text == "#1" &&
+                        game.Achievements.IsUnlocked("cl_bankroll_100k") &&
+                        game.Achievements.IsUnlocked("cl_richest_on_floor"),
+                    "Surpassing all floor patrons did not rank player #1 or unlock cl_richest_on_floor.");
+
+                // 6. Hall of Honors UI, persistence across restart in achievements.json, and Two-Step Debug Reset
+                game.Navigate(CasinoPage.Achievements);
+                Require(root.Q("honors-grid") != null &&
+                        root.Q("honors-grid").Query<AchievementMedalGraphic>().ToList().Count == 32 &&
+                        root.Query<AchievementMedalGraphic>().ToList().Count >= 36 &&
+                        File.Exists(Path.Combine(directory, "achievements.json")),
+                    "Hall of Honors did not render all vector medals or save achievements.json.");
+
+                int unlockedBeforeRestart = game.Achievements.UnlockedCount;
+                Require(unlockedBeforeRestart >= 5, "Expected at least 5 achievements unlocked during smoke run.");
+
+                using (var restarted = new CasinoController(null, directory, 201))
+                {
+                    Require(restarted.Balance == Session.StartingChips &&
+                            restarted.Achievements.UnlockedCount == unlockedBeforeRestart,
+                        "achievements.json did not persist unlocked honors independently of session balance reset.");
+                }
+
+                // Trigger two-step debug reset via controller & UI
+                Button resetBtn = root.Q<Button>("btn-reset-achievements");
+                Require(resetBtn != null, "Missing debug reset achievements button.");
+                game.ResetAchievements();
+                using (var afterReset = new CasinoController(null, directory, 202))
+                {
+                    Require(game.Achievements.UnlockedCount == 0 && afterReset.Achievements.UnlockedCount == 0,
+                        "ResetAchievements did not wipe both live state and achievements.json.");
+                }
             }
             finally
             {

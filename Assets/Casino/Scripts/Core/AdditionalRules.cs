@@ -39,6 +39,7 @@ namespace Casino
         public virtual decimal CrapsOddsWager => 0m;
         public virtual int FanTanRemainder => 0;
         public virtual int FanTanTotalBeads => 0;
+        internal virtual int PlayerHandCategory => -1;
         public string Heading { get; protected set; } = "";
         public string Description { get; protected set; } = "";
         public virtual string Advice => "";
@@ -535,6 +536,7 @@ namespace Casino
         public override IReadOnlyList<Card> PlayerCards { get; }
         public override IReadOnlyList<Card> DealerCards => dealerRevealed ? fullDealer : exposedDealer;
         public override int HiddenDealerCards => dealerRevealed ? 0 : 4;
+        internal override int PlayerHandCategory => playerHand.Strength >> 24;
         public override string RecommendedAction
         {
             get

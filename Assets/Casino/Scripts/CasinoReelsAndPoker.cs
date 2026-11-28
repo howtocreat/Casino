@@ -29,6 +29,7 @@ namespace Casino
             if (Poker.Round != null && Poker.Round.Street != prevStreet)
                 Audio.Play(CasinoSoundCue.CardDeal, 0.75f);
 
+            Sequencer.SyncHoldemProgress(Poker.Round, now, CompactAnimations);
             SettleHoldem(now);
             Notify();
         }
@@ -60,6 +61,7 @@ namespace Casino
             awaitingNextPokerHand = false;
             playerPokerTable = table;
             Audio.Play(CasinoSoundCue.CardDeal);
+            Sequencer.BeginHoldemHand(table.Poker.Round, now, CompactAnimations);
             SettleHoldem(now);
         }
 
@@ -70,9 +72,26 @@ namespace Casino
             if (round?.Result == null)
                 return;
             playerPokerTable = null;
-            if (table == SeatedTable)
+            bool onSeatedStage = table == SeatedTable;
+            if (onSeatedStage)
                 awaitingNextPokerHand = true; // wait for player confirmation before clearing result or dealing again
-            Record(table, round.Result, $"对阵 {round.Seats.Count - 1} 名赌客", round.ResultDetail);
+
+            int fiveCardCat = !round.Seats[0].Folded && round.Board.Count >= 3
+                ? (HoldemRound.BestHand(round.Seats[0].Hole, round.Board).Strength >> 24)
+                : -1;
+            var ctx = new AchievementRoundContext
+            {
+                Game = GameKind.Holdem,
+                Wager = round.Result.Wager,
+                Profit = round.Result.Profit,
+                Outcome = round.Result.Outcome,
+                FiveCardCategory = fiveCardCat,
+                HoldemBigBlind = table.Stakes?.BigBlind ?? 0
+            };
+
+            Sequencer.SyncHoldemProgress(round, now, CompactAnimations, onSeatedStage ? round.Result.Profit : (decimal?)null);
+            Record(table, round.Result, $"对阵 {round.Seats.Count - 1} 名赌客", round.ResultDetail,
+                ctx, deferHoldemWinCue: onSeatedStage && !CompactAnimations);
         }
 
         private void StartSlots(int wager)
@@ -89,10 +108,7 @@ namespace Casino
             SlotSpinStartedAt = (float)FloorTime;
             soloAt = FloorTime + SlotStopTime(SlotRound.ReelCount - 1) + 0.14;
             if (soloTable == SeatedTable)
-            {
-                IsRevealing = true;
                 TableFeedback = "转轴转动中…";
-            }
             soloTable.RosterChanged();
         }
 
@@ -101,11 +117,16 @@ namespace Casino
             slotSpin = null;
             soloTable.PublicRound = spin;
             if (soloTable == SeatedTable)
-            {
-                IsRevealing = false;
                 Slots = spin;
-            }
-            RecordSolo(spin.Result, "中央线", spin.Line);
+            var ctx = new AchievementRoundContext
+            {
+                Game = GameKind.Slots,
+                Wager = spin.Result.Wager,
+                Profit = spin.Result.Profit,
+                Outcome = spin.Result.Outcome,
+                SlotPayoutMultiplier = spin.PayoutMultiplier
+            };
+            RecordSolo(spin.Result, "中央线", spin.Line, ctx);
         }
     }
 }

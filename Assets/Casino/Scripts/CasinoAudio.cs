@@ -19,7 +19,8 @@ namespace Casino
         SlotStop1 = 9,
         SlotStop2 = 10,
         SlotStop3 = 11,
-        WinChord = 12
+        WinChord = 12,
+        HonorUnlock = 13
     }
 
     /// <summary>
@@ -234,6 +235,7 @@ namespace Casino
             clips[CasinoSoundCue.SlotStop2] = BuildClip("SlotStop2", 0.15f, (t, n) => SynthesizeSlotStop(t, 261.63f));
             clips[CasinoSoundCue.SlotStop3] = BuildClip("SlotStop3", 0.18f, (t, n) => SynthesizeSlotStop(t, 329.63f));
             clips[CasinoSoundCue.WinChord] = BuildClip("WinChord", 1.05f, SynthesizeWinChord);
+            clips[CasinoSoundCue.HonorUnlock] = BuildClip("HonorUnlock", 1.28f, SynthesizeHonorUnlock);
             ambienceClip = BuildAmbienceClip("ClubAmbience", 8.0f);
         }
 
@@ -423,6 +425,33 @@ namespace Casino
                     0.26f * Mathf.Sin(2f * Mathf.PI * f * 2f * dt) * Mathf.Exp(-dt * 4.5f) +
                     0.12f * Mathf.Sin(2f * Mathf.PI * f * 3f * dt) * Mathf.Exp(-dt * 6.0f);
                 sum += voice * attack * decay * 0.24f;
+            }
+            return sum;
+        }
+
+        private static float SynthesizeHonorUnlock(float t, float noise)
+        {
+            // Regal Macau gilded-jade honor fanfare: ascending crystalline chime + warm brass fifths (D5 - F#5 - A5 - D6 - E6).
+            float[] notes = { 587.33f, 739.99f, 880.00f, 1174.66f, 1318.51f };
+            float[] starts = { 0.00f, 0.08f, 0.16f, 0.26f, 0.36f };
+            float sum = 0f;
+            for (int i = 0; i < notes.Length; i++)
+            {
+                float dt = t - starts[i];
+                if (dt < 0f)
+                    continue;
+                float f = notes[i];
+                float attack = Mathf.Clamp01(dt / 0.014f);
+                float decay = Mathf.Exp(-dt * (i == notes.Length - 1 ? 2.4f : 3.6f));
+                float jadePing = 0.22f * Mathf.Sin(2f * Mathf.PI * f * 2.756f * dt) * Mathf.Exp(-dt * 14f);
+                float fundamental = 0.52f * Mathf.Sin(2f * Mathf.PI * f * dt) +
+                                    0.24f * Mathf.Sin(2f * Mathf.PI * f * 2f * dt) * Mathf.Exp(-dt * 5.2f);
+                sum += (fundamental + jadePing) * attack * decay * 0.23f;
+            }
+            if (t >= 0.04f)
+            {
+                float bt = t - 0.04f;
+                sum += 0.16f * Mathf.Sin(2f * Mathf.PI * 293.66f * bt) * Mathf.Clamp01(bt / 0.04f) * Mathf.Exp(-bt * 2.2f);
             }
             return sum;
         }

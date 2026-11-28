@@ -79,6 +79,7 @@ namespace Casino
         public bool DealerIsSoft => BlackjackPoints.Count(DealerCards).IsSoft;
         public bool PlayerNatural { get; }
         public bool DealerNatural => IsFinished && fullDealerHand.Count == 2 && DealerScore == 21;
+        public bool UsedSplitOrDouble => hands.Count > 1 || ReservedWager > initialWager;
         public bool IsFinished => Result != null;
         public RoundResult Result { get; private set; }
         public decimal ReservedWager { get; private set; }
