@@ -27,8 +27,8 @@ namespace Casino
 
         private readonly (VisualElement Cell, Label Text, VisualElement BankerDot, VisualElement PlayerDot)[,] beadCells =
             new (VisualElement, Label, VisualElement, VisualElement)[BeadCols, BeadRows];
-        private readonly (VisualElement Cell, VisualElement Ring, Label Text, VisualElement TieSlash)[,] bigCells =
-            new (VisualElement, VisualElement, Label, VisualElement)[BigRoadCols, BeadRows];
+        private readonly (VisualElement Ring, Label Text, VisualElement TieSlash, VisualElement BankerDot, VisualElement PlayerDot)[,] bigCells =
+            new (VisualElement, Label, VisualElement, VisualElement, VisualElement)[BigRoadCols, BeadRows];
         private readonly List<Label> stripBadges = new List<Label>(TableRoadmap.TrendStripLength);
 
         private GameKind? boundGame;
@@ -73,7 +73,10 @@ namespace Casino
             bigRoadGrid = new VisualElement { name = "roadmap-big-road" };
             bigRoadGrid.AddToClassList("roadmap-grid");
             BuildBigRoadGrid();
-            bigWrap.Add(bigRoadGrid);
+            var bigScroll = new ScrollView(ScrollViewMode.Horizontal);
+            bigScroll.AddToClassList("roadmap-horizontal");
+            bigScroll.Add(bigRoadGrid);
+            bigWrap.Add(bigScroll);
 
             roadsRow.Add(beadWrap);
             roadsRow.Add(bigWrap);
@@ -141,11 +144,19 @@ namespace Casino
                     text.AddToClassList("bigroad-text");
                     var slash = new VisualElement { pickingMode = PickingMode.Ignore };
                     slash.AddToClassList("bigroad-tie-slash");
+                    var bankerDot = new VisualElement { pickingMode = PickingMode.Ignore };
+                    bankerDot.AddToClassList("pair-dot");
+                    bankerDot.AddToClassList("pair-dot-banker");
+                    var playerDot = new VisualElement { pickingMode = PickingMode.Ignore };
+                    playerDot.AddToClassList("pair-dot");
+                    playerDot.AddToClassList("pair-dot-player");
                     ring.Add(text);
                     ring.Add(slash);
+                    ring.Add(bankerDot);
+                    ring.Add(playerDot);
                     cell.Add(ring);
                     col.Add(cell);
-                    bigCells[c, r] = (cell, ring, text, slash);
+                    bigCells[c, r] = (ring, text, slash, bankerDot, playerDot);
                 }
                 bigRoadGrid.Add(col);
             }
@@ -234,6 +245,8 @@ namespace Casino
 
                     ApplySideClasses(slot.Ring, data.Side);
                     slot.TieSlash.style.display = data.TieCount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                    slot.BankerDot.style.display = data.BankerPair ? DisplayStyle.Flex : DisplayStyle.None;
+                    slot.PlayerDot.style.display = data.PlayerPair ? DisplayStyle.Flex : DisplayStyle.None;
                     slot.Text.text = data.TieCount > 1
                         ? data.TieCount.ToString(CultureInfo.InvariantCulture)
                         : (showFanNumberInBigRoad ? data.Label : string.Empty);

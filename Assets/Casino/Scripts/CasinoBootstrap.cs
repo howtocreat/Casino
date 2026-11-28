@@ -10,6 +10,7 @@ namespace Casino
         private PanelSettings panel;
         private FontAsset font;
         private CasinoController controller;
+        private CasinoView view;
 
         private void Awake()
         {
@@ -22,9 +23,7 @@ namespace Casino
 
             panel = ScriptableObject.CreateInstance<PanelSettings>();
             panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("CasinoTheme");
-            panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
-            panel.referenceResolution = new Vector2Int(1440, 900);
-            panel.screenMatchMode = PanelScreenMatchMode.Expand;
+            panel.scaleMode = PanelScaleMode.ConstantPixelSize;
 
             GameObject ui = new GameObject("Casino UI");
             ui.SetActive(false);
@@ -43,8 +42,7 @@ namespace Casino
             // The document is rendered above the camera, with UI Toolkit's built-in input system.
             controller = new CasinoController(this, Application.persistentDataPath);
             controller.ApplyDisplayPreferences();
-            CasinoView view = new CasinoView(document.rootVisualElement, controller);
-            controller.Changed += view.Render;
+            view = new CasinoView(document.rootVisualElement, controller);
             view.Render();
             controller.StartFloor();
             Debug.Log($"Casino {CasinoController.Version} floor ready: {controller.Floor.Tables.Count} tables, {controller.Floor.Patrons.Count} guests.");
@@ -52,6 +50,7 @@ namespace Casino
 
         private void OnDestroy()
         {
+            view?.Dispose();
             controller?.Dispose();
             if (panel != null)
                 Destroy(panel);

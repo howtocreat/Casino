@@ -19,7 +19,8 @@ namespace Casino
             TestFocusControlsAndResume();
             TestIncrementalUiFeltRoadmapsAndSettings();
             TestV200SequencerBlueprintHonorsAndPersonas();
-            UnityEngine.Debug.Log("CASINO_FLOOR_SMOKE PASS: 2.0.0 verified — DealSequencer multi-step suspense & safe interruption, 2D 86-table Club Blueprint Map, 32-honor Hall of Honors with vector octagonal medals & achievements.json persistence, patron Chinese personas & real-time wealth ranking, plus all 1.7.0/1.6.2 invariants.");
+            TestReleaseBoundaries();
+            UnityEngine.Debug.Log($"CASINO_FLOOR_SMOKE PASS: {CasinoController.Version} verified, 9 suites.");
         }
 
         private static void Require(bool condition, string message)
@@ -194,8 +195,7 @@ namespace Casino
                 game.SetAnimations(true);
                 game.SetShowAdvisor(false);
                 game.SetShowOdds(false);
-                var view = new CasinoView(root, game);
-                game.Changed += view.Render;
+                using var view = new CasinoView(root, game);
                 view.Render();
                 Require(root.Q("nav-floor") != null && root.Q("nav-focus") != null,
                     "The lobby has no floor or focus entry.");
@@ -299,8 +299,7 @@ namespace Casino
             try
             {
                 var game = new CasinoController(null, directory, 151);
-                var view = new CasinoView(root, game);
-                game.Changed += view.Render;
+                using var view = new CasinoView(root, game);
                 view.Render();
 
                 // Starting balance is 10,000 QM: Practice (200–5,000) and VIP (100,000+) must reject, Regular (1,000–20,000) and Advanced (10,000–50,000) must admit.
@@ -356,7 +355,7 @@ namespace Casino
                 // Settle while seated and verify the finished hand stays on screen indefinitely until the player clicks StartNextHoldemHand.
                 while (regular.Poker.Running && time < recruitingStarted + 40)
                 {
-                    if (hand.Turn == 0)
+                    if (hand.Turn == 0 && !game.Sequencer.IsHoldemRunoutAnimating(hand, game.CompactAnimations))
                     {
                         var act = hand.ToCall > 0 ? HoldemAction.Call : HoldemAction.Check;
                         game.ActHoldem(act);
@@ -369,6 +368,8 @@ namespace Casino
                         game.TickFloor(time += 0.25);
                     }
                 }
+                while (game.Sequencer.IsHoldemRunoutAnimating(hand, game.CompactAnimations) && time < recruitingStarted + 45)
+                    game.TickFloor(time += 0.25);
                 Require(hand.Result != null && game.PlayerPokerRound == hand && game.AwaitingNextPokerHand &&
                         root.Q<Button>("poker-next-hand") != null &&
                         game.Balance == preDealBalance + hand.Result.Profit,
@@ -407,8 +408,7 @@ namespace Casino
             try
             {
                 var game = new CasinoController(null, directory, 160);
-                var view = new CasinoView(root, game);
-                game.Changed += view.Render;
+                using var view = new CasinoView(root, game);
                 view.Render();
 
                 // Sorting by return, net profit, and relief claims in both directions.
@@ -485,12 +485,12 @@ namespace Casino
             {
                 using var game = new CasinoController(null, directory, 170);
                 game.SetAnimations(true);
-                var view = new CasinoView(root, game);
-                game.Changed += view.Render;
+                using var view = new CasinoView(root, game);
                 view.Render();
 
                 // 1. Store 8-tier USD 0.00 simulated top-up & 777 gift code preserved
-                Require(CasinoController.Version == "2.0.0" && CasinoController.Packs.Count == 8, "Expected v2.0.0 and 8 QM store packs.");
+                Require(CasinoController.Version == UnityEngine.Application.version && CasinoController.Packs.Count == 8,
+                    "The app and Unity bundle versions must match, and the QM store must retain all eight packs.");
                 VisualElement persistentHeader = root[0];
                 VisualElement persistentTicker = root[1];
                 game.Navigate(CasinoPage.Store);
@@ -655,8 +655,7 @@ namespace Casino
             {
                 using var game = new CasinoController(null, directory, 200);
                 game.SetAnimations(false); // Enable full step-by-step DealSequencer animations!
-                var view = new CasinoView(root, game);
-                game.Changed += view.Render;
+                using var view = new CasinoView(root, game);
                 view.Render();
 
                 VisualElement header = root[0];
@@ -678,7 +677,7 @@ namespace Casino
                     "Floor page must render 86 miniature BlueprintTableNodes across 4 club zones and patron persona tags.");
 
                 for (int idx = 0; idx < 5; idx++)
-                    game.ObserveTable(game.Floor.Tables[idx * 17]);
+                    game.ObserveTable(game.Floor.Tables[idx * 17], inspectBlueprint: true);
 
                 Require(game.Achievements.IsUnlocked("cc_observe_five_tables") &&
                         game.ActiveHonorToast?.Id == "cc_observe_five_tables" &&
@@ -835,6 +834,164 @@ namespace Casino
                 if (Directory.Exists(directory))
                     Directory.Delete(directory, true);
             }
+        }
+
+        private static void TestReleaseBoundaries()
+        {
+            string directory = Path.Combine(Directory.GetCurrentDirectory(), "Logs", "release-smoke-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                TestWagerInterruption(Path.Combine(directory, "wagers"));
+                TestPokerAccounting(Path.Combine(directory, "poker"), 0);
+                TestPokerAccounting(Path.Combine(directory, "poker-full"), 519);
+                TestUnclaimedCheckpoint(Path.Combine(directory, "checkpoint"));
+                TestStoreAndReset(Path.Combine(directory, "store"));
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, true);
+            }
+        }
+
+        private static void TestWagerInterruption(string directory)
+        {
+            using var game = new CasinoController(null, directory, 64);
+            game.SetPatronCount(0);
+            double time = 0;
+            CasinoTable table = game.Floor.Tables.First(t => t.Game == GameKind.Baccarat);
+            game.ObserveTable(table);
+            game.JoinObservedTable();
+            while (!game.CanPlay && time < 10)
+                game.TickFloor(time += 0.25);
+            Require(game.CanPlay, "A held Baccarat table with no guests did not open.");
+            game.SelectWager(200);
+            game.SelectBet("Banker");
+            game.Play();
+            game.SelectBet("Player");
+            game.Play();
+            Require(table.PlayerTickets.Count == 2 && game.Balance == 9600m,
+                "Different main-button selections must reserve separate tickets.");
+            game.RefundBaccaratFelt(BaccaratBet.Banker);
+            game.RefundBaccaratFelt(BaccaratBet.Banker);
+            Require(table.PlayerTickets.Count == 1 && table.PlayerTickets[0].Baccarat == BaccaratBet.Player &&
+                    game.Balance == 9800m, "Rapid right click refunded another selection or refunded twice.");
+            game.RefundBaccaratFelt(BaccaratBet.Player);
+            Require(game.Balance == 10000m && table.SettleSharedPlayer == null, "Final refund did not release the round callback.");
+
+            foreach (GameKind kind in new[] { GameKind.Blackjack, GameKind.StudPoker })
+            {
+                table = game.Floor.Tables.First(t => t.Game == kind);
+                game.SetAnimations(false);
+                game.ObserveTable(table);
+                game.JoinObservedTable();
+                double deadline = time + 10;
+                while (!game.CanPlay && time < deadline)
+                    game.TickFloor(time += 0.25);
+                Require(game.CanPlay, "Could not join a solo table.");
+                int records = game.RoundsPlayed;
+                decimal funds = game.Balance;
+                const int wager = 100;
+                game.SelectWager(wager);
+                game.Play();
+                game.Play();
+                game.TickFloor(time += 0.20);
+                Require(game.IsRevealing && game.Balance == funds - wager && game.RoundsPlayed == records,
+                    "An opening deal must reserve the wager once, including after a double click.");
+                game.SetAnimations(true);
+                game.ReturnToFloor();
+                game.Navigate(CasinoPage.Settings);
+                game.Navigate(CasinoPage.Lobby);
+                deadline = time + 4;
+                while (game.RoundsPlayed == records && time < deadline)
+                    game.TickFloor(time += 0.20);
+                game.TickFloor(time += 0.50);
+                Require(game.RoundsPlayed == records + 1 && !table.SoloPlayerRound && !game.Sequencer.IsSequencing &&
+                    game.Balance + table.UnclaimedProfit == funds + game.Records[0].Profit,
+                    "Skipping a deal and leaving the table must settle once and reconcile the wallet and unclaimed funds.");
+            }
+        }
+
+        private static void TestPokerAccounting(string directory, int patronCount)
+        {
+            using var game = new CasinoController(null, directory, 151);
+            game.SetAnimations(true);
+            game.SetPatronCount(patronCount);
+            game.Redeem("777");
+            CasinoTable table = game.Floor.Tables.First(t => t.Stakes == PokerStakes.Levels[1]);
+            game.ObserveTable(table);
+            game.JoinObservedTable();
+            decimal funds = game.Balance;
+            double time = 0;
+            while (game.PlayerPokerRound?.Turn != 0 && time < 40)
+                game.TickFloor(time += 0.25);
+            HoldemRound hand = game.PlayerPokerRound;
+            Require(hand?.Turn == 0 && hand.CanRaise && game.Balance == funds - hand.Seats[0].TotalBet * 10,
+                $"Poker with {patronCount} patrons did not recruit or deduct blinds correctly.");
+            game.ActHoldem(HoldemAction.Raise, hand.MaximumRaiseTo);
+            Require(hand.Seats[0].Chips == 0 && game.Balance == funds % 10m, "All-in must preserve the fractional wallet remainder.");
+            game.ReturnToFloor();
+            while (game.RoundsPlayed == 0 && time < 80)
+                game.TickFloor(time += 0.25);
+            Require(hand.Result != null && !hand.Seats[0].Folded && game.RoundsPlayed == 1 &&
+                    game.Balance + table.UnclaimedProfit == funds + hand.Result.Profit &&
+                    game.Balance + table.UnclaimedProfit == hand.Seats[0].Chips * 10 + funds % 10m &&
+                    !game.Sequencer.IsHoldemRunoutAnimating(hand, compact: false),
+                $"Detached all-in with {patronCount} patrons did not reconcile the stack and wallet or left presentation cues active.");
+        }
+
+        private static void TestUnclaimedCheckpoint(string directory)
+        {
+            const int tableId = 1;
+            var saved = new Session(directory);
+            saved.Record(new RoundResult(GameKind.Baccarat, 200, 190), "Banker", "Win", tableId);
+            using (var restored = new CasinoController(null, directory, 64))
+            {
+                restored.SetPatronCount(0);
+                restored.ResumeSavedSession();
+                CasinoTable table = restored.Floor.Tables.First(t => t.Id == tableId);
+                Require(restored.Balance == 10000m && table.UnclaimedProfit == 190m && restored.RoundsPlayed == 1,
+                    "Restoring the checkpoint must retain pending winnings without crediting them yet.");
+                restored.ObserveTable(table);
+                restored.JoinObservedTable();
+                Require(restored.Balance == 10190m && table.UnclaimedProfit == 0m, "Joining a restored table must pay winnings once.");
+            }
+            using var reopened = new CasinoController(null, directory, 64);
+            reopened.ResumeSavedSession();
+            Require(reopened.Balance == 10190m && reopened.Floor.Tables.All(t => t.UnclaimedProfit == 0m),
+                "A collected win remained in the next checkpoint.");
+        }
+
+        private static void TestStoreAndReset(string directory)
+        {
+            using var game = new CasinoController(null, directory, 64);
+            game.Navigate(CasinoPage.Store);
+            foreach (QmPack pack in CasinoController.Packs)
+            {
+                decimal before = game.Balance;
+                game.SelectPack(pack.Id);
+                game.CancelCheckout();
+                game.ConfirmCheckout();
+                Require(game.Balance == before, "A cancelled checkout must not issue funds.");
+                game.SelectPack(pack.Id);
+                game.SelectPayment(pack.BonusCoins > 0 ? CheckoutMethod.TestWallet : CheckoutMethod.TestCard);
+                game.ConfirmCheckout();
+                string receipt = game.ReceiptId;
+                game.ConfirmCheckout();
+                Require(game.Balance == before + pack.Coins && game.ReceiptId == receipt && receipt.StartsWith("QM-SIM-"),
+                    "A repeated confirmation must preserve one simulated receipt and one credit.");
+                game.CancelCheckout();
+            }
+
+            game.ResetAchievements();
+            decimal balance = game.Balance;
+            game.TickFloor(0.25);
+            Require(game.Balance == balance && game.Achievements.UnlockedCount == 0 && game.ActiveHonorToast == null,
+                "Debug reset must preserve cash and suppress stale unlocks on the next floor tick.");
+            game.Navigate(CasinoPage.Lobby);
+            game.Redeem("777");
+            Require(game.Achievements.IsUnlocked("cc_gift_or_store") && game.ActiveHonorToast != null,
+                "A new qualifying action after reset must be able to unlock achievements again.");
         }
     }
 }

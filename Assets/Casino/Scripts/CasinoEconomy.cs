@@ -27,7 +27,7 @@ namespace Casino
 
     public sealed partial class CasinoController
     {
-        public const string Version = "2.0.0";
+        public const string Version = "2.0.1";
 
         public static IReadOnlyList<QmPack> Packs { get; } = Array.AsReadOnly(new[]
         {
@@ -46,13 +46,21 @@ namespace Casino
         public string ReceiptId { get; private set; } = string.Empty;
         public string StoreFeedback { get; private set; } = string.Empty;
         public string RecordsFeedback { get; private set; } = string.Empty;
-        public bool CanResumeSession => RoundsPlayed == 0 && Balance == Session.StartingChips && session.HasSavedSession;
+        private bool resumedSession;
+        public bool CanResumeSession => !resumedSession && RoundsPlayed == 0 && Balance == Session.StartingChips && session.HasSavedSession;
         private bool AwaitingCheckout => ActivePage == CasinoPage.Store && CheckoutPack != null && ReceiptId.Length == 0;
 
         public void ResumeSavedSession()
         {
             if (!CanResumeSession || !session.RestoreCheckpoint())
                 return;
+            resumedSession = true;
+            foreach (CasinoTable table in Floor.Tables)
+            {
+                decimal winnings = session.UnclaimedAt(table.Id);
+                if (winnings > 0)
+                    table.KeepWinnings(winnings);
+            }
             GiftFeedback = $"已恢复上次余额 {Balance:#,0.##} QM 币与 {RoundsPlayed} 局记录。";
             RefreshBalance();
             Notify();
@@ -110,7 +118,7 @@ namespace Casino
 
         public void ResetAchievements()
         {
-            Achievements.ResetAll();
+            Achievements.ResetAll(Balance, Floor);
             ActiveHonorToast = null;
             HonorToastEndsAt = 0;
             HonorToastChanged?.Invoke();
@@ -147,7 +155,7 @@ namespace Casino
         private void RefreshBalance()
         {
             if (IsBlackjackActive)
-                Blackjack.SetBankroll(session.Balance);
+                Blackjack.SetBankroll(Balance + Blackjack.ReservedWager);
             blackjackAdvice = null;
         }
     }

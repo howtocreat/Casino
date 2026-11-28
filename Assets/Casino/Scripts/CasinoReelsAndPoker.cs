@@ -14,22 +14,25 @@ namespace Casino
 
         internal void ActHoldem(HoldemAction action, long raiseTo = 0)
         {
+            HoldemRound hand = PlayerPokerRound;
+            if (hand == null || Sequencer.IsHoldemRunoutAnimating(hand, CompactAnimations))
+                return;
             double now = FloorTime;
-            long prevBet = Poker?.Round?.Seats[0].TotalBet ?? 0;
-            HoldemStreet prevStreet = Poker?.Round?.Street ?? HoldemStreet.Preflop;
-            if (ActivePage != CasinoPage.Holdem ||
-                !Poker.ActPlayer(action, raiseTo, now, Floor))
+            long prevBet = hand.Seats[0].TotalBet;
+            HoldemStreet prevStreet = hand.Street;
+            if (!Poker.ActPlayer(action, raiseTo, now, Floor))
                 return;
 
-            long deltaChips = (Poker.Round?.Seats[0].TotalBet ?? prevBet) - prevBet;
+            long deltaChips = hand.Seats[0].TotalBet - prevBet;
             if (deltaChips > 0)
                 Audio.PlayChip((int)Mathf.Min(int.MaxValue, deltaChips * WagerLimits.ChipSize));
             else
                 Audio.Play(CasinoSoundCue.CardFlip, 0.55f);
-            if (Poker.Round != null && Poker.Round.Street != prevStreet)
+            if (hand.Street != prevStreet)
                 Audio.Play(CasinoSoundCue.CardDeal, 0.75f);
 
-            Sequencer.SyncHoldemProgress(Poker.Round, now, CompactAnimations);
+            if (hand.Result == null)
+                Sequencer.SyncHoldemProgress(hand, now, CompactAnimations);
             SettleHoldem(now);
             Notify();
         }
@@ -37,7 +40,8 @@ namespace Casino
         internal void StartNextHoldemHand()
         {
             CasinoTable table = SeatedTable;
-            if (ActivePage != CasinoPage.Holdem || table?.Poker == null || table.Poker.Running || PokerHolding <= 0)
+            if (!AwaitingNextPokerHand || PokerHolding <= 0 ||
+                Sequencer.IsHoldemRunoutAnimating(PlayerPokerRound, CompactAnimations))
                 return;
 
             double now = FloorTime;
@@ -76,7 +80,7 @@ namespace Casino
             if (onSeatedStage)
                 awaitingNextPokerHand = true; // wait for player confirmation before clearing result or dealing again
 
-            int fiveCardCat = !round.Seats[0].Folded && round.Board.Count >= 3
+            int fiveCardCat = round.Showdown && !round.Seats[0].Folded
                 ? (HoldemRound.BestHand(round.Seats[0].Hole, round.Board).Strength >> 24)
                 : -1;
             var ctx = new AchievementRoundContext
@@ -89,7 +93,8 @@ namespace Casino
                 HoldemBigBlind = table.Stakes?.BigBlind ?? 0
             };
 
-            Sequencer.SyncHoldemProgress(round, now, CompactAnimations, onSeatedStage ? round.Result.Profit : (decimal?)null);
+            if (onSeatedStage)
+                Sequencer.SyncHoldemProgress(round, now, CompactAnimations, round.Result.Profit);
             Record(table, round.Result, $"对阵 {round.Seats.Count - 1} 名赌客", round.ResultDetail,
                 ctx, deferHoldemWinCue: onSeatedStage && !CompactAnimations);
         }

@@ -187,13 +187,18 @@ namespace Casino
             {
                 focusWealthCard.EnableInClassList("focus-wealth-crown", standing.IsFirstOverall);
                 focusWealthRankBadge.text = $"#{standing.Rank}";
+                string title = standing.SharesFirstPlace ? "并列榜首" : "全场首富";
                 focusWealthTitle.text = standing.IsFirstOverall && standing.PatronCount > 0
-                    ? $"第 {standing.Rank} 名 / 共 {standing.TotalParticipants} 人 · 全场首富  ·  余额 {CoinAmount(standing.PlayerFunds)}"
+                    ? $"第 {standing.Rank} 名 / 共 {standing.TotalParticipants} 人 · {title}  ·  余额 {CoinAmount(standing.PlayerFunds)}"
                     : $"第 {standing.Rank} 名 / 共 {standing.TotalParticipants} 人  ·  余额 {CoinAmount(standing.PlayerFunds)}";
 
                 if (standing.PatronCount == 0)
                 {
                     focusWealthDetail.text = "当前场内暂无常驻赌客，你独自位列榜首；可在下方调高在场人数同场竞逐。";
+                }
+                else if (standing.SharesFirstPlace)
+                {
+                    focusWealthDetail.text = $"与 {standing.TopPatron.Name} 并列第 1 名，已超越 {standing.SurpassedPatrons}/{standing.PatronCount} 名赌客。";
                 }
                 else if (standing.IsFirstOverall)
                 {

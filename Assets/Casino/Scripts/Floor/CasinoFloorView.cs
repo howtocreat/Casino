@@ -425,7 +425,7 @@ namespace Casino
                 foreach (BlueprintPlacement pl in placements.Where(p => p.Zone == zone && p.Table.Game == kind))
                 {
                     CasinoTable target = pl.Table;
-                    var node = new BlueprintTableNode(pl, () => controller.ObserveTable(target));
+                    var node = new BlueprintTableNode(pl, () => controller.ObserveTable(target, inspectBlueprint: true));
                     floorMapNodes[target] = node;
                     nodesRow.Add(node);
                 }
@@ -465,7 +465,7 @@ namespace Casino
                         break;
                     BlueprintPlacement pl = slotPlacements[idx];
                     CasinoTable target = pl.Table;
-                    var node = new BlueprintTableNode(pl, () => controller.ObserveTable(target));
+                    var node = new BlueprintTableNode(pl, () => controller.ObserveTable(target, inspectBlueprint: true));
                     floorMapNodes[target] = node;
                     bankRow.Add(node);
                 }
@@ -504,7 +504,7 @@ namespace Casino
                 foreach (BlueprintPlacement pl in placements.Where(p => p.Zone == ClubZone.HoldemRooms && p.Table.Stakes == stakes))
                 {
                     CasinoTable target = pl.Table;
-                    var node = new BlueprintTableNode(pl, () => controller.ObserveTable(target));
+                    var node = new BlueprintTableNode(pl, () => controller.ObserveTable(target, inspectBlueprint: true));
                     floorMapNodes[target] = node;
                     pair.Add(node);
                 }

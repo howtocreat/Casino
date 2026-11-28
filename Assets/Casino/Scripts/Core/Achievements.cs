@@ -146,6 +146,44 @@ namespace Casino
         public bool IsRouletteInsideHit { get; set; }
         public bool IsSicBoHighOddsHit { get; set; }
         public int SlotPayoutMultiplier { get; set; }
+
+        internal static AchievementRoundContext ForCommunal(RoundResult round, object publicRound, IReadOnlyList<HouseBet> tickets)
+        {
+            var context = new AchievementRoundContext
+            {
+                Game = round.Game,
+                Wager = round.Wager,
+                Profit = round.Profit,
+                Outcome = round.Outcome
+            };
+            switch (publicRound)
+            {
+                case BaccaratRound baccarat:
+                    bool naturalNine = baccarat.Winner switch
+                    {
+                        BaccaratBet.Player => baccarat.PlayerCards.Count == 2 && baccarat.PlayerScore == 9,
+                        BaccaratBet.Banker => baccarat.BankerCards.Count == 2 && baccarat.BankerScore == 9,
+                        _ => false
+                    };
+                    context.IsBaccaratNatural9Win = naturalNine && tickets.Any(ticket =>
+                        ticket.Baccarat == baccarat.Winner && baccarat.Profit(ticket.Baccarat, ticket.Amount) > 0);
+                    context.IsBaccaratBonusBetWin = tickets.Any(ticket =>
+                        ticket.Baccarat is BaccaratBet.Tie or BaccaratBet.PlayerPair or BaccaratBet.BankerPair &&
+                        baccarat.Profit(ticket.Baccarat, ticket.Amount) > 0);
+                    break;
+                case RouletteRound roulette:
+                    context.IsRouletteInsideHit = tickets.Any(ticket => ticket.Roulette != null &&
+                        ticket.Roulette.Kind is RouletteBet.Straight or RouletteBet.Split or RouletteBet.Street or RouletteBet.Corner &&
+                        roulette.Profit(ticket.Roulette, ticket.Amount) > 0);
+                    break;
+                case SicBoRound sicBo:
+                    context.IsSicBoHighOddsHit = tickets.Any(ticket => ticket.SicBo != null &&
+                        ticket.SicBo.Kind is not (SicBoBet.Big or SicBoBet.Small or SicBoBet.Odd or SicBoBet.Even or SicBoBet.Face) &&
+                        sicBo.Profit(ticket.SicBo, ticket.Amount) > 0);
+                    break;
+            }
+            return context;
+        }
     }
 
     /// <summary>
@@ -164,6 +202,11 @@ namespace Casino
         private readonly HashSet<int> observedTableIds = new HashSet<int>();
         private readonly Queue<AchievementDefinition> newlyUnlocked = new Queue<AchievementDefinition>();
         private readonly string filePath;
+        private decimal? resetBalance;
+        private int[] resetRoadTotals = Array.Empty<int>();
+        private int lastReliefClaims;
+        private decimal resetHouseProfit;
+        private bool waitForFullHouseToClear;
 
         public long TotalSettledRounds { get; private set; }
         public long TotalWageredQm { get; private set; }
@@ -267,6 +310,16 @@ namespace Casino
             dirty |= UpdateProgress("cc_rounds_50", TotalSettledRounds, now);
             dirty |= UpdateProgress("cl_wager_50k", TotalWageredQm, now);
 
+            // A winning ticket still qualifies when another bet leaves the combined round flat or negative.
+            if (ctx.Game == GameKind.Baccarat && ctx.IsBaccaratNatural9Win)
+                dirty |= Unlock("cm_baccarat_natural9", now);
+            if (ctx.Game == GameKind.Baccarat && ctx.IsBaccaratBonusBetWin)
+                dirty |= Unlock("cm_baccarat_pair_tie", now);
+            if (ctx.Game == GameKind.Roulette && ctx.IsRouletteInsideHit)
+                dirty |= Unlock("mc_roulette_inside", now);
+            if (ctx.Game == GameKind.SicBo && ctx.IsSicBoHighOddsHit)
+                dirty |= Unlock("mc_sicbo_high_odds", now);
+
             if (ctx.Outcome == RoundOutcome.Win)
             {
                 CurrentWinStreak++;
@@ -287,10 +340,6 @@ namespace Casino
                 dirty |= UpdateProgress("mc_three_games", distinctGamesWon, now);
                 dirty |= UpdateProgress("mc_all_ten_games", distinctGamesWon, now);
 
-                if (ctx.IsBaccaratNatural9Win)
-                    dirty |= Unlock("cm_baccarat_natural9", now);
-                if (ctx.IsBaccaratBonusBetWin)
-                    dirty |= Unlock("cm_baccarat_pair_tie", now);
                 if (ctx.IsBlackjackNaturalWin)
                     dirty |= Unlock("cm_blackjack_natural", now);
                 if (ctx.IsBlackjackSplitOrDoubleWin)
@@ -307,10 +356,6 @@ namespace Casino
                     dirty |= Unlock("mc_fantan_win", now);
                 if (ctx.Game == GameKind.Craps && ctx.CrapsEstablishedPoint > 0)
                     dirty |= Unlock("mc_craps_point_win", now);
-                if (ctx.Game == GameKind.Roulette && ctx.IsRouletteInsideHit)
-                    dirty |= Unlock("mc_roulette_inside", now);
-                if (ctx.Game == GameKind.SicBo && ctx.IsSicBoHighOddsHit)
-                    dirty |= Unlock("mc_sicbo_high_odds", now);
                 if (ctx.Game == GameKind.Slots && ctx.SlotPayoutMultiplier >= 13)
                     dirty |= Unlock("mc_slots_big_hit", now);
                 if (ctx.Game == GameKind.Holdem && ctx.HoldemBigBlind >= 500)
@@ -333,7 +378,9 @@ namespace Casino
             DateTimeOffset now = timestampUtc ?? DateTimeOffset.UtcNow;
             bool dirty = false;
 
-            long balWhole = Math.Max(0L, (long)decimal.Floor(playerBalance));
+            if (resetBalance.HasValue && playerBalance != resetBalance.Value)
+                resetBalance = null;
+            long balWhole = resetBalance.HasValue ? 0L : Math.Max(0L, (long)decimal.Floor(playerBalance));
             if (balWhole > PeakBalanceQm)
             {
                 PeakBalanceQm = balWhole;
@@ -345,22 +392,27 @@ namespace Casino
 
             if (floor != null)
             {
-                if (floor.Patrons.Count >= CasinoFloor.DefaultPatrons && floor.ComputeWealthStanding(playerBalance).IsFirstOverall)
+                if (!resetBalance.HasValue && !IsUnlocked("cl_richest_on_floor") &&
+                    floor.Patrons.Count >= CasinoFloor.DefaultPatrons && playerBalance > floor.ComputeWealthStanding(playerBalance).TopPatron.Funds)
                     dirty |= Unlock("cl_richest_on_floor", now);
 
                 int maxRoad = 0;
                 for (int i = 0; i < floor.Tables.Count; i++)
                 {
                     CasinoTable t = floor.Tables[i];
-                    if ((t.Game == GameKind.Baccarat || t.Game == GameKind.FanTan) && t.Roadmap.TotalRecorded > maxRoad)
-                        maxRoad = t.Roadmap.TotalRecorded;
+                    if (t.Game is GameKind.Baccarat or GameKind.FanTan)
+                        maxRoad = Math.Max(maxRoad, t.Roadmap.TotalRecorded - (i < resetRoadTotals.Length ? resetRoadTotals[i] : 0));
                 }
                 if (maxRoad > 0)
                     dirty |= UpdateProgress("cc_roadmap_dragon", maxRoad, now);
 
                 int reliefClaims = floor.TotalReliefClaims;
-                if (reliefClaims > 0)
-                    dirty |= UpdateProgress("cc_patron_relief_10", reliefClaims, now);
+                if (reliefClaims > lastReliefClaims && !IsUnlocked("cc_patron_relief_10"))
+                {
+                    progressById.TryGetValue("cc_patron_relief_10", out long previous);
+                    dirty |= UpdateProgress("cc_patron_relief_10", previous + reliefClaims - lastReliefClaims, now);
+                }
+                lastReliefClaims = reliefClaims;
 
                 int pop = floor.Patrons.Count;
                 bool anyQueue = false;
@@ -372,12 +424,15 @@ namespace Casino
                         break;
                     }
                 }
-                if (pop >= floor.MaximumPatrons && anyQueue)
+                bool fullHouse = pop >= floor.MaximumPatrons && anyQueue;
+                if (!fullHouse)
+                    waitForFullHouseToClear = false;
+                if (fullHouse && !waitForFullHouseToClear)
                     dirty |= Unlock("cc_full_house_519", now);
-                else if (pop > 0)
+                else if (pop > 0 && !waitForFullHouseToClear)
                     dirty |= UpdateProgressOnly("cc_full_house_519", Math.Min(pop, floor.MaximumPatrons - 1));
 
-                long houseProfitWhole = Math.Max(0L, (long)decimal.Floor(floor.Profit));
+                long houseProfitWhole = Math.Max(0L, (long)decimal.Floor(floor.Profit - resetHouseProfit));
                 if (houseProfitWhole > 0)
                     dirty |= UpdateProgress("cc_house_tycoon", houseProfitWhole, now);
             }
@@ -435,8 +490,23 @@ namespace Casino
             BestSingleWinQm = 0;
             PeakBalanceQm = 0;
             WonGamesMask = 0;
+            resetBalance = null;
+            resetRoadTotals = Array.Empty<int>();
+            lastReliefClaims = 0;
+            resetHouseProfit = 0m;
+            waitForFullHouseToClear = false;
             Revision++;
             SaveToDisk();
+        }
+
+        internal void ResetAll(decimal balance, CasinoFloor floor)
+        {
+            ResetAll();
+            resetBalance = balance;
+            resetRoadTotals = floor.Tables.Select(table => table.Roadmap.TotalRecorded).ToArray();
+            lastReliefClaims = floor.TotalReliefClaims;
+            resetHouseProfit = floor.Profit;
+            waitForFullHouseToClear = floor.Patrons.Count >= floor.MaximumPatrons;
         }
 
         private bool UpdateProgressOnly(string id, long value)

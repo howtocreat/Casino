@@ -56,7 +56,8 @@ namespace Casino
             PlayerPair = playerPair;
         }
 
-        internal BigRoadCell WithAdditionalTie() => new BigRoadCell(Side, Label, TieCount + 1, BankerPair, PlayerPair);
+        internal BigRoadCell WithAdditionalTie(BeadPlateCell tie) =>
+            new BigRoadCell(Side, Label, TieCount + 1, BankerPair || tie.BankerPair, PlayerPair || tie.PlayerPair);
     }
 
     public readonly struct RouletteHistoryItem
@@ -320,6 +321,9 @@ namespace Casino
             int curCol = -1;
             int curRow = -1;
             int pendingOpeningTies = 0;
+            bool openingBankerPair = false;
+            bool openingPlayerPair = false;
+            bool followingTail = false;
             int maxUsedCol = -1;
 
             foreach (BeadPlateCell entry in beadHistory)
@@ -327,22 +331,27 @@ namespace Casino
                 if (entry.Side == RoadmapSide.Tie)
                 {
                     if (curCol >= 0 && curRow >= 0)
-                        board[curCol, curRow] = board[curCol, curRow].WithAdditionalTie();
+                        board[curCol, curRow] = board[curCol, curRow].WithAdditionalTie(entry);
                     else
+                    {
                         pendingOpeningTies++;
+                        openingBankerPair |= entry.BankerPair;
+                        openingPlayerPair |= entry.PlayerPair;
+                    }
                     continue;
                 }
 
                 if (entry.Side == currentSide)
                 {
                     int nextRow = curRow + 1;
-                    if (nextRow < rows && board[curCol, nextRow].IsEmpty)
+                    if (!followingTail && nextRow < rows && board[curCol, nextRow].IsEmpty)
                     {
                         curRow = nextRow;
                     }
                     else
                     {
                         // Dragon tail turns right along the current row when hitting the bottom or a previous tail.
+                        followingTail = true;
                         curCol++;
                         while (curCol < maxLogicalCols - 1 && !board[curCol, curRow].IsEmpty)
                             curCol++;
@@ -356,18 +365,20 @@ namespace Casino
                         streakStartCol++;
                     curCol = streakStartCol;
                     curRow = 0;
+                    followingTail = false;
                 }
 
-                int initialTies = pendingOpeningTies;
+                board[curCol, curRow] = new BigRoadCell(entry.Side, entry.Label, pendingOpeningTies,
+                    entry.BankerPair || openingBankerPair, entry.PlayerPair || openingPlayerPair);
                 pendingOpeningTies = 0;
-                board[curCol, curRow] = new BigRoadCell(entry.Side, entry.Label, initialTies, entry.BankerPair, entry.PlayerPair);
+                openingBankerPair = openingPlayerPair = false;
                 if (curCol > maxUsedCol)
                     maxUsedCol = curCol;
             }
 
             if (maxUsedCol < 0 && pendingOpeningTies > 0)
             {
-                board[0, 0] = new BigRoadCell(RoadmapSide.Tie, "和", pendingOpeningTies);
+                board[0, 0] = new BigRoadCell(RoadmapSide.Tie, "和", pendingOpeningTies, openingBankerPair, openingPlayerPair);
                 maxUsedCol = 0;
             }
 

@@ -12,8 +12,8 @@ namespace Casino
         internal CasinoTable ObservedTable { get; private set; }
         internal CasinoTable SeatedTable { get; private set; }
         internal CasinoTable RequestedTable { get; private set; }
-        internal bool CanQueueSeat => ObservedTable.Stakes == null ||
-            playerPokerTable == null && ObservedTable.Stakes.Admits(Balance + ObservedTable.UnclaimedProfit);
+        internal bool CanQueueSeat => ObservedTable != null && (ObservedTable.Stakes == null ||
+            playerPokerTable == null && ObservedTable.Stakes.Admits(Balance + ObservedTable.UnclaimedProfit));
         private readonly HashSet<CasinoTable> pendingShared = new HashSet<CasinoTable>();
         private CasinoTable playerPokerTable;
         private double recruitAt;
@@ -21,6 +21,8 @@ namespace Casino
         private HoldemRound previousSeatHand;
         private bool awaitingNextPokerHand;
         private int lastVisibleGuestBetCount;
+        private Coroutine floorRoutine;
+        private Coroutine sequencerRoutine;
 
         internal event Action FloorChanged;
         internal event Action AnnouncementChanged;
@@ -47,8 +49,21 @@ namespace Casino
 
         internal void StartFloor()
         {
-            host.StartCoroutine(RunFloor());
-            host.StartCoroutine(RunSequencerFrames());
+            if (host == null || floorRoutine != null)
+                return;
+            floorRoutine = host.StartCoroutine(RunFloor());
+            sequencerRoutine = host.StartCoroutine(RunSequencerFrames());
+        }
+
+        private void StopFloor()
+        {
+            if (host != null && floorRoutine != null)
+            {
+                host.StopCoroutine(floorRoutine);
+                host.StopCoroutine(sequencerRoutine);
+            }
+            floorRoutine = null;
+            sequencerRoutine = null;
         }
 
         private IEnumerator RunSequencerFrames()
@@ -56,7 +71,7 @@ namespace Casino
             while (true)
             {
                 double now = Time.unscaledTimeAsDouble;
-                if (Sequencer.HasActiveRealtimeVisuals(now) || ActiveHonorToast != null)
+                if (Sequencer.HasActiveRealtimeVisuals || ActiveHonorToast != null)
                 {
                     floorTime = now;
                     Sequencer.Tick(now);
@@ -66,14 +81,14 @@ namespace Casino
             }
         }
 
-        internal void ObserveTable(CasinoTable table)
+        internal void ObserveTable(CasinoTable table, bool inspectBlueprint = false)
         {
             LeaveSeat();
             CancelReservation();
             ObservedTable = table;
             ActivePage = CasinoPage.Floor;
             TableFeedback = string.Empty;
-            if (table != null)
+            if (inspectBlueprint && table != null)
             {
                 Achievements.ObserveTableInspection(table.Id);
                 PumpHonorToast(FloorTime);
@@ -116,6 +131,8 @@ namespace Casino
                 table.Poker.DepartPlayer(FloorTime, Floor);
                 SettleHoldem(FloorTime);
             }
+            if (table.Poker != null)
+                Sequencer.EndHoldemPresentation();
             if (table == soloTable)
                 soloAt = Math.Min(soloAt, FloorTime + 0.12);
         }
@@ -163,7 +180,7 @@ namespace Casino
             decimal winnings = table.ClaimWinnings();
             if (winnings > 0)
             {
-                session.Credit(winnings);
+                session.ClaimWinnings(table.Id, winnings);
                 TableFeedback = $"已领取本桌赢款 {winnings:#,0.##} QM 币";
                 Achievements.RecordUnclaimedPickup(winnings);
                 Achievements.ObserveBalanceAndFloor(Balance, Floor);
@@ -260,7 +277,9 @@ namespace Casino
                 GameKind.Roulette => RouletteSelection.Label,
                 _ => fanTan.Label
             };
-            var ticket = new HouseBet(wager, choice, baccaratBet, SicBoSelection, RouletteSelection, fanTan);
+            var ticket = new HouseBet(wager, choice, baccaratBet,
+                table.Game == GameKind.SicBo ? SicBoSelection : null,
+                table.Game == GameKind.Roulette ? RouletteSelection : null, fanTan);
             if (!table.PlacePlayerBet(ticket, FloorTime))
                 return;
 
@@ -281,7 +300,7 @@ namespace Casino
                 lastSharedBets[table.Game] = tickets;
 
             object pub = table.PublicRound;
-            var ctx = BuildCommunalAchievementContext(table.Game, round, pub, tickets);
+            var ctx = AchievementRoundContext.ForCommunal(round, pub, tickets);
             string result = pub switch
             {
                 BaccaratRound hand => $"{BaccaratName(hand.Winner)} · 闲 {hand.PlayerScore} / 庄 {hand.BankerScore}",
@@ -340,45 +359,5 @@ namespace Casino
             }
         }
 
-        private static AchievementRoundContext BuildCommunalAchievementContext(
-            GameKind game, RoundResult round, object publicRound, IReadOnlyList<HouseBet> tickets)
-        {
-            var ctx = new AchievementRoundContext
-            {
-                Game = game,
-                Wager = round.Wager,
-                Profit = round.Profit,
-                Outcome = round.Outcome
-            };
-
-            if (round.Outcome != RoundOutcome.Win)
-                return ctx;
-
-            switch (publicRound)
-            {
-                case BaccaratRound bac:
-                    ctx.IsBaccaratNatural9Win =
-                        (bac.Winner == BaccaratBet.Player && bac.PlayerCards.Count == 2 && bac.PlayerScore == 9) ||
-                        (bac.Winner == BaccaratBet.Banker && bac.BankerCards.Count == 2 && bac.BankerScore == 9);
-                    ctx.IsBaccaratBonusBetWin = tickets.Any(t =>
-                        (t.Baccarat == BaccaratBet.Tie && bac.Winner == BaccaratBet.Tie) ||
-                        (t.Baccarat == BaccaratBet.PlayerPair && bac.PlayerCards[0].Rank == bac.PlayerCards[1].Rank) ||
-                        (t.Baccarat == BaccaratBet.BankerPair && bac.BankerCards[0].Rank == bac.BankerCards[1].Rank));
-                    break;
-
-                case RouletteRound rl:
-                    ctx.IsRouletteInsideHit = tickets.Any(t => t.Roulette != null &&
-                        t.Roulette.Kind is RouletteBet.Straight or RouletteBet.Split or RouletteBet.Street or RouletteBet.Corner &&
-                        rl.Profit(t.Roulette, t.Amount) > 0m);
-                    break;
-
-                case SicBoRound sb:
-                    ctx.IsSicBoHighOddsHit = tickets.Any(t => t.SicBo != null &&
-                        t.SicBo.Kind is not (SicBoBet.Big or SicBoBet.Small or SicBoBet.Odd or SicBoBet.Even or SicBoBet.Face) &&
-                        sb.Profit(t.SicBo, t.Amount) > 0m);
-                    break;
-            }
-            return ctx;
-        }
     }
 }

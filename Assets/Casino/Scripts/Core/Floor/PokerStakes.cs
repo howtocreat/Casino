@@ -36,10 +36,10 @@ namespace Casino
         /// <summary>The same text is shown on the room card and checked by <see cref="Admits"/>.</summary>
         internal string Range => Unlimited ? $"{Minimum:N0}+" : $"{Minimum:N0}–{Maximum:N0}";
 
-        internal bool Admits(decimal balance) => balance >= Minimum && balance <= Maximum;
+        internal bool Admits(decimal balance) => balance >= Minimum && (Unlimited || balance <= Maximum);
 
         /// <summary>Players sit with their whole balance, rounded down to 10-QM chips.</summary>
-        internal static long ChipsFor(decimal balance) => WagerLimits.AvailableChips(balance) / WagerLimits.ChipSize;
+        internal static long ChipsFor(decimal balance) => (long)decimal.Floor(Math.Max(0m, balance) / WagerLimits.ChipSize);
 
         internal long TemporaryBuyIn(Random random)
         {

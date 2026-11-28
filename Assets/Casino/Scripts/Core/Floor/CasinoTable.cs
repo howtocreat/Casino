@@ -39,6 +39,7 @@ namespace Casino
         internal double NextAt => nextAt;
         internal decimal UnclaimedProfit { get; private set; }
         internal decimal PlayerReserved => playerTickets.Sum(ticket => (decimal)ticket.Amount);
+        internal int PlayerBetRoom => WagerLimits.AvailableChips(int.MaxValue - PlayerReserved);
         internal IReadOnlyList<HouseBet> PlayerTickets => playerTickets;
         internal IReadOnlyList<HouseBet> LastPlayerTickets { get; private set; } = Array.Empty<HouseBet>();
         internal Action<CasinoTable, RoundResult, string> SettleSharedPlayer { get; set; }
@@ -97,7 +98,7 @@ namespace Casino
 
         internal bool PlacePlayerBet(HouseBet ticket, double now)
         {
-            if (!CanBet(now))
+            if (!CanBet(now) || ticket.Amount <= 0 || ticket.Amount > PlayerBetRoom)
                 return false;
             int existingIndex = playerTickets.FindIndex(t => string.Equals(t.Key, ticket.Key, StringComparison.OrdinalIgnoreCase));
             if (existingIndex >= 0)

@@ -77,6 +77,7 @@ namespace Casino
             public string savedAtUtc;
             public long balanceCents;
             public List<RoundRecord> rounds;
+            public long[] unclaimedCents;
         }
 
         private readonly string directory;
@@ -84,6 +85,7 @@ namespace Casino
         private readonly string checkpointPath;
         private readonly Preferences preferences;
         private readonly List<RoundRecord> rounds = new List<RoundRecord>();
+        private long[] unclaimedCents = Array.Empty<long>();
 
         internal decimal Balance { get; private set; } = StartingChips;
         internal bool HasSavedSession => ReadCheckpoint() != null;
@@ -126,6 +128,16 @@ namespace Casino
         {
             Balance += coins;
             SaveCheckpoint();
+        }
+
+        internal decimal UnclaimedAt(int tableId) =>
+            tableId < unclaimedCents.Length ? unclaimedCents[tableId] / 100m : 0m;
+
+        internal void ClaimWinnings(int tableId, decimal amount)
+        {
+            if (tableId < unclaimedCents.Length)
+                unclaimedCents[tableId] = 0;
+            Credit(amount);
         }
 
         internal void SetAnimations(bool compact)
@@ -181,10 +193,16 @@ namespace Casino
             SavePreferences();
         }
 
-        internal void Record(RoundResult round, string choice, string result, bool holdWinnings = false)
+        internal void Record(RoundResult round, string choice, string result, int? heldTableId = null)
         {
             var entry = new RoundRecord(round, choice, result);
-            if (!holdWinnings)
+            if (heldTableId is int tableId)
+            {
+                if (tableId >= unclaimedCents.Length)
+                    Array.Resize(ref unclaimedCents, tableId + 1);
+                unclaimedCents[tableId] += ToCents(entry.Profit);
+            }
+            else
                 Balance += entry.Profit;
             rounds.Insert(0, entry);
             TotalWagered += entry.Wager;
@@ -204,6 +222,7 @@ namespace Casino
             if (saved == null)
                 return false;
             Balance = Math.Max(0m, saved.balanceCents / 100m);
+            unclaimedCents = saved.unclaimedCents ?? Array.Empty<long>();
             rounds.Clear();
             NetProfit = TotalWagered = 0;
             Wins = Losses = Pushes = 0;
@@ -235,7 +254,8 @@ namespace Casino
                     appVersion = CasinoController.Version,
                     savedAtUtc = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
                     balanceCents = ToCents(Balance),
-                    rounds = rounds
+                    rounds = rounds,
+                    unclaimedCents = unclaimedCents
                 };
                 string temporary = checkpointPath + ".tmp";
                 File.WriteAllText(temporary, JsonUtility.ToJson(snapshot), new UTF8Encoding(false));
@@ -258,7 +278,8 @@ namespace Casino
                     return null;
                 var saved = new SavedSession();
                 JsonUtility.FromJsonOverwrite(File.ReadAllText(checkpointPath), saved);
-                return saved.schemaVersion == 1 && (saved.balanceCents != ToCents(StartingChips) || saved.rounds?.Count > 0)
+                return saved.schemaVersion == 1 && (saved.balanceCents != ToCents(StartingChips) || saved.rounds?.Count > 0 ||
+                    Array.Exists(saved.unclaimedCents ?? Array.Empty<long>(), amount => amount > 0))
                     ? saved : null;
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException ||

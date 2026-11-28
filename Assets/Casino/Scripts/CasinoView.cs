@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 
 namespace Casino
 {
-    public sealed partial class CasinoView
+    public sealed partial class CasinoView : IDisposable
     {
         private sealed class TableInfo
         {
@@ -168,14 +168,52 @@ namespace Casino
             if (styles != null)
                 root.styleSheets.Add(styles);
             root.AddToClassList("casino");
+            controller.Changed += Render;
             controller.FloorChanged += UpdateLive;
             controller.AnnouncementChanged += ShowAnnouncement;
             controller.HonorToastChanged += RefreshHonorToast;
-            root.RegisterCallback<GeometryChangedEvent>(evt =>
-            {
-                root.EnableInClassList("narrow", evt.newRect.width < 1050);
-                root.EnableInClassList("small", evt.newRect.width < 760);
-            });
+            controller.AnimationFrame += RefreshAnimationFrame;
+            root.RegisterCallback<GeometryChangedEvent>(ResizeLayout);
+        }
+
+        private void ResizeLayout(GeometryChangedEvent evt)
+        {
+            root.EnableInClassList("narrow", evt.newRect.width < 1050);
+            root.EnableInClassList("small", evt.newRect.width < 760);
+            root.EnableInClassList("phone-width", evt.newRect.width < 480);
+        }
+
+        public void Dispose()
+        {
+            controller.Changed -= Render;
+            controller.FloorChanged -= UpdateLive;
+            controller.AnnouncementChanged -= ShowAnnouncement;
+            controller.HonorToastChanged -= RefreshHonorToast;
+            controller.AnimationFrame -= RefreshAnimationFrame;
+            root.UnregisterCallback<GeometryChangedEvent>(ResizeLayout);
+            root.Clear();
+            ReleaseTexture(heroShade);
+            ReleaseTexture(wheelArt);
+        }
+
+        private static void ReleaseTexture(Texture2D texture)
+        {
+            if (texture == null)
+                return;
+            if (Application.isPlaying)
+                UnityEngine.Object.Destroy(texture);
+            else
+                UnityEngine.Object.DestroyImmediate(texture);
+        }
+
+        private void RefreshAnimationFrame()
+        {
+            if (!IsTablePage(lastPage) || controller.SeatedTable == null)
+                return;
+            if (controller.Sequencer.HasContinuousStageMotion)
+                RefreshStage(lastPage);
+            else
+                UpdateChipFlightOverlay();
         }
 
         public void Render()
@@ -244,7 +282,7 @@ namespace Casino
             bool onTable = IsTablePage(lastPage);
             foreach (var kv in navButtons)
             {
-                bool active = kv.Key == lastPage || (kv.Key == CasinoPage.Lobby && onTable);
+                bool active = kv.Key == lastPage || (kv.Key == CasinoPage.Floor && onTable);
                 kv.Value.EnableInClassList("selected", active);
             }
         }
@@ -1442,13 +1480,16 @@ namespace Casino
         {
             if (page == CasinoPage.Holdem)
             {
+                HoldemRound hand = controller.PlayerPokerRound;
+                if (controller.Sequencer.IsHoldemRunoutAnimating(hand, controller.CompactAnimations))
+                    return PlayPanelMode.HoldemOtherTurn;
                 if (!controller.Poker.InProgress)
                 {
                     if (controller.PokerHolding == 0)
                         return PlayPanelMode.HoldemBroke;
                     return controller.AwaitingNextPokerHand ? PlayPanelMode.HoldemAwaitingNext : PlayPanelMode.HoldemRecruiting;
                 }
-                return controller.PlayerPokerRound.Turn == 0 ? PlayPanelMode.HoldemPlayerTurn : PlayPanelMode.HoldemOtherTurn;
+                return hand?.Turn == 0 ? PlayPanelMode.HoldemPlayerTurn : PlayPanelMode.HoldemOtherTurn;
             }
 
             if (controller.HasPendingRound)

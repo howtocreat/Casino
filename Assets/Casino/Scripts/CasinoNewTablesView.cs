@@ -495,7 +495,9 @@ namespace Casino
 
                 case PlayPanelMode.HoldemOtherTurn:
                     if (pokerStatusControlLabel != null && round != null)
-                        pokerStatusControlLabel.text = $"等 {round.Seats[round.Turn].Name} 行动";
+                        pokerStatusControlLabel.text = round.Turn < 0 || round.Turn == 0
+                            ? "等待牌面揭晓…"
+                            : $"等 {round.Seats[round.Turn].Name} 行动";
                     return;
 
                 case PlayPanelMode.HoldemPlayerTurn:

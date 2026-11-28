@@ -13,16 +13,18 @@ namespace Casino
         internal readonly CasinoPatron TopPatron;
         internal readonly CasinoPatron NextAheadPatron;
         internal readonly decimal DeficitToNext;
+        internal readonly int SurpassedPatrons;
 
         internal bool IsFirstOverall => Rank == 1;
-        internal int SurpassedPatrons => Math.Max(0, PatronCount - (Rank - 1));
+        internal bool SharesFirstPlace => IsFirstOverall && TopPatron != null && TopPatron.Funds == PlayerFunds;
 
-        internal WealthStanding(int rank, int totalParticipants, int patronCount, decimal playerFunds,
+        internal WealthStanding(int rank, int totalParticipants, int patronCount, int surpassedPatrons, decimal playerFunds,
             CasinoPatron topPatron, CasinoPatron nextAheadPatron, decimal deficitToNext)
         {
             Rank = rank;
             TotalParticipants = totalParticipants;
             PatronCount = patronCount;
+            SurpassedPatrons = surpassedPatrons;
             PlayerFunds = playerFunds;
             TopPatron = topPatron;
             NextAheadPatron = nextAheadPatron;
@@ -85,6 +87,7 @@ namespace Casino
         {
             int patronCount = patrons.Count;
             int richer = 0;
+            int poorer = 0;
             CasinoPatron top = null;
             CasinoPatron nextAhead = null;
 
@@ -103,12 +106,14 @@ namespace Casino
                         nextAhead = guest;
                     }
                 }
+                else if (guest.Funds < playerFunds)
+                    poorer++;
             }
 
             int rank = richer + 1;
             int total = patronCount + 1;
             decimal deficit = nextAhead != null ? nextAhead.Funds - playerFunds : 0m;
-            return new WealthStanding(rank, total, patronCount, playerFunds, top, nextAhead, deficit);
+            return new WealthStanding(rank, total, patronCount, poorer, playerFunds, top, nextAhead, deficit);
         }
 
         internal CasinoFloor(int? seed = null)

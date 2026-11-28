@@ -53,6 +53,7 @@ namespace Casino
             Add(backMonogram);
 
             generateVisualContent += OnGenerateVisualContent;
+            RegisterCallback<GeometryChangedEvent>(_ => RefreshBottomRank());
             SetBack();
         }
 
@@ -101,7 +102,7 @@ namespace Casino
             topRank.text = next.RankText;
             bottomRank.text = next.RankText;
             topRank.style.display = DisplayStyle.Flex;
-            bottomRank.style.display = DisplayStyle.Flex;
+            RefreshBottomRank();
             backMonogram.style.display = DisplayStyle.None;
             MarkDirtyRepaint();
         }
@@ -116,8 +117,6 @@ namespace Casino
             float w = rect.width;
             float h = rect.height;
             bool compact = w < 44f;
-            bottomRank.style.display = !isBack && !compact ? DisplayStyle.Flex : DisplayStyle.None;
-
             if (isBack)
             {
                 DrawCardBack(p, w, h, compact);
@@ -125,6 +124,13 @@ namespace Casino
             }
 
             DrawCardFront(p, w, h, compact);
+        }
+
+        private void RefreshBottomRank()
+        {
+            DisplayStyle display = !isBack && !isEmptySlot && contentRect.width >= 44f ? DisplayStyle.Flex : DisplayStyle.None;
+            if (bottomRank.style.display != display)
+                bottomRank.style.display = display;
         }
 
         private static void DrawCardBack(Painter2D p, float w, float h, bool compact)

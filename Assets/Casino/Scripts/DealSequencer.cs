@@ -104,6 +104,7 @@ namespace Casino
 
         private readonly CasinoAudio audio;
         private readonly Action onVisualStepChanged;
+        private readonly Action onAnimationFrame;
         private ActiveSequence current;
         private int nextSequenceId = 1;
         private int nextFlightId = 1;
@@ -115,6 +116,7 @@ namespace Casino
         private int holdemBoardScheduled;
         private double holdemLastScheduledTime;
         private bool holdemShowdownRevealed;
+        private bool holdemShowdownScheduled;
         private bool holdemPendingWinSound;
         private decimal holdemPendingSlideProfit;
         private readonly List<ScheduledCue> holdemCues = new List<ScheduledCue>();
@@ -127,13 +129,16 @@ namespace Casino
         public ChipFlightState LastChipFlight { get; private set; }
         public int VisualRevision { get; private set; }
 
-        public bool HasActiveRealtimeVisuals(double now) =>
-            current != null || holdemCues.Count > 0 || LastChipFlight.IsActive(now);
+        public bool HasActiveRealtimeVisuals =>
+            current != null || holdemCues.Count > 0 || LastChipFlight.Id != 0;
 
-        internal DealSequencer(CasinoAudio audio, Action onVisualStepChanged)
+        internal bool HasContinuousStageMotion => current != null && (current.Roulette != null || current.DiceTumbling);
+
+        internal DealSequencer(CasinoAudio audio, Action onVisualStepChanged, Action onAnimationFrame)
         {
             this.audio = audio;
             this.onVisualStepChanged = onVisualStepChanged;
+            this.onAnimationFrame = onAnimationFrame;
         }
 
         // === Queries for Progressive Stage Rendering ===
@@ -509,10 +514,10 @@ namespace Casino
             BumpVisual();
         }
 
-        internal void StartExtraCardDeal(CasinoTable table, AdditionalRound round, bool isShowdownReveal, double now, Action settleOrReadyOnce)
+        internal void StartExtraCardDeal(CasinoTable table, AdditionalRound round, decimal reservedWager, bool isShowdownReveal, double now, Action settleOrReadyOnce)
         {
             FlushCurrentAndSettle();
-            var seq = CreateSequence(round.Game, table, now, round.ReservedWager, settleOrReadyOnce);
+            var seq = CreateSequence(round.Game, table, now, reservedWager, settleOrReadyOnce);
             seq.Extra = round;
 
             if (!isShowdownReveal)
@@ -573,10 +578,8 @@ namespace Casino
 
         internal void BeginHoldemHand(HoldemRound round, double now, bool compact)
         {
-            holdemCues.Clear();
+            EndHoldemPresentation();
             trackedHoldem = round;
-            holdemPendingWinSound = false;
-            holdemPendingSlideProfit = 0m;
             if (round == null)
                 return;
 
@@ -605,6 +608,15 @@ namespace Casino
             BumpVisual();
         }
 
+        internal void EndHoldemPresentation()
+        {
+            holdemCues.Clear();
+            trackedHoldem = null;
+            holdemShowdownScheduled = false;
+            holdemPendingWinSound = false;
+            holdemPendingSlideProfit = 0m;
+        }
+
         internal void SyncHoldemProgress(HoldemRound round, double now, bool compact, decimal? settledProfit = null)
         {
             if (round == null)
@@ -619,12 +631,6 @@ namespace Casino
                 holdemHoleVisible = 2;
                 holdemBoardVisible = holdemBoardScheduled = round.Board.Count;
                 holdemShowdownRevealed = round.Showdown;
-                if (settledProfit.HasValue && settledProfit.Value != 0m)
-                {
-                    if (settledProfit.Value > 0m)
-                        audio?.Play(CasinoSoundCue.WinChord);
-                    TriggerChipFlight(settledProfit.Value, now);
-                }
                 return;
             }
 
@@ -656,7 +662,7 @@ namespace Casino
                 holdemPendingWinSound = settledProfit.Value > 0m;
             }
 
-            if (round.Result != null && !holdemShowdownRevealed)
+            if (round.Result != null && !holdemShowdownRevealed && !holdemShowdownScheduled)
             {
                 if (holdemBoardVisible >= round.Board.Count && holdemCues.Count == 0)
                 {
@@ -665,6 +671,7 @@ namespace Casino
                 else
                 {
                     double finishAt = Math.Max(now + 0.12, holdemLastScheduledTime + 0.24);
+                    holdemShowdownScheduled = true;
                     holdemLastScheduledTime = finishAt;
                     holdemCues.Add(new ScheduledCue
                     {
@@ -736,10 +743,6 @@ namespace Casino
                     }
                 }
 
-                // Roulette wheel & Fan-Tan / Dice animations update smoothly every frame
-                if (seq.Roulette != null || seq.DiceTumbling)
-                    changed = true;
-
                 if (now >= seq.EndsAt)
                 {
                     current = null;
@@ -750,6 +753,12 @@ namespace Casino
 
             if (changed)
                 BumpVisual();
+            else if (HasContinuousStageMotion || LastChipFlight.Id != 0)
+            {
+                if (!LastChipFlight.IsActive(now))
+                    LastChipFlight = default;
+                onAnimationFrame?.Invoke();
+            }
         }
 
         /// <summary>
@@ -770,6 +779,7 @@ namespace Casino
                 }
                 holdemPendingWinSound = false;
                 holdemPendingSlideProfit = 0m;
+                holdemShowdownScheduled = false;
             }
 
             LastChipFlight = default;

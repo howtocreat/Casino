@@ -41,6 +41,7 @@ namespace Casino
 
         public event Action Changed;
         internal event Action HonorToastChanged;
+        internal event Action AnimationFrame;
 
         public CasinoAudio Audio { get; }
         public AchievementTracker Achievements { get; }
@@ -55,8 +56,8 @@ namespace Casino
         public int SelectedWager => WagerLimits.Normalize(
             wagers.TryGetValue(ActivePage, out int wager) ? wager : Math.Max(MinimumWager, 50),
             MinimumWager, WagerLimits.AvailableChips(Balance));
-        public bool CanPlay => SeatedTable != null && ActivePage != CasinoPage.Holdem && Balance >= SelectedWager &&
-            (SeatedTable.IsCommunal ? SeatedTable.CanBet(FloorTime) : soloTable == null);
+        public bool CanPlay => SeatedTable != null && ActivePage != CasinoPage.Holdem && !IsRevealing && Balance >= SelectedWager &&
+            (SeatedTable.IsCommunal ? SeatedTable.CanBet(FloorTime) && SeatedTable.PlayerBetRoom >= SelectedWager : soloTable == null);
         public string SelectedBet => baccaratBet.ToString();
         public TableBet<SicBoBet> SicBoSelection { get; private set; } = CasinoRules.SicBoOptions[0];
         public TableBet<RouletteBet> RouletteSelection { get; private set; } = CasinoRules.RouletteOptions[0];
@@ -115,12 +116,13 @@ namespace Casino
             session = new Session(saveDirectory);
             Achievements = new AchievementTracker(saveDirectory);
             Audio = new CasinoAudio(host, session.MasterVolume, session.SfxVolume, session.AmbienceVolume);
-            Sequencer = new DealSequencer(Audio, NotifyVisualStep);
+            Sequencer = new DealSequencer(Audio, NotifyVisualStep, () => AnimationFrame?.Invoke());
             ObservedTable = Floor.Tables[0];
         }
 
         public void Dispose()
         {
+            StopFloor();
             Sequencer?.FlushCurrentAndSettle(notifyVisual: false);
             hintCancellation?.Cancel();
             Audio?.Dispose();
@@ -198,7 +200,7 @@ namespace Casino
                     return SeatedTable.CanBet(FloorTime) &&
                         lastSharedBets.TryGetValue(SeatedTable.Game, out IReadOnlyList<HouseBet> prev) &&
                         prev.Count > 0 &&
-                        WagerLimits.AvailableChips(Balance) >= prev.Sum(t => t.Amount);
+                        Math.Min(WagerLimits.AvailableChips(Balance), SeatedTable.PlayerBetRoom) >= prev.Sum(t => t.Amount);
                 }
                 return soloTable == null &&
                     lastSoloBets.TryGetValue(ActivePage, out var soloPrev) &&
@@ -213,7 +215,8 @@ namespace Casino
                 if (SeatedTable == null || ActivePage == CasinoPage.Holdem || IsRevealing || HasPendingRound)
                     return false;
                 if (SeatedTable.IsCommunal && SeatedTable.PlayerTickets.Count > 0)
-                    return SeatedTable.CanBet(FloorTime) && WagerLimits.AvailableChips(Balance) >= SeatedTable.PlayerReserved;
+                    return SeatedTable.CanBet(FloorTime) &&
+                        Math.Min(WagerLimits.AvailableChips(Balance), SeatedTable.PlayerBetRoom) >= SeatedTable.PlayerReserved;
                 if (SeatedTable.IsCommunal && !SeatedTable.CanBet(FloorTime))
                     return false;
                 return WagerLimits.AvailableChips(Balance) > SelectedWager && SelectedWager >= MinimumWager;
@@ -228,11 +231,12 @@ namespace Casino
             if (SeatedTable.IsCommunal)
             {
                 IReadOnlyList<HouseBet> prev = lastSharedBets[SeatedTable.Game];
+                double now = FloorTime;
                 int maxChip = 10;
                 foreach (HouseBet ticket in prev)
                 {
                     var clone = new HouseBet(ticket.Amount, ticket.Choice, ticket.Baccarat, ticket.SicBo, ticket.Roulette, ticket.Extra);
-                    if (SeatedTable.PlacePlayerBet(clone, FloorTime))
+                    if (SeatedTable.PlacePlayerBet(clone, now))
                         maxChip = Math.Max(maxChip, ticket.Amount);
                 }
                 pendingShared.Add(SeatedTable);
@@ -261,11 +265,12 @@ namespace Casino
             if (SeatedTable.IsCommunal && SeatedTable.PlayerTickets.Count > 0)
             {
                 HouseBet[] snapshot = SeatedTable.PlayerTickets.ToArray();
+                double now = FloorTime;
                 int maxAdded = 10;
                 foreach (HouseBet ticket in snapshot)
                 {
                     var extra = new HouseBet(ticket.Amount, ticket.Choice, ticket.Baccarat, ticket.SicBo, ticket.Roulette, ticket.Extra);
-                    if (SeatedTable.PlacePlayerBet(extra, FloorTime))
+                    if (SeatedTable.PlacePlayerBet(extra, now))
                         maxAdded = Math.Max(maxAdded, ticket.Amount);
                 }
                 TableFeedback = $"本局押注已翻倍 · 合共 {SeatedTable.PlayerReserved:N0} QM 币";
@@ -379,7 +384,7 @@ namespace Casino
         {
             if (SeatedTable == null || !SeatedTable.CanBet(FloorTime))
                 return;
-            int available = WagerLimits.AvailableChips(Balance);
+            int available = Math.Min(WagerLimits.AvailableChips(Balance), SeatedTable.PlayerBetRoom);
             int existing = SeatedTable.PlayerBetOn(key);
             int neededMin = existing == 0 ? MinimumWager : WagerLimits.ChipSize;
             if (available < neededMin)
@@ -412,6 +417,7 @@ namespace Casino
             if (SeatedTable.PlayerReserved == 0)
             {
                 pendingShared.Remove(SeatedTable);
+                SeatedTable.SettleSharedPlayer = null;
                 TableFeedback = "已撤回本局全部押注";
             }
             else
@@ -539,7 +545,7 @@ namespace Casino
                     SettleSlots(slotSpin);
                 Sequencer.FlushCurrentAndSettle();
                 if (queuedDeal != null && soloTable != null)
-                    soloAt = Math.Min(soloAt, FloorTime);
+                    RunQueuedDeal();
             }
             Notify();
         }
@@ -589,15 +595,11 @@ namespace Casino
 
         private void StepSolo(double now)
         {
-            if (soloTable == null || Sequencer.IsSequencing || now < soloAt)
+            if (soloTable == null || Sequencer.SequencingTable == soloTable || now < soloAt)
                 return;
             if (queuedDeal != null)
             {
-                Action deal = queuedDeal;
-                queuedDeal = null;
-                queuedWager = 0;
-                isQueuedReveal = false;
-                deal();
+                RunQueuedDeal();
                 return;
             }
 
@@ -615,6 +617,15 @@ namespace Casino
                 string action = pendingExtra.Game == GameKind.Craps ? "Roll" : pendingExtra.Actions.Last().Id;
                 CompleteExtraAction(action);
             }
+        }
+
+        private void RunQueuedDeal()
+        {
+            Action deal = queuedDeal;
+            queuedDeal = null;
+            queuedWager = 0;
+            isQueuedReveal = false;
+            deal();
         }
 
         private void DealBlackjack(int wager)
@@ -742,7 +753,7 @@ namespace Casino
                 decimal heldWager = targetRound.Result != null ? targetRound.ReservedWager : 0m;
                 if (targetRound.Result != null)
                     pendingExtra = null;
-                Sequencer.StartExtraCardDeal(targetTable, targetRound, isShowdownReveal: false, FloorTime, () =>
+                Sequencer.StartExtraCardDeal(targetTable, targetRound, heldWager, isShowdownReveal: false, FloorTime, () =>
                 {
                     if (targetRound.Result == null)
                     {
@@ -798,7 +809,7 @@ namespace Casino
             else if (targetRound.Result != null && id != "Fold" && id != "Surrender")
             {
                 pendingExtra = null;
-                Sequencer.StartExtraCardDeal(targetTable, targetRound, isShowdownReveal: true, FloorTime, () =>
+                Sequencer.StartExtraCardDeal(targetTable, targetRound, targetRound.ReservedWager, isShowdownReveal: true, FloorTime, () =>
                 {
                     FinalizeSettledExtra(targetRound);
                     Notify();
@@ -858,7 +869,7 @@ namespace Casino
             AchievementRoundContext achievementCtx = null, bool deferHoldemWinCue = false)
         {
             bool holdWinnings = table != SeatedTable && round.Profit > 0;
-            session.Record(round, choice, result, holdWinnings);
+            session.Record(round, choice, result, holdWinnings ? table.Id : (int?)null);
             if (holdWinnings)
                 table.KeepWinnings(round.Profit);
             Floor.ReportWin("你", table, round.Profit, round.Wager, FloorTime);

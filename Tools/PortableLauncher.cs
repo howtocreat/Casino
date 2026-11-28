@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Threading;
 using System.Windows.Forms;
 
 internal static class PortableLauncher
@@ -56,67 +57,86 @@ internal static class PortableLauncher
             version = BitConverter.ToString(hash.ComputeHash(payload)).Replace("-", "").ToLowerInvariant();
 
         string gameDirectory = Path.Combine(cacheRoot, version);
-        if (IsReady(gameDirectory))
-            return gameDirectory;
-
-        // Only publish the version directory after its complete payload has been extracted.
-        string stagingDirectory = Path.Combine(cacheRoot, ".unpack-" + Guid.NewGuid().ToString("N"));
-        try
+        payload.Position = 0;
+        using (var archive = new ZipArchive(payload, ZipArchiveMode.Read, true))
+        using (var cacheLock = new Mutex(false, @"Local\MacauTableLab.CasinoPortable." + version))
         {
-            Directory.CreateDirectory(stagingDirectory);
-            payload.Position = 0;
-            Extract(payload, stagingDirectory);
-            if (!IsReady(stagingDirectory))
-                throw new InvalidDataException("内置游戏文件不完整。");
+            bool ownsLock;
+            try
+            {
+                ownsLock = cacheLock.WaitOne(TimeSpan.FromSeconds(30));
+            }
+            catch (AbandonedMutexException)
+            {
+                ownsLock = true;
+            }
+            if (!ownsLock)
+                throw new IOException("游戏缓存正在准备，请稍后重新启动。");
 
             try
             {
-                Directory.Move(stagingDirectory, gameDirectory);
+                if (IsReady(archive, gameDirectory))
+                    return gameDirectory;
+
+                string stagingDirectory = Path.Combine(cacheRoot, ".unpack-" + Guid.NewGuid().ToString("N"));
+                string previousDirectory = Path.Combine(cacheRoot, ".unpack-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    Directory.CreateDirectory(stagingDirectory);
+                    Extract(archive, stagingDirectory);
+                    if (!IsReady(archive, stagingDirectory))
+                        throw new InvalidDataException("内置游戏文件不完整。");
+
+                    if (Directory.Exists(gameDirectory))
+                        Directory.Move(gameDirectory, previousDirectory);
+                    Directory.Move(stagingDirectory, gameDirectory);
+                    return gameDirectory;
+                }
+                finally
+                {
+                    DeleteStagingDirectory(cacheRoot, stagingDirectory);
+                    DeleteStagingDirectory(cacheRoot, previousDirectory);
+                }
             }
-            catch (IOException)
+            finally
             {
-                if (!IsReady(gameDirectory))
-                    throw;
+                cacheLock.ReleaseMutex();
             }
-            return gameDirectory;
-        }
-        finally
-        {
-            DeleteStagingDirectory(cacheRoot, stagingDirectory);
         }
     }
 
-    private static bool IsReady(string directory)
+    private static bool IsReady(ZipArchive archive, string directory)
     {
-        return File.Exists(Path.Combine(directory, "Casino.exe")) &&
-            File.Exists(Path.Combine(directory, "UnityPlayer.dll")) &&
-            File.Exists(Path.Combine(directory, "Casino_Data", "globalgamemanagers")) &&
-            File.Exists(Path.Combine(directory, "Casino_Data", "Managed", "Casino.Core.dll")) &&
-            File.Exists(Path.Combine(directory, "MonoBleedingEdge", "EmbedRuntime", "mono-2.0-bdwgc.dll"));
+        foreach (ZipArchiveEntry entry in archive.Entries)
+        {
+            if (string.IsNullOrEmpty(entry.Name))
+                continue;
+            var file = new FileInfo(Path.Combine(directory, entry.FullName));
+            if (!file.Exists || file.Length != entry.Length)
+                return false;
+        }
+        return true;
     }
 
-    private static void Extract(Stream payload, string directory)
+    private static void Extract(ZipArchive archive, string directory)
     {
         string prefix = Path.GetFullPath(directory) + Path.DirectorySeparatorChar;
-        using (var archive = new ZipArchive(payload, ZipArchiveMode.Read, true))
+        foreach (ZipArchiveEntry entry in archive.Entries)
         {
-            foreach (ZipArchiveEntry entry in archive.Entries)
+            string destination = Path.GetFullPath(Path.Combine(prefix, entry.FullName));
+            if (!destination.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("内置游戏文件包含无效路径。");
+
+            if (string.IsNullOrEmpty(entry.Name))
             {
-                string destination = Path.GetFullPath(Path.Combine(prefix, entry.FullName));
-                if (!destination.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("内置游戏文件包含无效路径。");
-
-                if (string.IsNullOrEmpty(entry.Name))
-                {
-                    Directory.CreateDirectory(destination);
-                    continue;
-                }
-
-                Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                using (Stream source = entry.Open())
-                using (var target = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    source.CopyTo(target);
+                Directory.CreateDirectory(destination);
+                continue;
             }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(destination));
+            using (Stream source = entry.Open())
+            using (var target = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                source.CopyTo(target);
         }
     }
 

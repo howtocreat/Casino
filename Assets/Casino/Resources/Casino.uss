@@ -1565,11 +1565,12 @@
 .narrow .game-card-content { padding-left: 10px; padding-right: 10px; }
 .narrow .play-panel { width: 308px; }
 .narrow .table-stage { padding: 14px; }
+.casino.narrow .nav-button { padding: 0 10px; }
 
 .small .header { height: 61px; }
 .small .header-inner, .small .page { padding-left: 12px; padding-right: 12px; }
 .small .brand-wordmark { display: none; }
-.small .nav-button { padding: 0 5px; font-size: 12px; }
+.casino.small .nav-button { padding: 0 5px; font-size: 12px; }
 .small .wallet { min-width: 66px; padding: 0 7px; height: 40px; }
 .small .wallet-icon { display: none; }
 .small .hero { height: 224px; }
@@ -2930,7 +2931,15 @@
 .roadmap-subbox-grow {
     flex-grow: 1;
     margin-right: 0;
+    flex-basis: 284px;
+    max-width: 100%;
 }
+
+.roadmap-horizontal { min-width: 0; }
+.roadmap-horizontal .unity-scroller--horizontal { height: 10px; background-color: #11201a; }
+.roadmap-horizontal .unity-scroller__low-button, .roadmap-horizontal .unity-scroller__high-button { display: none; }
+.roadmap-horizontal .unity-base-slider__tracker { background-image: none; background-color: #192c22; }
+.roadmap-horizontal .unity-base-slider__dragger { background-image: none; background-color: #66735b; }
 
 .roadmap-caption {
     color: #93a696;
@@ -2948,6 +2957,7 @@
 
 .roadmap-col {
     flex-direction: column;
+    flex-shrink: 0;
 }
 
 .roadmap-cell {
@@ -3507,7 +3517,7 @@
 /* Hall of Honors (成就馆) & Floating Unlock Toast */
 .honor-toast-overlay {
     position: absolute;
-    top: 84px;
+    top: 110px;
     right: 38px;
     max-width: 390px;
     flex-direction: row;
@@ -3681,6 +3691,7 @@
 
 .honor-card-header {
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
 }
@@ -3689,6 +3700,7 @@
     color: var(--ink);
     font-size: 16px;
     -unity-font-style: bold;
+    white-space: normal;
 }
 
 .honor-card-unlocked .honor-card-title {
@@ -3790,6 +3802,8 @@
     align-items: stretch;
 }
 
+.narrow .floor-watch { flex-basis: auto; }
+
 .narrow .blueprint-wings-row {
     flex-direction: column;
 }
@@ -3808,4 +3822,21 @@
 
 .small .honors-tier-pill {
     width: 48%;
+    min-width: 0;
 }
+
+.small .win-ticker { height: 42px; }
+.small .win-ticker-text { white-space: normal; font-size: 12px; flex-shrink: 1; }
+.small .honor-toast-overlay { top: auto; bottom: 12px; right: 12px; left: 12px; margin-left: auto; }
+.small .roadmap-subbox-grow { flex-basis: auto; width: 100%; }
+.small .felt-cell-rate { white-space: normal; }
+
+.phone-width .header { height: 88px; }
+.phone-width .header-inner { align-items: flex-start; padding-top: 5px; }
+.phone-width .main-nav { position: absolute; left: 8px; right: 8px; bottom: 0; height: 38px; }
+.phone-width .honor-toast-desc { display: none; }
+.phone-width .roadmap-roads { flex-direction: column; align-items: flex-start; }
+.phone-width .roulette-board-top { margin-left: -3px; margin-right: -3px; }
+.phone-width .roulette-zero-cell { min-width: 21px; }
+.phone-width .roulette-num-cell { margin: 0 0 1px; padding: 1px 0; }
+.phone-width .felt-sicbo-total, .phone-width .felt-sicbo-face { padding-left: 1px; padding-right: 1px; }

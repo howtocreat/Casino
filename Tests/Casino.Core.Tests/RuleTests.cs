@@ -143,6 +143,8 @@ internal static class RuleTests
             }
         }
         Require(PokerStakes.ChipsFor(12_347m) == 1234, "Whole-balance chip conversion should round down to 10-QM chips.");
+        Require(PokerStakes.Levels[4].Admits(2_147_483_657m) && PokerStakes.ChipsFor(2_147_483_657m) == 214_748_365L,
+            "The unlimited VIP room must admit and count the entire bankroll above the 32-bit bet limit.");
     }
 
     private static void TestHoldemPotsAndRake()
@@ -156,6 +158,8 @@ internal static class RuleTests
         Require(round.Seats.Sum(s => s.Chips) + round.Rake == 1000, "Side-pot settlement did not conserve chips.");
         Require(round.Seats.All(s => !s.Folded && s.HandName.Length > 0), "Showdown seats must record their 5-card hand name.");
         Require(round.Rake <= 6 * 2, "Total rake exceeded 2 BB per winning player.");
+        Require(100m * WagerLimits.ChipSize + round.Result.Profit == round.Seats[0].Chips * WagerLimits.ChipSize,
+            "The seat stack and player wallet result disagree after all-in side-pot settlement.");
     }
 
     private static void TestBaccaratRules()
@@ -363,6 +367,18 @@ internal static class RuleTests
                 big[1, 0].Side == RoadmapSide.Player && big[1, 1].Side == RoadmapSide.Player,
             "Big Road failed tie accumulation or Dragon Tail L-turn placement.");
 
+        var blockedRoad = new TableRoadmap(GameKind.Baccarat);
+        blockedRoad.RecordBaccarat(BaccaratBet.Tie, playerPair: true);
+        for (int i = 0; i < 8; i++)
+            blockedRoad.RecordBaccarat(BaccaratBet.Banker);
+        for (int i = 0; i < 10; i++)
+            blockedRoad.RecordBaccarat(BaccaratBet.Player);
+        blockedRoad.RecordBaccarat(BaccaratBet.Tie, bankerPair: true);
+        var blockedBig = blockedRoad.BuildBigRoad();
+        Require(blockedBig[0, 0].PlayerPair && blockedBig[6, 4].Side == RoadmapSide.Player &&
+                blockedBig[6, 4].BankerPair && blockedBig[3, 5].IsEmpty,
+            "A tail blocked above the bottom must stay horizontal and both opening and trailing ties must keep pair markers.");
+
         // 2. Fan-Tan Bead Plate & Big Road
         var fanRoadmap = new TableRoadmap(GameKind.FanTan);
         foreach (int rem in new[] { 3, 3, 1, 4, 4, 4, 2 })
@@ -495,6 +511,26 @@ internal static class RuleTests
                     tracker.IsUnlocked("cc_observe_five_tables") &&
                     tracker.IsUnlocked("cc_unclaimed_pickup"),
                 "Club interaction achievements failed to unlock.");
+
+            var tickets = new AchievementTracker();
+            var rules = new CasinoRules(new Random(95));
+            BaccaratRound natural = Enumerable.Range(0, 1000).Select(_ => rules.Baccarat(200m, BaccaratBet.Player))
+                .First(hand => hand.Winner == BaccaratBet.Player && hand.PlayerCards.Count == 2 && hand.PlayerScore == 9 &&
+                    hand.BankerCards[0].Rank == hand.BankerCards[1].Rank);
+            var pairBet = new HouseBet(200, "pair", BaccaratBet.BankerPair, null, null, null);
+            var win = new RoundResult(GameKind.Baccarat, 200, natural.Profit(pairBet.Baccarat, pairBet.Amount));
+            tickets.RecordRound(AchievementRoundContext.ForCommunal(win, natural, new[] { pairBet }));
+            Require(tickets.IsUnlocked("cm_baccarat_pair_tie") && !tickets.IsUnlocked("cm_baccarat_natural9"),
+                "A winning pair must not grant the unrelated winning main-hand natural-nine honor.");
+
+            var playerBet = new HouseBet(200, "player", BaccaratBet.Player, null, null, null);
+            var losingBanker = new HouseBet(500, "banker", BaccaratBet.Banker, null, null, null);
+            var netLoss = new RoundResult(GameKind.Baccarat, 700,
+                natural.Profit(playerBet.Baccarat, playerBet.Amount) + natural.Profit(losingBanker.Baccarat, losingBanker.Amount));
+            Require(netLoss.Outcome == RoundOutcome.Loss, "Mixed tickets must produce a net loss in this regression.");
+            tickets.RecordRound(AchievementRoundContext.ForCommunal(netLoss, natural, new[] { playerBet, losingBanker }));
+            Require(tickets.IsUnlocked("cm_baccarat_natural9") && tickets.CurrentWinStreak == 0,
+                "Winning a natural-nine ticket must grant its honor even when the match has a net loss.");
 
             // 2. Streaks, Wager, Multi-Game Mastery & Specific Table Feats
             GameKind[] allTen = (GameKind[])Enum.GetValues(typeof(GameKind));
@@ -633,7 +669,11 @@ internal static class RuleTests
 
         decimal richestGuestFunds = floor.Patrons.Max(p => p.Funds);
         WealthStanding topStanding = floor.ComputeWealthStanding(richestGuestFunds + 100m);
+        WealthStanding tiedStanding = floor.ComputeWealthStanding(richestGuestFunds);
         WealthStanding bottomStanding = floor.ComputeWealthStanding(0m);
+        Require(tiedStanding.SharesFirstPlace &&
+                tiedStanding.SurpassedPatrons == floor.Patrons.Count(patron => patron.Funds < richestGuestFunds),
+            "Tied patrons must share first place without being counted as surpassed.");
         Require(topStanding.Rank == 1 && topStanding.IsFirstOverall && topStanding.TotalParticipants == 121 &&
                 bottomStanding.Rank == 121 && !bottomStanding.IsFirstOverall && bottomStanding.DeficitToNext > 0m,
             "WealthStanding ranking calculation failed.");
