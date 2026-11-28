@@ -31,8 +31,10 @@ namespace Casino
             PlayerSettings.productName = "Casino";
             PlayerSettings.defaultScreenWidth = 1440;
             PlayerSettings.defaultScreenHeight = 900;
+            PlayerSettings.defaultIsNativeResolution = true;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.resizableWindow = true;
+            PlayerSettings.allowFullscreenSwitch = true;
             PlayerSettings.forceSingleInstance = true;
             AnalyticsSettings.initializeOnStartup = false;
             AnalyticsSettings.enabled = false;

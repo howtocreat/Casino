@@ -1,4 +1,4 @@
-# 澳门雅局 · Casino 2.0.1
+# 澳门雅局 · Casino 2.0.2
 
 与未来 3D Steam 版共享全部核心规则与内容的 **2D 完整收官版暨开发者自由调试版**。延续「澳门雅局」暗绿绒布 + 黄铜金边高定俱乐部美学，每次启动默认从 10,000 QM 币和空白记录开始（若存在上次记录，也可在大厅点击 **继续上次记录** 恢复；**成就馆** 进度独立持久保存）。完整保留大厅 `777` 无限次赠码兑换与 **商店** 八档 `USD 0.00` 模拟充值，方便随时自由注入资金测试。
 
@@ -8,7 +8,13 @@
 - **用 Unity 调试**：双击根目录的 `Play-Casino.cmd`，用已激活的 Unity `6000.6.9f1` 打开大厅并进入 Play Mode。若项目已打开，在编辑器菜单选择 **Casino → Play Lobby**。自定义安装位置可用 `UNITY_EDITOR_PATH` 指向 `Unity.exe`。
 - **看启动日志**：编辑器启动日志位于 `Logs/play-casino.log`。若看到 `Unsupported protocol version`，更新 Unity Hub 后重试。也可从 Hub 打开此目录，再从编辑器菜单运行大厅。
 
-每次启动默认重置为 10,000 QM 币和空白对局记录；大厅在检测到本地检查点时提供可选恢复。2.0.1 的检查点同时保存各桌待领赢款，恢复后回原桌入座即可到账。音频音量、窗口/全屏分辨率偏好（`preferences.json`）、独立成就进度（`achievements.json`）、可选检查点（`checkpoint.json`）和手动导出的 JSON 均位于 `%USERPROFILE%\AppData\LocalLow\MacauTableLab\Casino`。
+每次启动默认重置为 10,000 QM 币和空白对局记录；大厅在检测到本地检查点时提供可选恢复。检查点同时保存各桌待领赢款，恢复后回原桌入座即可到账。音量和全屏偏好（`preferences.json`）、独立成就进度（`achievements.json`）、可选检查点（`checkpoint.json`）和手动导出的 JSON 均位于 `%USERPROFILE%\AppData\LocalLow\MacauTableLab\Casino`。
+
+## 2.0.2 全屏设置回退与原生等比缩放
+
+- **回退 `1.6.2` 等比缩放与原生全屏切换**：恢复 `PanelScaleMode.ScaleWithScreenSize`（`1440 × 900` 基准分辨率、`PanelScreenMatchMode.Expand`）及 `allowFullscreenSwitch: 1`，修复 `2.0.1` 因 `ConstantPixelSize` 导致高分屏全屏界面缩成细小区域、以及以低分辨率缓冲拉伸模糊的问题。
+- **移除显示分辨率切换**：删除 `1.7.0–2.0.1` 的分辨率下拉框与 `resolutionWidth / resolutionHeight` 配置项，绝不修改系统显示分辨率。
+- **桌面原生无边框全屏**：默认以 `1440 × 900` 可自由缩放窗口运行；按 **Alt + Enter** 或在 **设置 → 全屏显示** 中切换时，直接以当前显示器桌面原生像素进入无边框全屏，矢量扑克、筹码、八角勋章与中文字体按原生像素清晰绘制，退回窗口时恢复窗口尺寸。
 
 ## 2.0.1 封版修订
 
@@ -46,8 +52,8 @@
 
 ## 版本与目录（Git + 本地归档双轨约定）
 
-- [2.0.1 更新说明](Versions/2.0.1/README.md)记录本版封版修复与实际验证。[版本索引](Versions/README.md)列出全部历史版本。
-- **Git 源码与标签**：仓库使用 `main` 分支按版本提交并打标签（如 `v1.6.2`、`v1.7.0`、`v2.0.1`）。`.gitignore` 排除 Unity 缓存目录、根目录 `Casino-Portable.exe` 以及 `Versions/**/*.exe`、`Versions/**/*.zip`。版本说明与 `Tests/Casino.Core.Tests/` 纳入 Git 追踪。
+- [2.0.2 更新说明](Versions/2.0.2/README.md)记录 `1.6.2` 与 `2.0.1` 横向对比、全屏回退修改与实际验收记录。[版本索引](Versions/README.md)列出全部历史版本。
+- **Git 源码与标签**：仓库使用 `main` 分支按版本提交并打标签（如 `v1.6.2`、`v1.7.0`、`v2.0.2`）。`.gitignore` 排除 Unity 缓存目录、根目录 `Casino-Portable.exe` 以及 `Versions/**/*.exe`、`Versions/**/*.zip`。版本说明与 `Tests/Casino.Core.Tests/` 纳入 Git 追踪。
 - **本地二进制与源码归档**：根目录 `Casino-Portable.exe` 与 `Versions/<版本>/` 下的 `Casino-<版本>-Windows-x64.exe`、`Casino-<版本>-source.zip` 完整保留在本机磁盘，可直接作为 GitHub Releases 附件发布。
 - `Assets/Casino/Scripts/Core/` 通过 `Casino.Core.asmdef`（`noEngineReferences: true`）隔离全部发牌、下注合法性、赔率计算、澳门路单、成就追踪、平面图分区、德州引擎与赌场调度，编译期禁止引用 `UnityEngine`。
 - `Assets/Casino/Scripts/` 与 `Assets/Casino/Scripts/Floor/` 负责 Unity UI Toolkit 增量视图、`DealSequencer` 悬念序列、矢量牌面/筹码/八角勋章/微缩赌桌渲染、程序化合成音效、控制器与持久化。

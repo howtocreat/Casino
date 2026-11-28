@@ -483,7 +483,27 @@ namespace Casino
             var root = new VisualElement();
             try
             {
+                var panel = UnityEngine.ScriptableObject.CreateInstance<PanelSettings>();
+                try
+                {
+                    CasinoBootstrap.ConfigurePanel(panel);
+                    Require(panel.scaleMode == PanelScaleMode.ScaleWithScreenSize &&
+                            panel.referenceResolution == new UnityEngine.Vector2Int(1440, 900) &&
+                            panel.screenMatchMode == PanelScreenMatchMode.Expand,
+                        "PanelSettings must match 1.6.2 ScaleWithScreenSize (1440x900, Expand).");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(panel);
+                }
+
+                Directory.CreateDirectory(directory);
+                string preferencesPath = Path.Combine(directory, "preferences.json");
+                File.WriteAllText(preferencesPath,
+                    "{\"fullscreen\":true,\"resolutionWidth\":1920,\"resolutionHeight\":1080}");
                 using var game = new CasinoController(null, directory, 170);
+                Require(game.Fullscreen,
+                    "Legacy preferences.json with resolution keys must still load fullscreen state cleanly.");
                 game.SetAnimations(true);
                 using var view = new CasinoView(root, game);
                 view.Render();
@@ -617,28 +637,37 @@ namespace Casino
                 Require(root.Q<FanTanSilverCup>() != null && root.Q("fantan-felt") != null && root.Q("roadmap-big-road") != null,
                     "Fan-Tan table is missing Silver Cup, interactive felt, or Big Road.");
 
-                // 6. Settings volume sliders & display resolution/fullscreen persistence to preferences.json
+                // 6. Audio and native fullscreen toggle persist without display resolution switching.
                 game.Navigate(CasinoPage.Settings);
                 Require(root.Q<Slider>("slider-master-volume") != null &&
                         root.Q<Slider>("slider-sfx-volume") != null &&
                         root.Q<Slider>("slider-ambience-volume") != null &&
-                        root.Q<DropdownField>("dropdown-resolution") != null &&
+                        root.Q("dropdown-resolution") == null &&
+                        root.Q("dropdown-ui-scale") == null &&
                         root.Q<Button>("toggle-fullscreen") != null,
-                    "Settings page is missing audio sliders or resolution/fullscreen controls.");
+                    "Settings page must expose audio sliders and fullscreen toggle without any display resolution selector.");
 
                 game.SetMasterVolume(0.62f);
                 game.SetSfxVolume(0.74f);
                 game.SetAmbienceVolume(0.28f);
-                game.SetDisplayMode(1920, 1080, true);
+                game.SetFullscreen(false);
+                Require(root.Q<Button>("toggle-fullscreen").text == "已关闭",
+                    "Settings fullscreen toggle did not update to off.");
+                game.SetFullscreen(true);
+                Require(root.Q<Button>("toggle-fullscreen").text == "已开启",
+                    "Settings fullscreen toggle did not update to on.");
+
+                string savedPrefsJson = File.ReadAllText(preferencesPath);
+                Require(!savedPrefsJson.Contains("resolutionWidth", StringComparison.Ordinal) &&
+                        !savedPrefsJson.Contains("resolutionHeight", StringComparison.Ordinal),
+                    "Saved preferences.json must not retain obsolete display resolution fields.");
 
                 using var reloaded = new CasinoController(null, directory, 171);
                 Require(Math.Abs(reloaded.MasterVolume - 0.62f) < 0.001f &&
                         Math.Abs(reloaded.SfxVolume - 0.74f) < 0.001f &&
                         Math.Abs(reloaded.AmbienceVolume - 0.28f) < 0.001f &&
-                        reloaded.ResolutionWidth == 1920 &&
-                        reloaded.ResolutionHeight == 1080 &&
                         reloaded.Fullscreen,
-                    "Audio volumes and windowed/fullscreen resolution were not persisted to preferences.json.");
+                    "Audio volumes and fullscreen preference were not persisted to preferences.json.");
             }
             finally
             {

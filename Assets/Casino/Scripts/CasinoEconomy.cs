@@ -27,7 +27,7 @@ namespace Casino
 
     public sealed partial class CasinoController
     {
-        public const string Version = "2.0.1";
+        public const string Version = "2.0.2";
 
         public static IReadOnlyList<QmPack> Packs { get; } = Array.AsReadOnly(new[]
         {

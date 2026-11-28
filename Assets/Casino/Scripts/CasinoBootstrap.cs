@@ -7,10 +7,19 @@ namespace Casino
     [DisallowMultipleComponent]
     public sealed class CasinoBootstrap : MonoBehaviour
     {
+        public static readonly Vector2Int ReferenceResolution = new Vector2Int(1440, 900);
+
         private PanelSettings panel;
         private FontAsset font;
         private CasinoController controller;
         private CasinoView view;
+
+        internal static void ConfigurePanel(PanelSettings target)
+        {
+            target.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+            target.referenceResolution = ReferenceResolution;
+            target.screenMatchMode = PanelScreenMatchMode.Expand;
+        }
 
         private void Awake()
         {
@@ -23,7 +32,7 @@ namespace Casino
 
             panel = ScriptableObject.CreateInstance<PanelSettings>();
             panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("CasinoTheme");
-            panel.scaleMode = PanelScaleMode.ConstantPixelSize;
+            ConfigurePanel(panel);
 
             GameObject ui = new GameObject("Casino UI");
             ui.SetActive(false);
@@ -47,6 +56,8 @@ namespace Casino
             controller.StartFloor();
             Debug.Log($"Casino {CasinoController.Version} floor ready: {controller.Floor.Tables.Count} tables, {controller.Floor.Patrons.Count} guests.");
         }
+
+        private void LateUpdate() => controller?.SyncFullscreenState();
 
         private void OnDestroy()
         {

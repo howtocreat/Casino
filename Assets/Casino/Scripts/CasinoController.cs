@@ -7,18 +7,13 @@ namespace Casino
 {
     public sealed partial class CasinoController : IDisposable
     {
-        public static IReadOnlyList<(int Width, int Height, string Label)> SupportedResolutions { get; } =
-            Array.AsReadOnly(new[]
-            {
-                (1280, 720, "1280 × 720"),
-                (1440, 900, "1440 × 900"),
-                (1600, 900, "1600 × 900"),
-                (1920, 1080, "1920 × 1080"),
-                (2560, 1440, "2560 × 1440")
-            });
+        public const int DefaultWindowWidth = 1440;
+        public const int DefaultWindowHeight = 900;
 
         private readonly MonoBehaviour host;
         private readonly Session session;
+        private Vector2Int lastWindowSize = new Vector2Int(DefaultWindowWidth, DefaultWindowHeight);
+        private float ignoreScreenSyncUntil;
         private readonly Dictionary<CasinoPage, int> wagers = new Dictionary<CasinoPage, int>();
         private readonly Dictionary<CasinoPage, string> extraSelections = new Dictionary<CasinoPage, string>();
         private readonly Dictionary<CasinoPage, AdditionalRound> extraRounds = new Dictionary<CasinoPage, AdditionalRound>();
@@ -71,8 +66,6 @@ namespace Casino
         public float SfxVolume => session.SfxVolume;
         public float AmbienceVolume => session.AmbienceVolume;
         public bool Fullscreen => session.Fullscreen;
-        public int ResolutionWidth => session.ResolutionWidth;
-        public int ResolutionHeight => session.ResolutionHeight;
         public bool IsRevealing => (isQueuedReveal && soloTable != null && soloTable == SeatedTable) ||
             (slotSpin != null && soloTable != null && soloTable == SeatedTable) ||
             (Sequencer != null && Sequencer.IsSequencing && Sequencer.SequencingTable == SeatedTable);
@@ -577,9 +570,20 @@ namespace Casino
             Notify();
         }
 
-        public void SetDisplayMode(int width, int height, bool fullscreen)
+        public void SetFullscreen(bool fullscreen)
         {
-            session.SetDisplayMode(width, height, fullscreen);
+            if (fullscreen == Fullscreen)
+                return;
+
+            if (host != null && !Application.isBatchMode && !Application.isEditor &&
+                fullscreen && !Screen.fullScreen && Screen.width >= 640 && Screen.height >= 480)
+            {
+                Vector2Int desktop = GetDesktopPixelSize();
+                if (Screen.width < desktop.x && Screen.height < desktop.y)
+                    lastWindowSize = new Vector2Int(Screen.width, Screen.height);
+            }
+
+            session.SetFullscreen(fullscreen);
             ApplyDisplayPreferences();
             Notify();
         }
@@ -589,8 +593,65 @@ namespace Casino
             if (host == null || Application.isBatchMode || Application.isEditor)
                 return;
 
-            FullScreenMode mode = Fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
-            Screen.SetResolution(ResolutionWidth, ResolutionHeight, mode);
+            if (Fullscreen)
+            {
+                Vector2Int desktop = GetDesktopPixelSize();
+                Screen.SetResolution(desktop.x, desktop.y, FullScreenMode.FullScreenWindow);
+            }
+            else
+            {
+                Screen.SetResolution(lastWindowSize.x, lastWindowSize.y, FullScreenMode.Windowed);
+            }
+            ignoreScreenSyncUntil = Time.unscaledTime + 0.5f;
+        }
+
+        internal void SyncFullscreenState()
+        {
+            if (host == null || Application.isBatchMode || Application.isEditor)
+                return;
+
+            Vector2Int desktop = GetDesktopPixelSize();
+            if (!Screen.fullScreen && Time.unscaledTime >= ignoreScreenSyncUntil &&
+                Screen.width >= 640 && Screen.height >= 480 &&
+                Screen.width < desktop.x && Screen.height < desktop.y)
+            {
+                lastWindowSize = new Vector2Int(Screen.width, Screen.height);
+            }
+
+            if (Time.unscaledTime < ignoreScreenSyncUntil)
+                return;
+
+            bool actualFullscreen = Screen.fullScreen;
+            if (actualFullscreen == Fullscreen)
+                return;
+
+            session.SetFullscreen(actualFullscreen);
+            if (actualFullscreen)
+            {
+                if (Screen.fullScreenMode != FullScreenMode.FullScreenWindow ||
+                    Screen.width != desktop.x || Screen.height != desktop.y)
+                {
+                    Screen.SetResolution(desktop.x, desktop.y, FullScreenMode.FullScreenWindow);
+                    ignoreScreenSyncUntil = Time.unscaledTime + 0.5f;
+                }
+            }
+            else if (Screen.width >= desktop.x && Screen.height >= desktop.y)
+            {
+                Screen.SetResolution(lastWindowSize.x, lastWindowSize.y, FullScreenMode.Windowed);
+                ignoreScreenSyncUntil = Time.unscaledTime + 0.5f;
+            }
+            Notify();
+        }
+
+        private static Vector2Int GetDesktopPixelSize()
+        {
+            DisplayInfo info = Screen.mainWindowDisplayInfo;
+            if (info.width > 0 && info.height > 0)
+                return new Vector2Int(info.width, info.height);
+            if (Display.main != null && Display.main.systemWidth > 0 && Display.main.systemHeight > 0)
+                return new Vector2Int(Display.main.systemWidth, Display.main.systemHeight);
+            Resolution current = Screen.currentResolution;
+            return new Vector2Int(Math.Max(DefaultWindowWidth, current.width), Math.Max(DefaultWindowHeight, current.height));
         }
 
         private void StepSolo(double now)

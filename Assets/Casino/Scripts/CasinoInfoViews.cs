@@ -22,7 +22,6 @@ namespace Casino
         private Label sfxVolumeLabel;
         private Slider ambienceVolumeSlider;
         private Label ambienceVolumeLabel;
-        private DropdownField resolutionDropdown;
 
         private void ResetInfoReferences()
         {
@@ -38,7 +37,6 @@ namespace Casino
             sfxVolumeLabel = null;
             ambienceVolumeSlider = null;
             ambienceVolumeLabel = null;
-            resolutionDropdown = null;
         }
 
         private void BuildRules(VisualElement body)
@@ -216,7 +214,7 @@ namespace Casino
 
         private void BuildSettings(VisualElement body)
         {
-            body.Add(Heading("设置", "调整音效、显示模式与游戏桌辅助偏好（自动保存至 preferences.json）。", "PREFERENCES"));
+            body.Add(Heading("设置", "调整音效、全屏显示与游戏桌辅助偏好（自动保存至 preferences.json）。", "PREFERENCES"));
             var settings = Box("settings-panel");
 
             settings.Add(VolumeSetting("主音量", "全局控制筹码音效与俱乐部环境音总输出。",
@@ -226,8 +224,8 @@ namespace Casino
             settings.Add(VolumeSetting("俱乐部环境音", "柔和低频雅局环境底噪，调至 0% 可完全静音。",
                 controller.AmbienceVolume, controller.SetAmbienceVolume, "slider-ambience-volume", out ambienceVolumeSlider, out ambienceVolumeLabel));
 
-            settings.Add(BuildDisplaySetting());
-
+            settings.Add(ToggleSetting("全屏显示", "切换窗口模式与桌面原生无边框全屏（也可按 Alt + Enter 切换，无需切换显示分辨率）。",
+                () => controller.SetFullscreen(!controller.Fullscreen), "toggle-fullscreen", out toggleFullscreenBtn));
             settings.Add(ToggleSetting("精简动画", "立即揭晓牌面、骰子、轮盘和转轴结果。",
                 () => controller.SetAnimations(!controller.CompactAnimations), "toggle-animations", out toggleAnimationsBtn));
             settings.Add(ToggleSetting("显示规则提示", "在游戏桌下方显示简要规则和玩法入口。",
@@ -248,47 +246,10 @@ namespace Casino
             RefreshSettings();
         }
 
-        private VisualElement BuildDisplaySetting()
-        {
-            var row = Box("setting-row");
-            var copy = Box("setting-copy");
-            copy.Add(Txt("窗口与分辨率", "setting-title"));
-            copy.Add(Txt("切换窗口模式或无边框全屏，并选择目标显示分辨率。", "setting-description"));
-            row.Add(copy);
-
-            var controls = Box("setting-display-controls");
-            var labels = CasinoController.SupportedResolutions.Select(r => r.Label).ToList();
-            resolutionDropdown = new DropdownField(labels, 0)
-            {
-                name = "dropdown-resolution",
-                tooltip = "选择分辨率"
-            };
-            resolutionDropdown.AddToClassList("bet-group");
-            resolutionDropdown.AddToClassList("setting-resolution");
-            resolutionDropdown.RegisterValueChangedCallback(evt =>
-            {
-                var found = CasinoController.SupportedResolutions.FirstOrDefault(r => r.Label == evt.newValue);
-                if (found.Width > 0)
-                    controller.SetDisplayMode(found.Width, found.Height, controller.Fullscreen);
-            });
-            controls.Add(resolutionDropdown);
-
-            toggleFullscreenBtn = Btn(string.Empty,
-                () => controller.SetDisplayMode(controller.ResolutionWidth, controller.ResolutionHeight, !controller.Fullscreen),
-                "setting-toggle", "toggle-fullscreen");
-            controls.Add(toggleFullscreenBtn);
-            row.Add(controls);
-            return row;
-        }
-
         private static VisualElement VolumeSetting(string title, string description, float initial, Action<float> apply,
             string sliderName, out Slider slider, out Label valueLabel)
         {
-            var row = Box("setting-row");
-            var copy = Box("setting-copy");
-            copy.Add(Txt(title, "setting-title"));
-            copy.Add(Txt(description, "setting-description"));
-            row.Add(copy);
+            var row = SettingRow(title, description);
 
             var right = Box("setting-slider-wrap");
             var s = new Slider(0f, 1f)
@@ -315,39 +276,30 @@ namespace Casino
 
         private static VisualElement ToggleSetting(string title, string description, Action toggle, string name, out Button button)
         {
-            var row = Box("setting-row");
-            var copy = Box("setting-copy");
-            copy.Add(Txt(title, "setting-title"));
-            copy.Add(Txt(description, "setting-description"));
-            row.Add(copy);
+            var row = SettingRow(title, description);
             button = Btn(string.Empty, toggle, "setting-toggle", name);
             button.tooltip = title;
             row.Add(button);
             return row;
         }
 
+        private static VisualElement SettingRow(string title, string description)
+        {
+            var row = Box("setting-row");
+            var copy = Box("setting-copy");
+            copy.Add(Txt(title, "setting-title"));
+            copy.Add(Txt(description, "setting-description"));
+            row.Add(copy);
+            return row;
+        }
+
         private void RefreshSettings()
         {
+            UpdateToggleBtn(toggleFullscreenBtn, controller.Fullscreen);
             UpdateToggleBtn(toggleAnimationsBtn, controller.CompactAnimations);
             UpdateToggleBtn(toggleTipsBtn, controller.ShowTips);
             UpdateToggleBtn(toggleAdvisorBtn, controller.ShowAdvisor);
             UpdateToggleBtn(toggleOddsBtn, controller.ShowOdds);
-
-            if (toggleFullscreenBtn != null)
-            {
-                toggleFullscreenBtn.text = controller.Fullscreen ? "全屏显示" : "窗口模式";
-                toggleFullscreenBtn.EnableInClassList("choice-selected", controller.Fullscreen);
-            }
-
-            if (resolutionDropdown != null)
-            {
-                var match = CasinoController.SupportedResolutions.FirstOrDefault(
-                    r => r.Width == controller.ResolutionWidth && r.Height == controller.ResolutionHeight);
-                string label = match.Width > 0 ? match.Label : $"{controller.ResolutionWidth} × {controller.ResolutionHeight}";
-                if (!resolutionDropdown.choices.Contains(label))
-                    resolutionDropdown.choices.Add(label);
-                resolutionDropdown.SetValueWithoutNotify(label);
-            }
 
             if (masterVolumeSlider != null)
             {

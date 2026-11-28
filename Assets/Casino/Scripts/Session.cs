@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using UnityEngine;
 
@@ -55,8 +56,6 @@ namespace Casino
             public float sfxVolume = 0.85f;
             public float ambienceVolume = 0.40f;
             public bool fullscreen;
-            public int resolutionWidth = 1440;
-            public int resolutionHeight = 900;
         }
 
         [Serializable]
@@ -97,8 +96,6 @@ namespace Casino
         internal float SfxVolume => Mathf.Clamp01(preferences.sfxVolume);
         internal float AmbienceVolume => Mathf.Clamp01(preferences.ambienceVolume);
         internal bool Fullscreen => preferences.fullscreen;
-        internal int ResolutionWidth => preferences.resolutionWidth >= 800 ? preferences.resolutionWidth : 1440;
-        internal int ResolutionHeight => preferences.resolutionHeight >= 600 ? preferences.resolutionHeight : 900;
         internal IReadOnlyList<RoundRecord> Rounds => rounds;
         internal decimal NetProfit { get; private set; }
         internal decimal TotalWagered { get; private set; }
@@ -117,11 +114,6 @@ namespace Casino
             preferences.masterVolume = Mathf.Clamp01(preferences.masterVolume);
             preferences.sfxVolume = Mathf.Clamp01(preferences.sfxVolume);
             preferences.ambienceVolume = Mathf.Clamp01(preferences.ambienceVolume);
-            if (preferences.resolutionWidth < 800 || preferences.resolutionHeight < 600)
-            {
-                preferences.resolutionWidth = 1440;
-                preferences.resolutionHeight = 900;
-            }
         }
 
         internal void Credit(decimal coins)
@@ -182,15 +174,13 @@ namespace Casino
             SavePreferences();
         }
 
-        internal void SetDisplayMode(int width, int height, bool fullscreen)
+        internal bool SetFullscreen(bool fullscreen)
         {
-            if (width >= 800 && height >= 600)
-            {
-                preferences.resolutionWidth = width;
-                preferences.resolutionHeight = height;
-            }
+            if (fullscreen == Fullscreen)
+                return false;
             preferences.fullscreen = fullscreen;
             SavePreferences();
+            return true;
         }
 
         internal void Record(RoundResult round, string choice, string result, int? heldTableId = null)
