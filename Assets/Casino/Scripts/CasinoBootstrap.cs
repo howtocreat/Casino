@@ -9,6 +9,7 @@ namespace Casino
     {
         private PanelSettings panel;
         private FontAsset font;
+        private CasinoController controller;
 
         private void Awake()
         {
@@ -40,7 +41,8 @@ namespace Casino
             }
 
             // The document is rendered above the camera, with UI Toolkit's built-in input system.
-            CasinoController controller = new CasinoController(this, Application.persistentDataPath);
+            controller = new CasinoController(this, Application.persistentDataPath);
+            controller.ApplyDisplayPreferences();
             CasinoView view = new CasinoView(document.rootVisualElement, controller);
             controller.Changed += view.Render;
             view.Render();
@@ -50,6 +52,7 @@ namespace Casino
 
         private void OnDestroy()
         {
+            controller?.Dispose();
             if (panel != null)
                 Destroy(panel);
             if (font != null)

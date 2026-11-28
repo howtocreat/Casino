@@ -1,10 +1,39 @@
 using System;
+using System.Collections.Generic;
 
 namespace Casino
 {
     internal static class WagerLimits
     {
         internal const int ChipSize = 10;
+        internal const int PlaqueThreshold = 5000;
+
+        /// <summary>Standard Macau chip rack: 5 round ceramic chips + 2 rectangular VIP plaques.</summary>
+        internal static readonly IReadOnlyList<int> ChipRack = Array.AsReadOnly(new[]
+        {
+            10, 50, 100, 500, 1000, 5000, 25000
+        });
+
+        internal static bool IsPlaque(int denomination) => denomination >= PlaqueThreshold;
+
+        internal static IReadOnlyList<int> DecomposeChips(int amount, int maxTokens = 8)
+        {
+            if (amount <= 0 || maxTokens <= 0)
+                return Array.Empty<int>();
+
+            var tokens = new List<int>(maxTokens);
+            int remaining = amount;
+            for (int i = ChipRack.Count - 1; i >= 0 && remaining >= ChipSize && tokens.Count < maxTokens; i--)
+            {
+                int denom = ChipRack[i];
+                while (remaining >= denom && tokens.Count < maxTokens)
+                {
+                    tokens.Add(denom);
+                    remaining -= denom;
+                }
+            }
+            return tokens;
+        }
 
         internal static int Minimum(CasinoPage page) => page switch
         {

@@ -29,6 +29,19 @@ namespace Casino
             }
         }
 
+        private enum PlayPanelMode
+        {
+            None = 0,
+            Betting = 1,
+            PendingBlackjack = 2,
+            PendingExtra = 3,
+            HoldemBroke = 4,
+            HoldemAwaitingNext = 5,
+            HoldemRecruiting = 6,
+            HoldemOtherTurn = 7,
+            HoldemPlayerTurn = 8
+        }
+
         private static readonly TableInfo[] Tables =
         {
             new TableInfo(CasinoPage.Baccarat, "百家乐", "BACCARAT", "比较庄闲两手牌的点数", "两手点数各自只取个位，最接近 9 的一方获胜。"),
@@ -43,7 +56,6 @@ namespace Casino
             new TableInfo(CasinoPage.Holdem, "德州扑克", "TEXAS HOLD’EM", "五人无限注，自动组桌", "从两张底牌和五张公共牌中拼出最强五张牌组合。", "A ♠ K")
         };
 
-        private static readonly int[] Wagers = { 50, 100, 250, 500 };
         private static readonly int[] WheelOrder =
         {
             0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8,
@@ -61,12 +73,78 @@ namespace Casino
         private readonly Texture2D covers;
         private readonly Texture2D heroShade;
         private Texture2D wheelArt;
+
+        // Persistent root shell (never cleared via root.Clear())
+        private bool shellMounted;
         private ScrollView scroll;
+        private VisualElement pageHost;
+        private Label walletBalanceLabel;
+        private readonly Dictionary<CasinoPage, Button> navButtons = new Dictionary<CasinoPage, Button>();
+
+        // Active page tracking for incremental updates
         private CasinoPage lastPage;
+        private CasinoPage? mountedPage;
+        private CasinoTable mountedTable;
         private string giftDraft = string.Empty;
         private bool confirmClearRecords;
         private readonly Dictionary<CasinoPage, string> displayedBetGroups = new Dictionary<CasinoPage, string>();
         private ScrollView betScroll;
+
+        // Lobby incremental state
+        private VisualElement lobbyHeroActions;
+        private Button lobbyResumeButton;
+        private VisualElement lobbyUnclaimedHost;
+        private decimal lastLobbyUnclaimedTotal = -1m;
+        private VisualElement lobbyGiftCopy;
+        private Label lobbyGiftFeedback;
+
+        // Table page incremental state
+        private Label tableSubtitleLabel;
+        private VisualElement tableStageContent;
+        private VisualElement tableResultBox;
+        private Label tableResultMain;
+        private Label tableResultNet;
+        private RoadmapWidget tableRoadmap;
+        private VisualElement tableTipBox;
+        private VisualElement playPanel;
+        private Label playFeedbackLabel;
+        private VisualElement playBodyHost;
+        private Label playLowBalanceNote;
+        private PlayPanelMode mountedPlayMode;
+
+        // Table stage incremental elements
+        private readonly List<FeltBetSpot> feltSpots = new List<FeltBetSpot>();
+        private readonly Dictionary<int, VisualElement> rouletteNumberCells = new Dictionary<int, VisualElement>();
+        private readonly Dictionary<int, VisualElement> crapsPointCells = new Dictionary<int, VisualElement>();
+        private Label crapsPuckLabel;
+        private FanTanSilverCup fanTanCup;
+        private VisualElement fanTanGroupsHost;
+        private VisualElement fanTanRemainderHost;
+        private Label fanTanSummaryLabel;
+        private int lastFanTanBeads = -1;
+        private int lastFanTanRem = -1;
+        private object lastAnimatedRound;
+        private bool wasRevealing;
+
+        // Betting panel incremental elements
+        private readonly Dictionary<int, Button> chipRackButtons = new Dictionary<int, Button>();
+        private TextField customWagerField;
+        private Button repeatBetButton;
+        private Button doubleBetButton;
+        private Button confirmPlayButton;
+        private VisualElement adviceHost;
+        private Label adviceTitleLabel;
+        private Label adviceChoiceLabel;
+        private VisualElement adviceDetailsHost;
+        private VisualElement betsSectionHost;
+        private Label selectedBetSummaryLabel;
+        private DropdownField betGroupPicker;
+        private VisualElement betOptionsListHost;
+        private string mountedBetGroup;
+        private readonly Dictionary<string, (Button Btn, Label RateLabel, bool IsNumber)> betOptionButtons =
+            new Dictionary<string, (Button, Label, bool)>();
+        private VisualElement oddsPanelHost;
+        private VisualElement oddsLinesHost;
 
         public CasinoView(VisualElement root, CasinoController controller)
         {
@@ -92,69 +170,200 @@ namespace Casino
 
         public void Render()
         {
-            bool samePage = lastPage == controller.ActivePage;
-            Vector2 offset = scroll != null && samePage ? scroll.scrollOffset : Vector2.zero;
-            if (!samePage)
-                confirmClearRecords = false;
-            Vector2 betOffset = betScroll != null && samePage ? betScroll.scrollOffset : Vector2.zero;
-            betScroll = null;
-            tableClock = null;
-            lastPage = controller.ActivePage;
+            EnsureShellMounted();
 
-            root.Clear();
+            CasinoPage current = controller.ActivePage;
+            bool pageChanged = mountedPage != current;
+            bool tableChanged = IsTablePage(current) && mountedTable != controller.SeatedTable;
+            lastPage = current;
+
+            RefreshHeader();
+            ShowAnnouncement();
+
+            if (pageChanged || tableChanged)
+            {
+                if (pageChanged)
+                    confirmClearRecords = false;
+                MountPage(current);
+                if (scroll != null)
+                    scroll.scrollOffset = Vector2.zero;
+            }
+            else
+            {
+                RefreshCurrentPage();
+            }
+        }
+
+        private static bool IsTablePage(CasinoPage page) => Array.Exists(Tables, t => t.Page == page);
+
+        private void EnsureShellMounted()
+        {
+            if (shellMounted)
+                return;
+
+            shellMounted = true;
             root.Add(BuildHeader());
             root.Add(BuildAnnouncementBar());
+
             scroll = new ScrollView(ScrollViewMode.Vertical);
             scroll.AddToClassList("main-scroll");
             scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
             scroll.verticalScrollerVisibility = ScrollerVisibility.Auto;
-            root.Add(scroll);
 
-            var body = Box("page");
-            scroll.Add(body);
-            switch (lastPage)
-            {
-                case CasinoPage.Lobby:
-                    BuildLobby(body);
-                    break;
-                case CasinoPage.Floor:
-                    BuildFloor(body);
-                    break;
-                case CasinoPage.Focus:
-                    BuildFocus(body);
-                    break;
-                case CasinoPage.Rules:
-                    BuildRules(body);
-                    break;
-                case CasinoPage.Records:
-                    BuildRecords(body);
-                    break;
-                case CasinoPage.Settings:
-                    BuildSettings(body);
-                    break;
-                case CasinoPage.Store:
-                    BuildStore(body);
-                    break;
-                default:
-                    BuildTable(body, FindTable(lastPage));
-                    break;
-            }
+            var shellBody = Box("page");
+            pageHost = Box("page-content");
+            shellBody.Add(pageHost);
 
             var footer = Box("footer");
             footer.Add(Txt("澳门雅局", "footer-brand"));
             footer.Add(Txt("QM 币 · 游戏内虚拟币", "footer-note"));
-            body.Add(footer);
-            if (offset != Vector2.zero)
-            {
-                var current = scroll;
-                current.schedule.Execute(() => current.scrollOffset = offset);
-            }
+            shellBody.Add(footer);
 
-            if (betScroll != null && betOffset != Vector2.zero)
+            scroll.Add(shellBody);
+            root.Add(scroll);
+        }
+
+        private void RefreshHeader()
+        {
+            if (walletBalanceLabel != null)
+                walletBalanceLabel.text = Amount(controller.Balance);
+
+            bool onTable = IsTablePage(lastPage);
+            foreach (var kv in navButtons)
             {
-                var currentBets = betScroll;
-                currentBets.schedule.Execute(() => currentBets.scrollOffset = betOffset);
+                bool active = kv.Key == lastPage || (kv.Key == CasinoPage.Lobby && onTable);
+                kv.Value.EnableInClassList("selected", active);
             }
+        }
+
+        private void MountPage(CasinoPage page)
+        {
+            ResetMountedReferences();
+            mountedPage = page;
+            mountedTable = IsTablePage(page) ? controller.SeatedTable : null;
+            pageHost.Clear();
+
+            switch (page)
+            {
+                case CasinoPage.Lobby:
+                    BuildLobby(pageHost);
+                    RefreshLobby();
+                    break;
+                case CasinoPage.Floor:
+                    BuildFloor(pageHost);
+                    break;
+                case CasinoPage.Focus:
+                    BuildFocus(pageHost);
+                    break;
+                case CasinoPage.Rules:
+                    BuildRules(pageHost);
+                    break;
+                case CasinoPage.Records:
+                    BuildRecords(pageHost);
+                    break;
+                case CasinoPage.Settings:
+                    BuildSettings(pageHost);
+                    break;
+                case CasinoPage.Store:
+                    BuildStore(pageHost);
+                    break;
+                default:
+                    BuildTable(pageHost, FindTable(page));
+                    RefreshTable(FindTable(page));
+                    break;
+            }
+        }
+
+        private void RefreshCurrentPage()
+        {
+            switch (lastPage)
+            {
+                case CasinoPage.Lobby:
+                    RefreshLobby();
+                    break;
+                case CasinoPage.Floor:
+                    RefreshFloorPage();
+                    break;
+                case CasinoPage.Focus:
+                    UpdateFocus();
+                    break;
+                case CasinoPage.Rules:
+                    break;
+                case CasinoPage.Records:
+                    RefreshRecords();
+                    break;
+                case CasinoPage.Settings:
+                    RefreshSettings();
+                    break;
+                case CasinoPage.Store:
+                    RefreshStore();
+                    break;
+                default:
+                    RefreshTable(FindTable(lastPage));
+                    break;
+            }
+        }
+
+        private void ResetMountedReferences()
+        {
+            betScroll = null;
+            tableClock = null;
+            lobbyHeroActions = null;
+            lobbyResumeButton = null;
+            lobbyUnclaimedHost = null;
+            lastLobbyUnclaimedTotal = -1m;
+            lobbyGiftCopy = null;
+            lobbyGiftFeedback = null;
+
+            tableSubtitleLabel = null;
+            tableStageContent = null;
+            tableResultBox = null;
+            tableResultMain = null;
+            tableResultNet = null;
+            tableRoadmap = null;
+            tableTipBox = null;
+            playPanel = null;
+            playFeedbackLabel = null;
+            playBodyHost = null;
+            playLowBalanceNote = null;
+            mountedPlayMode = PlayPanelMode.None;
+
+            feltSpots.Clear();
+            rouletteNumberCells.Clear();
+            crapsPointCells.Clear();
+            crapsPuckLabel = null;
+            fanTanCup = null;
+            fanTanGroupsHost = null;
+            fanTanRemainderHost = null;
+            fanTanSummaryLabel = null;
+            lastFanTanBeads = -1;
+            lastFanTanRem = -1;
+            lastAnimatedRound = null;
+            wasRevealing = false;
+
+            chipRackButtons.Clear();
+            customWagerField = null;
+            repeatBetButton = null;
+            doubleBetButton = null;
+            confirmPlayButton = null;
+            adviceHost = null;
+            adviceTitleLabel = null;
+            adviceChoiceLabel = null;
+            adviceDetailsHost = null;
+            betsSectionHost = null;
+            selectedBetSummaryLabel = null;
+            betGroupPicker = null;
+            betOptionsListHost = null;
+            mountedBetGroup = null;
+            betOptionButtons.Clear();
+            oddsPanelHost = null;
+            oddsLinesHost = null;
+
+            ResetFloorReferences();
+            ResetFocusReferences();
+            ResetInfoReferences();
+            ResetStoreReferences();
+            ResetSlotsAndPokerReferences();
         }
 
         private VisualElement BuildHeader()
@@ -175,32 +384,33 @@ namespace Casino
             inner.Add(brand);
 
             var nav = Box("main-nav");
-            nav.Add(NavButton("大厅", CasinoPage.Lobby, "nav-lobby", Array.Exists(Tables, table => table.Page == lastPage)));
-            nav.Add(NavButton("赌场", CasinoPage.Floor, "nav-floor"));
-            nav.Add(NavButton("专注", CasinoPage.Focus, "nav-focus"));
-            nav.Add(NavButton("玩法", CasinoPage.Rules, "nav-rules"));
-            nav.Add(NavButton("商店", CasinoPage.Store, "nav-store"));
-            nav.Add(NavButton("记录", CasinoPage.Records, "nav-records"));
-            nav.Add(NavButton("设置", CasinoPage.Settings, "nav-settings"));
+            navButtons.Clear();
+            AddNav(nav, "大厅", CasinoPage.Lobby, "nav-lobby");
+            AddNav(nav, "赌场", CasinoPage.Floor, "nav-floor");
+            AddNav(nav, "专注", CasinoPage.Focus, "nav-focus");
+            AddNav(nav, "玩法", CasinoPage.Rules, "nav-rules");
+            AddNav(nav, "商店", CasinoPage.Store, "nav-store");
+            AddNav(nav, "记录", CasinoPage.Records, "nav-records");
+            AddNav(nav, "设置", CasinoPage.Settings, "nav-settings");
             inner.Add(nav);
 
             var wallet = Box("wallet");
             wallet.Add(Txt("◈", "wallet-icon"));
             var walletBody = Box("wallet-body");
             walletBody.Add(Txt("QM 币", "wallet-caption"));
-            var amount = Txt(Amount(controller.Balance), "wallet-amount");
-            amount.name = "chip-balance";
-            walletBody.Add(amount);
+            walletBalanceLabel = Txt(Amount(controller.Balance), "wallet-amount");
+            walletBalanceLabel.name = "chip-balance";
+            walletBody.Add(walletBalanceLabel);
             wallet.Add(walletBody);
             inner.Add(wallet);
             return header;
         }
 
-        private Button NavButton(string text, CasinoPage page, string name, bool tableActive = false)
+        private void AddNav(VisualElement nav, string text, CasinoPage page, string name)
         {
             var button = Btn(text, () => controller.Navigate(page), "nav-button", name);
-            button.EnableInClassList("selected", lastPage == page || tableActive);
-            return button;
+            navButtons[page] = button;
+            nav.Add(button);
         }
 
         private void BuildLobby(VisualElement body)
@@ -220,14 +430,14 @@ namespace Casino
             copy.Add(kicker);
             copy.Add(Txt("澳门桌游馆", "hero-title"));
             copy.Add(Txt("选择牌桌开始练习。每次启动获得 10,000 QM 币。", "hero-subtitle"));
-            var actions = Box("floor-actions");
-            actions.Add(Btn("进入赌场  ›", () => controller.Navigate(CasinoPage.Floor), "button-primary hero-button"));
-            if (controller.CanResumeSession)
-                actions.Add(Btn("继续上次记录", controller.ResumeSavedSession, "button-secondary hero-button", "resume-session"));
-            copy.Add(actions);
+            lobbyHeroActions = Box("floor-actions");
+            lobbyHeroActions.Add(Btn("进入赌场  ›", () => controller.Navigate(CasinoPage.Floor), "button-primary hero-button"));
+            copy.Add(lobbyHeroActions);
             hero.Add(copy);
             body.Add(hero);
-            BuildUnclaimed(body);
+
+            lobbyUnclaimedHost = Box("lobby-unclaimed-host");
+            body.Add(lobbyUnclaimedHost);
             body.Add(BuildGift());
 
             var section = Box("section-heading");
@@ -238,6 +448,56 @@ namespace Casino
             for (int i = 0; i < Tables.Length; i++)
                 grid.Add(BuildLobbyCard(Tables[i], i));
             body.Add(grid);
+        }
+
+        private void RefreshLobby()
+        {
+            if (lobbyHeroActions != null)
+            {
+                if (controller.CanResumeSession && lobbyResumeButton == null)
+                {
+                    lobbyResumeButton = Btn("继续上次记录", controller.ResumeSavedSession, "button-secondary hero-button", "resume-session");
+                    lobbyHeroActions.Add(lobbyResumeButton);
+                }
+                else if (!controller.CanResumeSession && lobbyResumeButton != null)
+                {
+                    lobbyResumeButton.RemoveFromHierarchy();
+                    lobbyResumeButton = null;
+                }
+            }
+
+            if (lobbyUnclaimedHost != null)
+            {
+                decimal totalUnclaimed = controller.Floor.Tables.Sum(t => t.UnclaimedProfit);
+                if (lastLobbyUnclaimedTotal != totalUnclaimed)
+                {
+                    lastLobbyUnclaimedTotal = totalUnclaimed;
+                    lobbyUnclaimedHost.Clear();
+                    BuildUnclaimed(lobbyUnclaimedHost);
+                }
+            }
+
+            if (lobbyGiftCopy != null)
+            {
+                if (!string.IsNullOrEmpty(controller.GiftFeedback))
+                {
+                    if (lobbyGiftFeedback == null)
+                    {
+                        lobbyGiftFeedback = Txt(controller.GiftFeedback, "gift-feedback");
+                        lobbyGiftFeedback.name = "gift-code-feedback";
+                        lobbyGiftCopy.Add(lobbyGiftFeedback);
+                    }
+                    else
+                    {
+                        lobbyGiftFeedback.text = controller.GiftFeedback;
+                    }
+                }
+                else if (lobbyGiftFeedback != null)
+                {
+                    lobbyGiftFeedback.RemoveFromHierarchy();
+                    lobbyGiftFeedback = null;
+                }
+            }
         }
 
         private Button BuildLobbyCard(TableInfo info, int index)
@@ -284,16 +544,10 @@ namespace Casino
             icon.Add(Txt("礼", "gift-icon-letter"));
             gift.Add(icon);
 
-            var contents = Box("gift-copy");
-            contents.Add(Txt("礼券兑换", "gift-title"));
-            contents.Add(Txt("赠码 777 可重复兑换，每次领取 " + CoinAmount(controller.GiftCodeAmount) + "。", "gift-description"));
-            if (!string.IsNullOrEmpty(controller.GiftFeedback))
-            {
-                var feedback = Txt(controller.GiftFeedback, "gift-feedback");
-                feedback.name = "gift-code-feedback";
-                contents.Add(feedback);
-            }
-            gift.Add(contents);
+            lobbyGiftCopy = Box("gift-copy");
+            lobbyGiftCopy.Add(Txt("礼券兑换", "gift-title"));
+            lobbyGiftCopy.Add(Txt("赠码 777 可重复兑换，每次领取 " + CoinAmount(controller.GiftCodeAmount) + "。", "gift-description"));
+            gift.Add(lobbyGiftCopy);
 
             var form = Box("gift-form");
             var input = new TextField { value = giftDraft, maxLength = 24 };
@@ -327,7 +581,11 @@ namespace Casino
             var links = Box("floor-table-links");
             links.Add(Btn("‹  返回赌场", controller.ReturnToFloor, "back-button"));
             body.Add(links);
-            body.Add(Heading(info.Title, controller.SeatedTable.Name + " · " + info.Description, info.English));
+
+            var heading = Heading(info.Title, controller.SeatedTable.Name + " · " + info.Description, info.English);
+            tableSubtitleLabel = heading.Q<Label>(className: "page-subtitle");
+            body.Add(heading);
+
             if (controller.SeatedTable.IsCommunal || info.Page is CasinoPage.Holdem or CasinoPage.Craps)
             {
                 tableClock = Txt(string.Empty, "table-clock");
@@ -342,44 +600,430 @@ namespace Casino
             stamp.Add(Txt(info.English, "table-stamp"));
             stage.Add(stamp);
 
-            switch (info.Page)
-            {
-                case CasinoPage.Baccarat:
-                    ShowBaccarat(stage);
-                    break;
-                case CasinoPage.Blackjack:
-                    ShowBlackjack(stage);
-                    break;
-                case CasinoPage.SicBo:
-                    ShowSicBo(stage);
-                    break;
-                case CasinoPage.Roulette:
-                    ShowRoulette(stage);
-                    break;
-                case CasinoPage.Slots:
-                    ShowSlots(stage);
-                    break;
-                case CasinoPage.Holdem:
-                    ShowHoldem(stage);
-                    break;
-                default:
-                    ShowAdditional(stage, info.Page);
-                    break;
-            }
+            tableStageContent = Box("table-stage-content");
+            MountStageStructure(tableStageContent, info.Page);
+            stage.Add(tableStageContent);
 
-            stage.Add(BuildResult(info.Page));
-            if (controller.ShowTips)
-            {
-                var hint = Box("table-tip");
-                hint.Add(Txt(info.Tip, "table-tip-text"));
-                hint.Add(Btn("完整玩法  ›", () => controller.Navigate(CasinoPage.Rules), "table-tip-link"));
-                stage.Add(hint);
-            }
+            tableResultBox = Box("round-result");
+            tableResultMain = Txt(string.Empty, "result-main");
+            tableResultNet = Txt(string.Empty, "result-net");
+            tableResultBox.Add(tableResultMain);
+            tableResultBox.Add(tableResultNet);
+            stage.Add(tableResultBox);
+
+            tableRoadmap = new RoadmapWidget();
+            stage.Add(tableRoadmap);
+
+            tableTipBox = Box("table-tip");
+            tableTipBox.Add(Txt(info.Tip, "table-tip-text"));
+            tableTipBox.Add(Btn("完整玩法  ›", () => controller.Navigate(CasinoPage.Rules), "table-tip-link"));
+            stage.Add(tableTipBox);
 
             layout.Add(stage);
-            layout.Add(BuildPlayPanel(info.Page));
+
+            playPanel = Box("play-panel");
+            playPanel.Add(Txt("本局操作", "play-title"));
+            playFeedbackLabel = Txt(string.Empty, "table-feedback");
+            playPanel.Add(playFeedbackLabel);
+            playBodyHost = Box("play-body-host");
+            playPanel.Add(playBodyHost);
+            playLowBalanceNote = Txt("余额低于本桌最低注额，可在大厅兑换赠码或前往商店领取模拟礼包。", "table-feedback");
+            playPanel.Add(playLowBalanceNote);
+
+            layout.Add(playPanel);
             body.Add(layout);
         }
+
+        private VisualElement stageDynamicView;
+        private VisualElement stageFeltView;
+        private VisualElement rouletteWheelMarker;
+        private Label rouletteWheelCenter;
+        private Label rouletteWheelCaption;
+        private VisualElement rouletteWheelImage;
+        private Label sicBoTotalLabel;
+        private readonly List<VisualElement> stageDiceElements = new List<VisualElement>();
+        private Label additionalHeadingLabel;
+        private Label additionalDescLabel;
+        private VisualElement additionalStatusBox;
+
+        private void MountStageStructure(VisualElement host, CasinoPage page)
+        {
+            stageDynamicView = Box("stage-dynamic-view");
+            stageFeltView = null;
+            rouletteWheelMarker = null;
+            rouletteWheelCenter = null;
+            rouletteWheelCaption = null;
+            rouletteWheelImage = null;
+            sicBoTotalLabel = null;
+            stageDiceElements.Clear();
+            additionalHeadingLabel = null;
+            additionalDescLabel = null;
+            additionalStatusBox = null;
+
+            host.Add(stageDynamicView);
+
+            switch (page)
+            {
+                case CasinoPage.Baccarat:
+                    stageFeltView = BuildBaccaratFelt(feltSpots);
+                    host.Add(stageFeltView);
+                    break;
+
+                case CasinoPage.SicBo:
+                    var sbArea = Box("dice-area");
+                    var sbRow = Box("dice-row");
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var d = BuildDie(0);
+                        stageDiceElements.Add(d);
+                        sbRow.Add(d);
+                    }
+                    sbArea.Add(sbRow);
+                    sicBoTotalLabel = Txt("等待掷骰", "dice-total");
+                    sbArea.Add(sicBoTotalLabel);
+                    stageDynamicView.Add(sbArea);
+
+                    stageFeltView = BuildSicBoFelt(feltSpots);
+                    host.Add(stageFeltView);
+                    break;
+
+                case CasinoPage.Roulette:
+                    var wheelArea = Box("wheel-area");
+                    var wheel = Box("roulette-wheel");
+                    if (wheelArt == null)
+                        wheelArt = MakeWheel();
+                    rouletteWheelImage = Photo(wheelArt, "wheel-art", ScaleMode.ScaleToFit);
+                    wheel.Add(rouletteWheelImage);
+                    rouletteWheelMarker = Box("wheel-marker");
+                    rouletteWheelMarker.style.display = DisplayStyle.None;
+                    wheel.Add(rouletteWheelMarker);
+                    rouletteWheelCenter = Txt("—", "wheel-center");
+                    wheel.Add(rouletteWheelCenter);
+                    wheelArea.Add(wheel);
+                    rouletteWheelCaption = Txt("0–36 · 单零", "wheel-caption");
+                    wheelArea.Add(rouletteWheelCaption);
+                    stageDynamicView.Add(wheelArea);
+
+                    stageFeltView = BuildRouletteFelt(feltSpots, rouletteNumberCells, out _);
+                    host.Add(stageFeltView);
+                    break;
+
+                case CasinoPage.Craps:
+                    var crapsDiceArea = Box("dice-area");
+                    var crapsRow = Box("dice-row");
+                    for (int i = 0; i < 2; i++)
+                    {
+                        var d = BuildDie(0);
+                        stageDiceElements.Add(d);
+                        crapsRow.Add(d);
+                    }
+                    crapsDiceArea.Add(crapsRow);
+                    stageDynamicView.Add(crapsDiceArea);
+                    MountAdditionalStatus(stageDynamicView);
+
+                    stageFeltView = BuildCrapsFelt(feltSpots, crapsPointCells, out crapsPuckLabel);
+                    host.Add(stageFeltView);
+                    break;
+
+                case CasinoPage.FanTan:
+                    var ftArea = Box("fantan-stage");
+                    var cupRow = Box("fantan-cup-row");
+                    fanTanCup = new FanTanSilverCup();
+                    cupRow.Add(fanTanCup);
+
+                    var jadeBoard = Box("fantan-jade-board");
+                    fanTanGroupsHost = Box("fantan-groups-host");
+                    fanTanRemainderHost = Box("fantan-beads");
+                    jadeBoard.Add(fanTanGroupsHost);
+                    jadeBoard.Add(fanTanRemainderHost);
+                    cupRow.Add(jadeBoard);
+                    ftArea.Add(cupRow);
+
+                    fanTanSummaryLabel = Txt("银盅覆定 · 四粒一组", "dice-total");
+                    ftArea.Add(fanTanSummaryLabel);
+                    stageDynamicView.Add(ftArea);
+                    MountAdditionalStatus(stageDynamicView);
+
+                    stageFeltView = BuildFanTanFelt(feltSpots);
+                    host.Add(stageFeltView);
+                    break;
+
+                case CasinoPage.Slots:
+                    MountSlotsStage(stageDynamicView);
+                    break;
+
+                case CasinoPage.Holdem:
+                    MountHoldemStage(stageDynamicView);
+                    break;
+            }
+        }
+
+        private void MountAdditionalStatus(VisualElement parent)
+        {
+            additionalStatusBox = Box("additional-status");
+            additionalHeadingLabel = Txt(string.Empty, "additional-heading");
+            additionalDescLabel = Txt(string.Empty, "additional-description");
+            additionalStatusBox.Add(additionalHeadingLabel);
+            additionalStatusBox.Add(additionalDescLabel);
+            additionalStatusBox.style.display = DisplayStyle.None;
+            parent.Add(additionalStatusBox);
+        }
+
+        private void RefreshTable(TableInfo info)
+        {
+            if (controller.SeatedTable == null)
+                return;
+
+            if (tableSubtitleLabel != null)
+                tableSubtitleLabel.text = controller.SeatedTable.Name + " · " + info.Description;
+            UpdateTableClock();
+
+            RefreshStage(info.Page);
+            RefreshRoundResult(info.Page);
+            tableRoadmap?.Refresh(controller.SeatedTable);
+            if (tableTipBox != null)
+                tableTipBox.style.display = controller.ShowTips ? DisplayStyle.Flex : DisplayStyle.None;
+
+            RefreshFeltOverlays(info.Page);
+            RefreshPlayPanel(info.Page);
+        }
+
+        private void RefreshStage(CasinoPage page)
+        {
+            object currentRound = page switch
+            {
+                CasinoPage.Baccarat or CasinoPage.SicBo or CasinoPage.Roulette or CasinoPage.FanTan => controller.SeatedTable.PublicRound,
+                CasinoPage.Blackjack => controller.Blackjack,
+                CasinoPage.Slots => (object)controller.SpinningSlots ?? controller.Slots,
+                CasinoPage.Holdem => controller.PlayerPokerRound,
+                _ => controller.ExtraRound
+            };
+            bool startedReveal = controller.IsRevealing && !wasRevealing;
+            bool roundJustChanged = !ReferenceEquals(lastAnimatedRound, currentRound);
+            wasRevealing = controller.IsRevealing;
+            lastAnimatedRound = currentRound;
+
+            switch (page)
+            {
+                case CasinoPage.Baccarat:
+                    if (roundJustChanged || startedReveal || stageDynamicView.childCount == 0)
+                    {
+                        stageDynamicView.Clear();
+                        ShowBaccarat(stageDynamicView);
+                    }
+                    break;
+
+                case CasinoPage.Blackjack:
+                    stageDynamicView.Clear();
+                    ShowBlackjack(stageDynamicView);
+                    break;
+
+                case CasinoPage.SicBo:
+                    var sbRound = controller.SeatedTable.PublicRound as SicBoRound;
+                    bool showSb = sbRound != null && !controller.IsRevealing;
+                    for (int i = 0; i < stageDiceElements.Count; i++)
+                        UpdateDie(stageDiceElements[i], showSb ? sbRound.Dice[i] : 0);
+                    if (startedReveal && stageDiceElements.Count > 0)
+                        AnimateReveal(stageDiceElements[0].parent);
+                    if (sicBoTotalLabel != null)
+                    {
+                        if (!showSb)
+                            sicBoTotalLabel.text = "等待开盅掷骰";
+                        else
+                        {
+                            string size = sbRound.IsTriple ? "全骰" : sbRound.Total <= 10 ? "小" : "大";
+                            string parity = sbRound.Total % 2 == 0 ? "双" : "单";
+                            sicBoTotalLabel.text = $"{sbRound.Total} 点 · {size} · {parity}";
+                        }
+                    }
+                    break;
+
+                case CasinoPage.Roulette:
+                    var rlRound = controller.SeatedTable.PublicRound as RouletteRound;
+                    bool showRl = rlRound != null && !controller.IsRevealing;
+                    if (startedReveal && rouletteWheelImage != null)
+                        AnimateReveal(rouletteWheelImage, spin: true);
+                    if (rouletteWheelMarker != null)
+                    {
+                        rouletteWheelMarker.style.display = showRl ? DisplayStyle.Flex : DisplayStyle.None;
+                        if (showRl)
+                        {
+                            float angle = Array.IndexOf(WheelOrder, rlRound.Number) * Mathf.PI * 2f / WheelOrder.Length;
+                            rouletteWheelMarker.style.left = Length.Percent(50 + Mathf.Sin(angle) * 37);
+                            rouletteWheelMarker.style.top = Length.Percent(50 - Mathf.Cos(angle) * 37);
+                        }
+                    }
+                    if (rouletteWheelCenter != null)
+                    {
+                        rouletteWheelCenter.text = showRl ? rlRound.Number.ToString(CultureInfo.InvariantCulture) : "—";
+                        rouletteWheelCenter.EnableInClassList("wheel-zero", showRl && rlRound.Number == 0);
+                        rouletteWheelCenter.EnableInClassList("wheel-red", showRl && rlRound.IsRed);
+                    }
+                    if (rouletteWheelCaption != null)
+                    {
+                        rouletteWheelCaption.text = !showRl ? "0–36 · 单零" :
+                            rlRound.Number == 0 ? "绿色 · 零" :
+                            (rlRound.IsRed ? "红色" : "黑色") + " · " + (rlRound.Number % 2 == 0 ? "双数" : "单数");
+                    }
+                    break;
+
+                case CasinoPage.Craps:
+                    var crapsRound = controller.ExtraRound;
+                    bool showCraps = crapsRound != null && !controller.IsRevealing;
+                    bool hasDice = showCraps && crapsRound.LastDice.Count == 2;
+                    for (int i = 0; i < stageDiceElements.Count; i++)
+                        UpdateDie(stageDiceElements[i], hasDice ? crapsRound.LastDice[i] : 0);
+                    if (startedReveal && stageDiceElements.Count > 0)
+                        AnimateReveal(stageDiceElements[0].parent);
+                    RefreshAdditionalStatus(showCraps ? crapsRound : null);
+                    RefreshCrapsPuck(showCraps ? crapsRound.CrapsPoint : 0);
+                    break;
+
+                case CasinoPage.FanTan:
+                    var ftRound = controller.SeatedTable.PublicRound as AdditionalRound;
+                    bool showFt = ftRound != null && !controller.IsRevealing;
+                    RefreshFanTanVisual(showFt ? ftRound.FanTanTotalBeads : 0, showFt ? ftRound.FanTanRemainder : 0);
+                    RefreshAdditionalStatus(showFt ? ftRound : null);
+                    break;
+
+                case CasinoPage.StudPoker:
+                case CasinoPage.CasinoWar:
+                    stageDynamicView.Clear();
+                    ShowCardAdditional(stageDynamicView, page);
+                    break;
+
+                case CasinoPage.Slots:
+                    RefreshSlotsStage();
+                    break;
+
+                case CasinoPage.Holdem:
+                    RefreshHoldemStage();
+                    break;
+            }
+        }
+
+        private void RefreshCrapsPuck(int activePoint)
+        {
+            if (crapsPuckLabel != null)
+            {
+                bool isOn = activePoint > 0;
+                crapsPuckLabel.text = isOn ? $"ON · {activePoint}" : "OFF";
+                crapsPuckLabel.EnableInClassList("craps-puck-on", isOn);
+            }
+
+            foreach (var kv in crapsPointCells)
+                kv.Value.EnableInClassList("craps-point-active", kv.Key == activePoint);
+        }
+
+        private void RefreshFanTanVisual(int totalBeads, int remainder)
+        {
+            bool revealed = remainder > 0 && totalBeads > 0;
+            fanTanCup?.SetLifted(revealed);
+
+            if (lastFanTanBeads == totalBeads && lastFanTanRem == remainder)
+                return;
+            lastFanTanBeads = totalBeads;
+            lastFanTanRem = remainder;
+
+            if (fanTanGroupsHost != null)
+            {
+                fanTanGroupsHost.Clear();
+                if (revealed)
+                {
+                    int fullGroups = (totalBeads - remainder) / 4;
+                    int shownGroups = Math.Min(fullGroups, 12);
+                    for (int g = 0; g < shownGroups; g++)
+                    {
+                        var cluster = Box("fantan-four-group");
+                        for (int b = 0; b < 4; b++)
+                            cluster.Add(Box("fantan-jade-mini"));
+                        fanTanGroupsHost.Add(cluster);
+                    }
+                    if (fullGroups > shownGroups)
+                        fanTanGroupsHost.Add(Txt($"+{fullGroups - shownGroups} 组", "fantan-more-groups"));
+                }
+            }
+
+            if (fanTanRemainderHost != null)
+            {
+                fanTanRemainderHost.Clear();
+                for (int i = 0; i < 4; i++)
+                {
+                    var bead = Box("fantan-bead");
+                    bead.EnableInClassList("active", revealed && i < remainder);
+                    fanTanRemainderHost.Add(bead);
+                }
+            }
+
+            if (fanTanSummaryLabel != null)
+            {
+                fanTanSummaryLabel.text = revealed
+                    ? $"白玉筹粒共 {totalBeads} 粒 · 拨开 {(totalBeads - remainder) / 4} 组四粒 · 余 {remainder} 番"
+                    : "银盅覆定 · 开盅后以竹拨四粒一组点算余数";
+            }
+        }
+
+        private void RefreshAdditionalStatus(AdditionalRound round)
+        {
+            if (additionalStatusBox == null)
+                return;
+            if (round == null)
+            {
+                additionalStatusBox.style.display = DisplayStyle.None;
+                return;
+            }
+            additionalStatusBox.style.display = DisplayStyle.Flex;
+            additionalHeadingLabel.text = round.Heading;
+            additionalDescLabel.text = round.Description;
+        }
+
+        private void RefreshFeltOverlays(CasinoPage page)
+        {
+            if (feltSpots.Count == 0 || controller.SeatedTable == null)
+                return;
+
+            CasinoTable table = controller.SeatedTable;
+            string selectedKey = CurrentSelectedBetKey(page);
+            IReadOnlyList<HouseBet> guestBets = table.IsCommunal ? table.VisibleGuestBets(controller.FloorTime) : Array.Empty<HouseBet>();
+
+            foreach (FeltBetSpot spot in feltSpots)
+            {
+                int playerAmt = table.IsCommunal
+                    ? table.PlayerBetOn(spot.Key)
+                    : (string.Equals(spot.Key, selectedKey, StringComparison.OrdinalIgnoreCase) && controller.HasPendingRound
+                        ? (int) (controller.ExtraRound?.ReservedWager ?? 0)
+                        : 0);
+
+                int guestAmt = 0;
+                int guestCount = 0;
+                for (int i = 0; i < guestBets.Count; i++)
+                {
+                    if (string.Equals(guestBets[i].Key, spot.Key, StringComparison.OrdinalIgnoreCase))
+                    {
+                        guestAmt += guestBets[i].Amount;
+                        guestCount++;
+                    }
+                }
+
+                spot.RefreshChips(playerAmt, guestAmt, guestCount);
+
+                bool isSelected = string.Equals(spot.Key, selectedKey, StringComparison.OrdinalIgnoreCase);
+                spot.Element.EnableInClassList("choice-selected", isSelected);
+                spot.Element.EnableInClassList("choice-recommended", IsRecommended(spot.Key));
+
+                if (spot.Element.ClassListContains("roulette-multi-chip"))
+                    spot.Element.style.display = (playerAmt > 0 || guestAmt > 0) ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+        }
+
+        private string CurrentSelectedBetKey(CasinoPage page) => page switch
+        {
+            CasinoPage.Baccarat => controller.SelectedBet,
+            CasinoPage.SicBo => CasinoController.BetKey(controller.SicBoSelection),
+            CasinoPage.Roulette => CasinoController.BetKey(controller.RouletteSelection),
+            CasinoPage.Craps or CasinoPage.FanTan or CasinoPage.StudPoker or CasinoPage.CasinoWar => controller.ExtraSelection,
+            _ => string.Empty
+        };
 
         private void ShowBaccarat(VisualElement stage)
         {
@@ -434,48 +1078,18 @@ namespace Casino
             stage.Add(hands);
         }
 
-        private void ShowAdditional(VisualElement stage, CasinoPage page)
+        private void ShowCardAdditional(VisualElement stage, CasinoPage page)
         {
-            var round = page == CasinoPage.FanTan ? controller.SeatedTable.PublicRound as AdditionalRound : controller.ExtraRound;
+            var round = controller.ExtraRound;
             bool show = round != null && !controller.IsRevealing;
-            if (page == CasinoPage.StudPoker || page == CasinoPage.CasinoWar)
-            {
-                int openingCards = page == CasinoPage.StudPoker ? 5 : 1;
-                var hands = Box("hands");
-                hands.Add(BuildHand("玩家", show ? round.PlayerCards : Array.Empty<Card>(), null,
-                    show ? 0 : openingCards, show && round.Result == null));
-                hands.Add(BuildHand("庄家", show ? round.DealerCards : Array.Empty<Card>(), null,
-                    show ? round.HiddenDealerCards : openingCards, false));
-                AnimateReveal(hands);
-                stage.Add(hands);
-            }
-            else if (page == CasinoPage.Craps)
-            {
-                var area = Box("dice-area");
-                var dice = Box("dice-row");
-                bool hasDice = show && round.LastDice.Count == 2;
-                dice.Add(BuildDie(hasDice ? round.LastDice[0] : 0));
-                dice.Add(BuildDie(hasDice ? round.LastDice[1] : 0));
-                AnimateReveal(dice);
-                area.Add(dice);
-                stage.Add(area);
-            }
-            else
-            {
-                var area = Box("fantan-stage");
-                var beads = Box("fantan-beads");
-                int remainder = show ? round.FanTanRemainder : 0;
-                for (int index = 0; index < 4; index++)
-                {
-                    var bead = Box("fantan-bead");
-                    bead.EnableInClassList("active", index < remainder);
-                    beads.Add(bead);
-                }
-                AnimateReveal(beads);
-                area.Add(beads);
-                area.Add(Txt(show ? "剩余筹粒" : "四枚一组", "dice-total"));
-                stage.Add(area);
-            }
+            int openingCards = page == CasinoPage.StudPoker ? 5 : 1;
+            var hands = Box("hands");
+            hands.Add(BuildHand("玩家", show ? round.PlayerCards : Array.Empty<Card>(), null,
+                show ? 0 : openingCards, show && round.Result == null));
+            hands.Add(BuildHand("庄家", show ? round.DealerCards : Array.Empty<Card>(), null,
+                show ? round.HiddenDealerCards : openingCards, false));
+            AnimateReveal(hands);
+            stage.Add(hands);
 
             if (show)
             {
@@ -517,99 +1131,49 @@ namespace Casino
 
         private static VisualElement BackCard()
         {
-            var card = Box("playing-card card-back");
-            card.Add(Txt("M", "card-monogram"));
+            var card = new VectorPlayingCard();
+            card.SetBack();
             return card;
         }
 
         private static VisualElement FaceCard(Card value)
         {
-            var card = Box("playing-card card-front");
-            card.EnableInClassList("card-red", value.IsRed);
-            card.Add(Txt(value.RankText, "card-rank"));
-            card.Add(Txt(value.SuitSymbol.ToString(), "card-suit"));
+            var card = new VectorPlayingCard();
+            card.SetFace(value);
             return card;
-        }
-
-        private void ShowSicBo(VisualElement stage)
-        {
-            var round = controller.SeatedTable.PublicRound as SicBoRound;
-            bool show = round != null && !controller.IsRevealing;
-            var area = Box("dice-area");
-            var row = Box("dice-row");
-            for (int i = 0; i < 3; i++)
-                row.Add(BuildDie(show ? round.Dice[i] : 0));
-
-            AnimateReveal(row);
-            area.Add(row);
-            string total = "等待掷骰";
-            if (show)
-            {
-                string size = round.IsTriple ? "全骰" : round.Total <= 10 ? "小" : "大";
-                string parity = round.Total % 2 == 0 ? "双" : "单";
-                total = round.Total + " 点 · " + size + " · " + parity;
-            }
-            area.Add(Txt(total, "dice-total"));
-            stage.Add(area);
         }
 
         private static VisualElement BuildDie(int face)
         {
             var die = Box("die");
-            die.EnableInClassList("die-placeholder", face == 0);
             for (int row = 0; row < 3; row++)
             {
                 var dots = Box("pip-row");
                 for (int col = 0; col < 3; col++)
-                {
-                    var pip = Box("pip");
-                    pip.EnableInClassList("pip-visible", face > 0 && Array.IndexOf(DiePips[face - 1], row * 3 + col) >= 0);
-                    dots.Add(pip);
-                }
+                    dots.Add(Box("pip"));
                 die.Add(dots);
             }
+            UpdateDie(die, face);
             return die;
         }
 
-        private void ShowRoulette(VisualElement stage)
+        private static void UpdateDie(VisualElement die, int face)
         {
-            var round = controller.SeatedTable.PublicRound as RouletteRound;
-            bool show = round != null && !controller.IsRevealing;
-            var area = Box("wheel-area");
-            var wheel = Box("roulette-wheel");
-            if (wheelArt == null)
-                wheelArt = MakeWheel();
-            var wheelImage = Photo(wheelArt, "wheel-art", ScaleMode.ScaleToFit);
-            AnimateReveal(wheelImage, spin: true);
-            wheel.Add(wheelImage);
-
-            if (show)
+            die.EnableInClassList("die-placeholder", face == 0);
+            for (int row = 0; row < 3; row++)
             {
-                float angle = Array.IndexOf(WheelOrder, round.Number) * Mathf.PI * 2f / WheelOrder.Length;
-                var marker = Box("wheel-marker");
-                marker.style.left = Length.Percent(50 + Mathf.Sin(angle) * 37);
-                marker.style.top = Length.Percent(50 - Mathf.Cos(angle) * 37);
-                wheel.Add(marker);
+                VisualElement dots = die[row];
+                for (int col = 0; col < 3; col++)
+                {
+                    bool visible = face > 0 && Array.IndexOf(DiePips[face - 1], row * 3 + col) >= 0;
+                    dots[col].EnableInClassList("pip-visible", visible);
+                }
             }
-
-            var center = Txt(show ? round.Number.ToString(CultureInfo.InvariantCulture) : "—", "wheel-center");
-            center.EnableInClassList("wheel-zero", show && round.Number == 0);
-            center.EnableInClassList("wheel-red", show && round.IsRed);
-            wheel.Add(center);
-            area.Add(wheel);
-
-            string description = "0–36 · 单零";
-            if (show)
-                description = round.Number == 0 ? "绿色 · 零" : (round.IsRed ? "红色" : "黑色") +
-                    " · " + (round.Number % 2 == 0 ? "双数" : "单数");
-
-            area.Add(Txt(description, "wheel-caption"));
-            stage.Add(area);
         }
 
         private void AnimateReveal(VisualElement element, bool spin = false)
         {
-            if (!controller.IsRevealing)
+            if (!controller.IsRevealing || element == null)
                 return;
 
             float start = Time.unscaledTime;
@@ -623,175 +1187,291 @@ namespace Casino
             }).Every(16).ForDuration(440);
         }
 
-        private VisualElement BuildResult(CasinoPage page)
+        private void RefreshRoundResult(CasinoPage page)
         {
-            var box = Box("round-result");
+            if (tableResultBox == null)
+                return;
+
             RoundResult result = CurrentResult(page);
+            tableResultBox.EnableInClassList("round-pending", controller.IsRevealing);
+            tableResultBox.EnableInClassList("round-win", !controller.IsRevealing && result?.Outcome == RoundOutcome.Win);
+            tableResultBox.EnableInClassList("round-loss", !controller.IsRevealing && result?.Outcome == RoundOutcome.Loss);
+
             if (controller.IsRevealing)
             {
-                box.AddToClassList("round-pending");
-                string text = string.IsNullOrEmpty(controller.TableFeedback) ? "正在揭晓结果…" : controller.TableFeedback;
-                box.Add(Txt(text, "result-main"));
+                tableResultMain.text = string.IsNullOrEmpty(controller.TableFeedback) ? "正在揭晓结果…" : controller.TableFeedback;
+                tableResultNet.style.display = DisplayStyle.None;
             }
             else if (result != null)
             {
-                box.EnableInClassList("round-win", result.Outcome == RoundOutcome.Win);
-                box.EnableInClassList("round-loss", result.Outcome == RoundOutcome.Loss);
                 string outcome = page == CasinoPage.Holdem && controller.Poker.Round.Seats[0].Folded ? "本局弃牌" :
                     result.Outcome == RoundOutcome.Win ? "本局获胜" :
                     result.Outcome == RoundOutcome.Loss ? "本局落败" : "本局和局";
-                box.Add(Txt(outcome, "result-main"));
-                box.Add(Txt(Signed(result.Profit) + " QM 币", "result-net"));
+                tableResultMain.text = outcome;
+                tableResultNet.text = Signed(result.Profit) + " QM 币";
+                tableResultNet.style.display = DisplayStyle.Flex;
             }
             else
             {
                 bool choosing = controller.HasPendingRound && controller.PendingPage == page;
-                box.Add(Txt(choosing ? "请选择下一步" :
-                    page == CasinoPage.Holdem ? "等候五人组桌" : "请选择下注金额和玩法", "result-main"));
+                tableResultMain.text = choosing ? "请选择下一步" :
+                    page == CasinoPage.Holdem ? "等候五人组桌" : "请选择筹码面额或点击绒布下注";
+                tableResultNet.style.display = DisplayStyle.None;
             }
-            return box;
         }
 
         private RoundResult CurrentResult(CasinoPage page)
         {
             if (controller.SeatedTable.IsCommunal)
                 return controller.SharedPlayerResult;
-            switch (page)
+            return page switch
             {
-                case CasinoPage.Blackjack:
-                    return controller.Blackjack?.Result;
-                case CasinoPage.Slots:
-                    return controller.Slots?.Result;
-                case CasinoPage.Holdem:
-                    return controller.PlayerPokerRound?.Result;
-                default:
-                    return controller.ExtraRound?.Result;
-            }
+                CasinoPage.Blackjack => controller.Blackjack?.Result,
+                CasinoPage.Slots => controller.Slots?.Result,
+                CasinoPage.Holdem => controller.PlayerPokerRound?.Result,
+                _ => controller.ExtraRound?.Result
+            };
         }
 
-        private VisualElement BuildPlayPanel(CasinoPage page)
+        private PlayPanelMode ResolvePlayPanelMode(CasinoPage page)
         {
-            var panel = Box("play-panel");
-            panel.Add(Txt("本局操作", "play-title"));
-
-            if (!string.IsNullOrEmpty(controller.TableFeedback) && !controller.IsRevealing)
-                panel.Add(Txt(controller.TableFeedback, "table-feedback"));
-
             if (page == CasinoPage.Holdem)
             {
-                BuildHoldemControls(panel);
-                return panel;
+                if (!controller.Poker.InProgress)
+                {
+                    if (controller.PokerHolding == 0)
+                        return PlayPanelMode.HoldemBroke;
+                    return controller.AwaitingNextPokerHand ? PlayPanelMode.HoldemAwaitingNext : PlayPanelMode.HoldemRecruiting;
+                }
+                return controller.PlayerPokerRound.Turn == 0 ? PlayPanelMode.HoldemPlayerTurn : PlayPanelMode.HoldemOtherTurn;
             }
 
             if (controller.HasPendingRound)
-            {
-                AddAdvice(panel);
-                if (page == CasinoPage.Blackjack)
-                {
-                    AddBlackjackActions(panel);
-                    if (controller.ShowOdds && !controller.IsRevealing)
-                        AddOddsPanel(panel, controller.BlackjackOddsText());
-                }
-                else
-                {
-                    AddExtraActions(panel);
-                    if (controller.ShowOdds && !controller.IsRevealing)
-                    {
-                        var round = controller.ExtraRound;
-                        AddOddsPanel(panel, round.Actions.Select(action => action.Label + " · " + round.ActionOdds(action.Id)));
-                    }
-                }
-                return panel;
-            }
+                return page == CasinoPage.Blackjack ? PlayPanelMode.PendingBlackjack : PlayPanelMode.PendingExtra;
+
+            return PlayPanelMode.Betting;
+        }
+
+        private void RefreshPlayPanel(CasinoPage page)
+        {
+            if (playPanel == null)
+                return;
+
+            bool showFeedback = !string.IsNullOrEmpty(controller.TableFeedback) && !controller.IsRevealing;
+            playFeedbackLabel.style.display = showFeedback ? DisplayStyle.Flex : DisplayStyle.None;
+            if (showFeedback)
+                playFeedbackLabel.text = controller.TableFeedback;
 
             int minimum = controller.MinimumWager;
-            panel.Add(Txt("下注金额 · " + MinimumText(page), "control-label"));
-            var chips = Box("chip-grid");
-            panel.Add(chips);
+            bool showLowBalance = page != CasinoPage.Holdem && !controller.HasPendingRound && !controller.IsRevealing && controller.Balance < minimum;
+            playLowBalanceNote.style.display = showLowBalance ? DisplayStyle.Flex : DisplayStyle.None;
 
-            const string action = "确认下注";
-            TextField amount = PositiveIntegerField("wager-custom", controller.SelectedWager);
-            amount.SetEnabled(controller.CanPlay);
-            var play = Btn(string.Empty, null, "button-primary table-action", "table-play");
-            var presets = new Dictionary<int, Button>();
-            foreach (int wager in new[] { minimum }.Concat(Wagers.Where(value => value > minimum)))
+            PlayPanelMode mode = ResolvePlayPanelMode(page);
+            if (mountedPlayMode != mode)
             {
-                var chip = Btn(wager.ToString(CultureInfo.InvariantCulture), () =>
+                mountedPlayMode = mode;
+                playBodyHost.Clear();
+                chipRackButtons.Clear();
+                betOptionButtons.Clear();
+                mountedBetGroup = null;
+                adviceHost = null;
+                oddsPanelHost = null;
+
+                switch (mode)
                 {
-                    controller.SelectWager(wager);
-                    RefreshWager();
-                }, "chip", "wager-" + wager);
-                chip.SetEnabled(controller.CanPlay && wager <= controller.Balance);
-                presets.Add(wager, chip);
-                chips.Add(chip);
+                    case PlayPanelMode.Betting:
+                        MountBettingControls(playBodyHost, page);
+                        break;
+                    case PlayPanelMode.PendingBlackjack:
+                    case PlayPanelMode.PendingExtra:
+                        MountPendingControls(playBodyHost, page);
+                        break;
+                    default:
+                        MountHoldemControls(playBodyHost, mode);
+                        break;
+                }
             }
 
-            void RefreshWager()
+            switch (mode)
             {
-                int wager = controller.SelectedWager;
-                amount.SetValueWithoutNotify(wager.ToString(CultureInfo.InvariantCulture));
-                play.text = action + "  ·  " + CoinAmount(wager);
-                play.SetEnabled(controller.CanPlay);
-                foreach (var preset in presets)
-                    preset.Value.EnableInClassList("choice-selected", preset.Key == wager);
+                case PlayPanelMode.Betting:
+                    UpdateBettingControls(page);
+                    break;
+                case PlayPanelMode.PendingBlackjack:
+                case PlayPanelMode.PendingExtra:
+                    playBodyHost.Clear();
+                    MountPendingControls(playBodyHost, page);
+                    break;
+                default:
+                    UpdateHoldemControls(mode);
+                    break;
             }
+        }
 
+        private void MountBettingControls(VisualElement host, CasinoPage page)
+        {
+            host.Add(Txt($"澳门筹码架 · {MinimumText(page)}", "control-label"));
+
+            var rack = Box("macau-chip-rack");
+            rack.name = "macau-chip-rack";
+            foreach (int denom in WagerLimits.ChipRack)
+            {
+                int value = denom;
+                bool isPlaque = WagerLimits.IsPlaque(value);
+                var btn = Btn(string.Empty, () => controller.SelectChip(value),
+                    isPlaque ? "rack-token rack-plaque" : "rack-token rack-chip",
+                    "chip-rack-" + value);
+                btn.tooltip = isPlaque ? $"澳门贵宾方牌 {value:N0} QM 币" : $"圆码 {value:N0} QM 币";
+                btn.Add(new CasinoChipGraphic(value));
+                chipRackButtons[value] = btn;
+                rack.Add(btn);
+            }
+            host.Add(rack);
+
+            var quickRow = Box("wager-quick-row");
+            repeatBetButton = Btn("重复上局", controller.RepeatLastBet, "button-secondary wager-quick-btn", "btn-repeat-bet");
+            doubleBetButton = Btn("翻倍 ×2", controller.DoubleWager, "button-secondary wager-quick-btn", "btn-double-bet");
+            quickRow.Add(repeatBetButton);
+            quickRow.Add(doubleBetButton);
+            host.Add(quickRow);
+
+            customWagerField = PositiveIntegerField("wager-custom", controller.SelectedWager);
             void CommitWager()
             {
                 if (controller.ActivePage != page || !controller.CanPlay)
                     return;
-                if (decimal.TryParse(amount.value, NumberStyles.None, CultureInfo.InvariantCulture, out decimal requested))
+                if (decimal.TryParse(customWagerField.value, NumberStyles.None, CultureInfo.InvariantCulture, out decimal requested))
                     controller.SelectWager(requested);
-                RefreshWager();
+                UpdateBettingControls(page);
             }
+            BindAmountCommit(customWagerField, CommitWager);
+            host.Add(customWagerField);
 
-            RefreshWager();
-            play.clicked += () =>
+            MountAdviceBox(host);
+
+            betsSectionHost = Box("bets-section-host");
+            MountBetsSection(betsSectionHost, page);
+            host.Add(betsSectionHost);
+
+            confirmPlayButton = Btn(string.Empty, () =>
             {
                 CommitWager();
                 controller.Play();
-            };
-            BindAmountCommit(amount, CommitWager);
-            panel.Add(amount);
-            AddAdvice(panel);
-            AddBets(panel, page);
-            panel.Add(play);
+            }, "button-primary table-action", "table-play");
+            host.Add(confirmPlayButton);
 
-            if (!controller.IsRevealing && controller.Balance < minimum)
-                panel.Add(Txt("余额低于本桌最低注额，可在大厅兑换赠码。", "table-feedback"));
-
-            if (controller.ShowOdds && page == CasinoPage.Blackjack && !controller.IsRevealing)
-                AddOddsPanel(panel, controller.BlackjackOddsText());
-            return panel;
+            MountOddsBox(host);
         }
 
-        private void AddAdvice(VisualElement panel)
+        private void UpdateBettingControls(CasinoPage page)
         {
-            if (controller.IsRevealing || string.IsNullOrWhiteSpace(controller.AdviceText))
+            int wager = controller.SelectedWager;
+            int selectedChip = controller.SelectedChip;
+            bool canPlay = controller.CanPlay;
+
+            foreach (var kv in chipRackButtons)
+            {
+                kv.Value.EnableInClassList("choice-selected", kv.Key == selectedChip);
+                kv.Value.SetEnabled(!controller.IsRevealing && !controller.HasPendingRound);
+            }
+
+            repeatBetButton?.SetEnabled(controller.CanRepeatLastBet);
+            doubleBetButton?.SetEnabled(controller.CanDoubleWager);
+
+            if (customWagerField != null)
+            {
+                customWagerField.SetEnabled(canPlay);
+                if (customWagerField.focusController?.focusedElement != customWagerField)
+                    customWagerField.SetValueWithoutNotify(wager.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (confirmPlayButton != null)
+            {
+                confirmPlayButton.text = "确认下注  ·  " + CoinAmount(wager);
+                confirmPlayButton.SetEnabled(canPlay);
+            }
+
+            UpdateAdviceBox();
+            UpdateBetsSection(page);
+        }
+
+        private void MountAdviceBox(VisualElement host)
+        {
+            adviceHost = Box("strategy");
+            adviceHost.name = "table-advice";
+            adviceTitleLabel = Txt(controller.AdviceTitle, "strategy-title");
+            adviceChoiceLabel = Txt(string.Empty, "strategy-choice");
+            adviceDetailsHost = Box("strategy-details-host");
+            adviceHost.Add(adviceTitleLabel);
+            adviceHost.Add(adviceChoiceLabel);
+            adviceHost.Add(adviceDetailsHost);
+            host.Add(adviceHost);
+        }
+
+        private void UpdateAdviceBox()
+        {
+            if (adviceHost == null)
                 return;
 
-            var box = Box("strategy");
-            box.name = "table-advice";
-            box.Add(Txt(controller.AdviceTitle, "strategy-title"));
-            box.Add(Txt(controller.AdviceText, "strategy-choice"));
+            bool visible = !controller.IsRevealing && !string.IsNullOrWhiteSpace(controller.AdviceText);
+            adviceHost.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!visible)
+                return;
+
+            adviceTitleLabel.text = controller.AdviceTitle;
+            adviceChoiceLabel.text = controller.AdviceText;
+            adviceDetailsHost.Clear();
             string details = controller.AdviceDetails;
             if (!string.IsNullOrWhiteSpace(details))
             {
                 foreach (string line in details.Split('\n'))
                     if (!string.IsNullOrWhiteSpace(line))
-                        box.Add(Txt(line.Trim(), "strategy-detail"));
+                        adviceDetailsHost.Add(Txt(line.Trim(), "strategy-detail"));
             }
-            panel.Add(box);
         }
 
-        private static void AddOddsPanel(VisualElement panel, IEnumerable<string> lines)
+        private void MountOddsBox(VisualElement host)
         {
-            var box = Box("odds-panel");
-            box.name = "table-odds-help";
-            box.Add(Txt("赔率与概率", "strategy-title"));
-            foreach (string line in lines)
-                box.Add(Txt(line, "odds-line"));
-            panel.Add(box);
+            oddsPanelHost = Box("odds-panel");
+            oddsPanelHost.name = "table-odds-help";
+            oddsPanelHost.Add(Txt("赔率与概率", "strategy-title"));
+            oddsLinesHost = Box("odds-lines-host");
+            oddsPanelHost.Add(oddsLinesHost);
+            host.Add(oddsPanelHost);
+        }
+
+        private void UpdateOddsBox(IEnumerable<string> lines)
+        {
+            if (oddsPanelHost == null)
+                return;
+
+            string[] arr = lines != null && controller.ShowOdds && !controller.IsRevealing
+                ? lines.Where(l => !string.IsNullOrWhiteSpace(l)).ToArray()
+                : Array.Empty<string>();
+            oddsPanelHost.style.display = arr.Length > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            oddsLinesHost.Clear();
+            foreach (string line in arr)
+                oddsLinesHost.Add(Txt(line, "odds-line"));
+        }
+
+        private void MountPendingControls(VisualElement panel, CasinoPage page)
+        {
+            MountAdviceBox(panel);
+            UpdateAdviceBox();
+
+            if (page == CasinoPage.Blackjack)
+            {
+                AddBlackjackActions(panel);
+                MountOddsBox(panel);
+                UpdateOddsBox(controller.BlackjackOddsText());
+            }
+            else
+            {
+                AddExtraActions(panel);
+                MountOddsBox(panel);
+                var round = controller.ExtraRound;
+                UpdateOddsBox(round?.Actions.Select(action => action.Label + " · " + round.ActionOdds(action.Id)));
+            }
         }
 
         private void AddBlackjackActions(VisualElement panel)
@@ -839,48 +1519,162 @@ namespace Casino
             panel.Add(button);
         }
 
-        private bool IsRecommended(string key)
+        private bool IsRecommended(string key) =>
+            string.Equals(controller.AdviceChoiceKey, key, StringComparison.OrdinalIgnoreCase);
+
+        private IReadOnlyList<BetChoice> BuildBetChoices(CasinoPage page) => page switch
         {
-            return string.Equals(controller.AdviceChoiceKey, key, StringComparison.OrdinalIgnoreCase);
+            CasinoPage.Blackjack or CasinoPage.Slots => Array.Empty<BetChoice>(),
+            CasinoPage.Baccarat => new[]
+            {
+                BaccaratOption(BaccaratBet.Player, "1:1"),
+                BaccaratOption(BaccaratBet.Banker, "0.95:1"),
+                BaccaratOption(BaccaratBet.Tie, "8:1"),
+                BaccaratOption(BaccaratBet.PlayerPair, "11:1"),
+                BaccaratOption(BaccaratBet.BankerPair, "11:1")
+            },
+            CasinoPage.SicBo => CasinoRules.SicBoOptions.Select(option =>
+                new BetChoice(option.Label, option.Payout, CasinoRules.SicBoCategory(option.Kind), CasinoController.BetKey(option),
+                    ReferenceEquals(option, controller.SicBoSelection), () => controller.SelectSicBo(option),
+                    odds: controller.ShowOdds ? TableOdds.SicBoBetOdds(option).Describe() : null)).ToArray(),
+            CasinoPage.Roulette => CasinoRules.RouletteOptions.Select(option =>
+                new BetChoice(option.Label, option.Payout, CasinoRules.RouletteCategory(option.Kind), CasinoController.BetKey(option),
+                    ReferenceEquals(option, controller.RouletteSelection), () => controller.SelectRoulette(option),
+                    option.Kind == RouletteBet.Straight ? option.Numbers[0] : (int?)null,
+                    controller.ShowOdds ? TableOdds.RouletteBetOdds(option).Describe() : null)).ToArray(),
+            _ => AdditionalCasinoRules.Options(GameFor(page)).Select(option =>
+                new BetChoice(option.Label, option.Detail, option.Group, option.Id,
+                    option.Id == controller.ExtraSelection, () => controller.SelectExtra(option.Id),
+                    odds: controller.ShowOdds ? AdditionalOdds(page, option) : null)).ToArray()
+        };
+
+        private void MountBetsSection(VisualElement panel, CasinoPage page)
+        {
+            IReadOnlyList<BetChoice> options = BuildBetChoices(page);
+            if (options.Count == 0)
+                return;
+
+            if (options.Count == 1)
+            {
+                selectedBetSummaryLabel = Txt(options[0].Detail, "selected-bet");
+                panel.Add(selectedBetSummaryLabel);
+                return;
+            }
+
+            panel.Add(Txt("下注选项", "control-label"));
+            selectedBetSummaryLabel = Txt(string.Empty, "selected-bet");
+            panel.Add(selectedBetSummaryLabel);
+
+            var groups = options.Select(option => option.Group).Distinct().ToList();
+            if (groups.Count > 1)
+            {
+                betGroupPicker = new DropdownField(groups, 0)
+                {
+                    name = "bet-group",
+                    tooltip = "展开并切换投注类别"
+                };
+                betGroupPicker.AddToClassList("bet-group");
+                betGroupPicker.RegisterValueChangedCallback(evt =>
+                {
+                    displayedBetGroups[page] = evt.newValue;
+                    UpdateBetsSection(page);
+                });
+                panel.Add(betGroupPicker);
+            }
+
+            betOptionsListHost = Box("bet-options-host");
+            panel.Add(betOptionsListHost);
         }
 
-        private void AddBets(VisualElement panel, CasinoPage page)
+        private void UpdateBetsSection(CasinoPage page)
         {
-            switch (page)
+            IReadOnlyList<BetChoice> options = BuildBetChoices(page);
+            if (options.Count == 0)
             {
-                case CasinoPage.Blackjack:
-                case CasinoPage.Slots:
-                    return;
-                case CasinoPage.Baccarat:
-                    AddGroupedBets(panel, page, new[]
-                    {
-                        BaccaratOption(BaccaratBet.Player, "1:1"),
-                        BaccaratOption(BaccaratBet.Banker, "0.95:1"),
-                        BaccaratOption(BaccaratBet.Tie, "8:1"),
-                        BaccaratOption(BaccaratBet.PlayerPair, "11:1"),
-                        BaccaratOption(BaccaratBet.BankerPair, "11:1")
-                    });
-                    break;
-                case CasinoPage.SicBo:
-                    AddGroupedBets(panel, page, CasinoRules.SicBoOptions.Select(option =>
-                        new BetChoice(option.Label, option.Payout, CasinoRules.SicBoCategory(option.Kind), CasinoController.BetKey(option),
-                            ReferenceEquals(option, controller.SicBoSelection), () => controller.SelectSicBo(option),
-                            odds: controller.ShowOdds ? TableOdds.SicBoBetOdds(option).Describe() : null)).ToArray());
-                    break;
-                case CasinoPage.Roulette:
-                    AddGroupedBets(panel, page, CasinoRules.RouletteOptions.Select(option =>
-                        new BetChoice(option.Label, option.Payout, CasinoRules.RouletteCategory(option.Kind), CasinoController.BetKey(option),
-                            ReferenceEquals(option, controller.RouletteSelection), () => controller.SelectRoulette(option),
-                            option.Kind == RouletteBet.Straight ? option.Numbers[0] : (int?)null,
-                            controller.ShowOdds ? TableOdds.RouletteBetOdds(option).Describe() : null)).ToArray());
-                    break;
-                default:
-                    AddGroupedBets(panel, page, AdditionalCasinoRules.Options(GameFor(page)).Select(option =>
-                        new BetChoice(option.Label, option.Detail, option.Group, option.Id,
-                            option.Id == controller.ExtraSelection, () => controller.SelectExtra(option.Id),
-                            odds: controller.ShowOdds ? AdditionalOdds(page, option) : null)).ToArray());
-                    break;
+                UpdateOddsBox(page == CasinoPage.Blackjack ? controller.BlackjackOddsText() : null);
+                return;
             }
+
+            if (options.Count == 1)
+            {
+                UpdateOddsBox(options[0].Odds?.Split('\n'));
+                return;
+            }
+
+            BetChoice selected = options.FirstOrDefault(o => o.Selected);
+            if (selectedBetSummaryLabel != null && selected != null)
+            {
+                string group = string.IsNullOrWhiteSpace(selected.Group) ? string.Empty : " / " + selected.Group;
+                selectedBetSummaryLabel.text = "已选 · " + selected.Label + group;
+            }
+
+            var groups = options.Select(o => o.Group).Distinct().ToList();
+            if (!displayedBetGroups.TryGetValue(page, out string activeGroup) || !groups.Contains(activeGroup))
+                activeGroup = selected?.Group ?? groups[0];
+
+            if (betGroupPicker != null)
+            {
+                betGroupPicker.SetEnabled(!controller.IsRevealing);
+                betGroupPicker.SetValueWithoutNotify(activeGroup);
+            }
+
+            var shown = options.Where(o => o.Group == activeGroup).ToArray();
+            if (mountedBetGroup != activeGroup && betOptionsListHost != null)
+            {
+                mountedBetGroup = activeGroup;
+                betOptionsListHost.Clear();
+                betOptionButtons.Clear();
+                betScroll = null;
+
+                var list = Box("bet-grid");
+                bool layoutAsNumbers = shown.All(o => o.Number.HasValue);
+                foreach (BetChoice opt in shown)
+                {
+                    Button btn = layoutAsNumbers ? NumberButton(opt) : BetButton(opt, out Label rateLabel);
+                    Label rate = layoutAsNumbers ? null : btn.Q<Label>(className: "bet-rate");
+                    betOptionButtons[opt.Key] = (btn, rate, layoutAsNumbers);
+                    list.Add(btn);
+                }
+
+                if (shown.Length > 15)
+                {
+                    var scroller = new ScrollView(ScrollViewMode.Vertical);
+                    scroller.AddToClassList("bet-scroll");
+                    scroller.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+                    scroller.verticalScrollerVisibility = ScrollerVisibility.Auto;
+                    scroller.Add(list);
+                    betOptionsListHost.Add(scroller);
+                    betScroll = scroller;
+                }
+                else
+                {
+                    betOptionsListHost.Add(list);
+                }
+            }
+
+            foreach (BetChoice opt in shown)
+            {
+                if (!betOptionButtons.TryGetValue(opt.Key, out var entry))
+                    continue;
+                entry.Btn.SetEnabled(!controller.IsRevealing);
+                entry.Btn.tooltip = opt.Odds;
+                entry.Btn.EnableInClassList("choice-recommended", IsRecommended(opt.Key));
+                if (entry.IsNumber)
+                    entry.Btn.EnableInClassList("number-selected", opt.Selected);
+                else
+                {
+                    entry.Btn.EnableInClassList("choice-selected", opt.Selected);
+                    if (entry.RateLabel != null)
+                    {
+                        bool showRate = controller.ShowOdds && !string.IsNullOrWhiteSpace(opt.Detail);
+                        entry.RateLabel.style.display = showRate ? DisplayStyle.Flex : DisplayStyle.None;
+                        if (showRate)
+                            entry.RateLabel.text = opt.Detail;
+                    }
+                }
+            }
+
+            UpdateOddsBox(selected?.Odds != null ? (selected.Label + " · " + selected.Odds).Split('\n') : null);
         }
 
         private BetChoice BaccaratOption(BaccaratBet bet, string payout)
@@ -904,81 +1698,12 @@ namespace Casino
             _ => null
         };
 
-        private void AddGroupedBets(VisualElement panel, CasinoPage page, IReadOnlyList<BetChoice> options)
-        {
-            if (options.Count == 0)
-                return;
-
-            if (options.Count == 1)
-            {
-                panel.Add(Txt(options[0].Detail, "selected-bet"));
-                if (controller.ShowOdds && options[0].Odds != null)
-                    AddOddsPanel(panel, options[0].Odds.Split('\n'));
-                return;
-            }
-
-            panel.Add(Txt("下注选项", "control-label"));
-            var selected = options.FirstOrDefault(option => option.Selected);
-            if (selected != null)
-            {
-                string group = string.IsNullOrWhiteSpace(selected.Group) ? string.Empty : " / " + selected.Group;
-                panel.Add(Txt("已选 · " + selected.Label + group, "selected-bet"));
-            }
-
-            var groups = options.Select(option => option.Group).Distinct().ToList();
-            if (!displayedBetGroups.TryGetValue(page, out string activeGroup) || !groups.Contains(activeGroup))
-                activeGroup = selected?.Group ?? groups[0];
-
-            if (groups.Count > 1)
-            {
-                var picker = new DropdownField(groups, groups.IndexOf(activeGroup));
-                picker.name = "bet-group";
-                picker.AddToClassList("bet-group");
-                picker.tooltip = "展开并切换投注类别";
-                picker.SetEnabled(!controller.IsRevealing);
-                picker.RegisterValueChangedCallback(evt =>
-                {
-                    displayedBetGroups[page] = evt.newValue;
-                    betScroll = null;
-                    Render();
-                });
-                panel.Add(picker);
-            }
-
-            var shown = options.Where(option => option.Group == activeGroup).ToArray();
-            var list = Box("bet-grid");
-            bool layoutAsNumbers = shown.All(option => option.Number.HasValue);
-            foreach (var option in shown)
-                list.Add(layoutAsNumbers ? NumberButton(option) : BetButton(option));
-
-            if (shown.Length > 15)
-            {
-                var scroller = new ScrollView(ScrollViewMode.Vertical);
-                scroller.AddToClassList("bet-scroll");
-                scroller.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-                scroller.verticalScrollerVisibility = ScrollerVisibility.Auto;
-                scroller.Add(list);
-                panel.Add(scroller);
-                betScroll = scroller;
-            }
-            else
-            {
-                panel.Add(list);
-            }
-            if (controller.ShowOdds && selected?.Odds != null)
-                AddOddsPanel(panel, (selected.Label + " · " + selected.Odds).Split('\n'));
-        }
-
-        private Button BetButton(BetChoice option)
+        private Button BetButton(BetChoice option, out Label rateLabel)
         {
             var button = Btn(string.Empty, option.Select, "bet-choice", "bet-" + option.Key.ToLowerInvariant());
-            button.EnableInClassList("choice-selected", option.Selected);
-            button.EnableInClassList("choice-recommended", IsRecommended(option.Key));
-            button.SetEnabled(!controller.IsRevealing);
             button.Add(Txt(option.Label, "bet-name"));
-            if (controller.ShowOdds && !string.IsNullOrWhiteSpace(option.Detail))
-                button.Add(Txt(option.Detail, "bet-rate"));
-            button.tooltip = option.Odds;
+            rateLabel = Txt(option.Detail ?? string.Empty, "bet-rate");
+            button.Add(rateLabel);
             return button;
         }
 
@@ -988,10 +1713,6 @@ namespace Casino
             var cell = Btn(option.Label, option.Select, "number", "roulette-number-" + number);
             cell.EnableInClassList("number-red", CasinoRules.IsRouletteRed(number));
             cell.EnableInClassList("number-zero", number == 0);
-            cell.EnableInClassList("number-selected", option.Selected);
-            cell.EnableInClassList("choice-recommended", IsRecommended(option.Key));
-            cell.tooltip = option.Odds;
-            cell.SetEnabled(!controller.IsRevealing);
             return cell;
         }
 
@@ -1055,63 +1776,41 @@ namespace Casino
         private static void Classes(VisualElement element, string classes)
         {
             foreach (string className in classes.Split(' '))
-                element.AddToClassList(className);
+                if (!string.IsNullOrWhiteSpace(className))
+                    element.AddToClassList(className);
         }
 
-        private static TableInfo FindTable(CasinoPage page)
-        {
-            return Tables[Array.FindIndex(Tables, table => table.Page == page)];
-        }
+        private static TableInfo FindTable(CasinoPage page) =>
+            Tables[Array.FindIndex(Tables, table => table.Page == page)];
 
-        private static CasinoPage PageFor(GameKind game)
+        private static CasinoPage PageFor(GameKind game) => game switch
         {
-            return game switch
-            {
-                GameKind.Baccarat => CasinoPage.Baccarat,
-                GameKind.Blackjack => CasinoPage.Blackjack,
-                GameKind.SicBo => CasinoPage.SicBo,
-                GameKind.Roulette => CasinoPage.Roulette,
-                GameKind.Craps => CasinoPage.Craps,
-                GameKind.StudPoker => CasinoPage.StudPoker,
-                GameKind.FanTan => CasinoPage.FanTan,
-                GameKind.CasinoWar => CasinoPage.CasinoWar,
-                GameKind.Slots => CasinoPage.Slots,
-                GameKind.Holdem => CasinoPage.Holdem,
-                _ => throw new ArgumentOutOfRangeException(nameof(game))
-            };
-        }
+            GameKind.Baccarat => CasinoPage.Baccarat,
+            GameKind.Blackjack => CasinoPage.Blackjack,
+            GameKind.SicBo => CasinoPage.SicBo,
+            GameKind.Roulette => CasinoPage.Roulette,
+            GameKind.Craps => CasinoPage.Craps,
+            GameKind.StudPoker => CasinoPage.StudPoker,
+            GameKind.FanTan => CasinoPage.FanTan,
+            GameKind.CasinoWar => CasinoPage.CasinoWar,
+            GameKind.Slots => CasinoPage.Slots,
+            GameKind.Holdem => CasinoPage.Holdem,
+            _ => throw new ArgumentOutOfRangeException(nameof(game))
+        };
 
-        private static GameKind GameFor(CasinoPage page)
+        private static GameKind GameFor(CasinoPage page) => page switch
         {
-            return page switch
-            {
-                CasinoPage.Craps => GameKind.Craps,
-                CasinoPage.StudPoker => GameKind.StudPoker,
-                CasinoPage.FanTan => GameKind.FanTan,
-                CasinoPage.CasinoWar => GameKind.CasinoWar,
-                _ => throw new ArgumentOutOfRangeException(nameof(page))
-            };
-        }
+            CasinoPage.Craps => GameKind.Craps,
+            CasinoPage.StudPoker => GameKind.StudPoker,
+            CasinoPage.FanTan => GameKind.FanTan,
+            CasinoPage.CasinoWar => GameKind.CasinoWar,
+            _ => throw new ArgumentOutOfRangeException(nameof(page))
+        };
 
-        private static string CoinAmount(decimal amount)
-        {
-            return Amount(amount) + " QM 币";
-        }
-
-        private static string Amount(decimal amount)
-        {
-            return amount.ToString("#,0.##", CultureInfo.InvariantCulture);
-        }
-
-        private static string Signed(decimal amount)
-        {
-            return amount > 0 ? "+" + Amount(amount) : Amount(amount);
-        }
-
-        private static string ProfitColor(decimal amount)
-        {
-            return amount > 0 ? "positive" : amount < 0 ? "negative" : null;
-        }
+        private static string CoinAmount(decimal amount) => Amount(amount) + " QM 币";
+        private static string Amount(decimal amount) => amount.ToString("#,0.##", CultureInfo.InvariantCulture);
+        private static string Signed(decimal amount) => amount > 0 ? "+" + Amount(amount) : Amount(amount);
+        private static string ProfitColor(decimal amount) => amount > 0 ? "positive" : amount < 0 ? "negative" : null;
 
         private static Texture2D MakeHeroShade()
         {
@@ -1189,18 +1888,3 @@ namespace Casino
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

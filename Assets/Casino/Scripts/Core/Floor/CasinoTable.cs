@@ -26,6 +26,7 @@ namespace Casino
         internal readonly CasinoRules Rules;
         internal readonly AdditionalCasinoRules ExtraRules;
         internal readonly HoldemTable Poker;
+        internal readonly TableRoadmap Roadmap;
         internal readonly List<CasinoPatron> Guests = new List<CasinoPatron>();
         internal object PublicRound { get; set; }
         internal bool Held { get; set; }
@@ -38,6 +39,8 @@ namespace Casino
         internal double NextAt => nextAt;
         internal decimal UnclaimedProfit { get; private set; }
         internal decimal PlayerReserved => playerTickets.Sum(ticket => (decimal)ticket.Amount);
+        internal IReadOnlyList<HouseBet> PlayerTickets => playerTickets;
+        internal IReadOnlyList<HouseBet> LastPlayerTickets { get; private set; } = Array.Empty<HouseBet>();
         internal Action<CasinoTable, RoundResult, string> SettleSharedPlayer { get; set; }
         internal int Revision { get; private set; }
         internal int Rounds { get; private set; }
@@ -59,6 +62,7 @@ namespace Casino
             random = new Random(seed);
             Rules = new CasinoRules(new Random(random.Next()));
             ExtraRules = new AdditionalCasinoRules(new Random(random.Next()));
+            Roadmap = new TableRoadmap(game);
             if (stakes != null)
                 Poker = new HoldemTable(this, random.Next());
             nextAt = 0.30 + random.NextDouble() * 2.8;
@@ -79,13 +83,66 @@ namespace Casino
 
         internal bool CanBet(double now) => BettingOpen && now < bettingClosesAt;
 
+        internal int PlayerBetOn(string betKey) =>
+            playerTickets.Where(t => string.Equals(t.Key, betKey, StringComparison.OrdinalIgnoreCase)).Sum(t => t.Amount);
+
+        internal IReadOnlyList<HouseBet> VisibleGuestBets(double now)
+        {
+            if (BettingOpen)
+                return openingBets.Where(bet => now >= bet.PlacedAt).ToArray();
+            if (house != null)
+                return house.Bets.Where(bet => bet.Patron != null).ToArray();
+            return Array.Empty<HouseBet>();
+        }
+
         internal bool PlacePlayerBet(HouseBet ticket, double now)
         {
             if (!CanBet(now))
                 return false;
-            playerTickets.Add(ticket);
+            int existingIndex = playerTickets.FindIndex(t => string.Equals(t.Key, ticket.Key, StringComparison.OrdinalIgnoreCase));
+            if (existingIndex >= 0)
+            {
+                HouseBet existing = playerTickets[existingIndex];
+                playerTickets[existingIndex] = existing.WithAmount(existing.Amount + ticket.Amount);
+            }
+            else
+            {
+                playerTickets.Add(ticket);
+            }
             AddLine($"你押 {ticket.Choice} {ticket.Amount:N0}");
             return true;
+        }
+
+        internal int RefundPlayerBet(string betKey, int chipAmount, double now)
+        {
+            if (!CanBet(now) || chipAmount <= 0)
+                return 0;
+            int index = playerTickets.FindIndex(t => string.Equals(t.Key, betKey, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+                return 0;
+
+            HouseBet existing = playerTickets[index];
+            int remaining = existing.Amount - chipAmount;
+            if (remaining >= Minimum)
+            {
+                playerTickets[index] = existing.WithAmount(remaining);
+                AddLine($"你退码 {existing.Choice} {chipAmount:N0}");
+                return chipAmount;
+            }
+
+            playerTickets.RemoveAt(index);
+            AddLine($"你撤注 {existing.Choice} {existing.Amount:N0}");
+            return existing.Amount;
+        }
+
+        internal int ClearPlayerBets(double now)
+        {
+            if (!CanBet(now) || playerTickets.Count == 0)
+                return 0;
+            int refunded = playerTickets.Sum(t => t.Amount);
+            playerTickets.Clear();
+            AddLine("你清空本局押注");
+            return refunded;
         }
 
         internal void KeepWinnings(decimal profit)
@@ -150,6 +207,11 @@ namespace Casino
                 {
                     PublicRound = null;
                     openingBets = ChooseBets();
+                    for (int i = 0; i < openingBets.Length; i++)
+                    {
+                        double stagger = i == 0 ? 0.0 : Math.Min(3.4, i * 0.45 + ((Rounds * 7 + openingBets[i].Patron.Number * 13 + i * 5) % 8) * 0.08);
+                        openingBets[i].PlacedAt = now + stagger;
+                    }
                     bettingClosesAt = nextAt = now + 5;
                     AddLine("开始下注");
                     if (openingBets.Length > 0)
@@ -234,6 +296,7 @@ namespace Casino
         {
             if (playerTickets.Count == 0)
                 return;
+            LastPlayerTickets = playerTickets.ToArray();
             var round = new RoundResult(Game, PlayerReserved, playerNet);
             string choices = string.Join(" ／ ", playerTickets.Select(ticket => $"{ticket.Choice} {ticket.Amount:N0}"));
             playerTickets.Clear();

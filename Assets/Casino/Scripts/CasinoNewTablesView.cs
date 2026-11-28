@@ -15,6 +15,39 @@ namespace Casino
         private int raiseDraftRevision;
         private string raiseDraft;
 
+        // Slots incremental stage references
+        private VisualElement slotsStageHost;
+        private SlotRound mountedSpinningSlot;
+        private SlotRound mountedSettledSlot;
+        private bool mountedSlotShowOdds;
+
+        // Hold'em incremental stage & control references
+        private VisualElement holdemStageHost;
+        private Button pokerCheckCallBtn;
+        private Label pokerRaiseLabel;
+        private TextField pokerRaiseField;
+        private Button pokerRaiseBtn;
+        private Button pokerAllInBtn;
+        private Button pokerFoldBtn;
+        private Label pokerStatusControlLabel;
+
+        private void ResetSlotsAndPokerReferences()
+        {
+            slotsStageHost = null;
+            mountedSpinningSlot = null;
+            mountedSettledSlot = null;
+            mountedSlotShowOdds = false;
+
+            holdemStageHost = null;
+            pokerCheckCallBtn = null;
+            pokerRaiseLabel = null;
+            pokerRaiseField = null;
+            pokerRaiseBtn = null;
+            pokerAllInBtn = null;
+            pokerFoldBtn = null;
+            pokerStatusControlLabel = null;
+        }
+
         private static string MinimumText(CasinoPage page) => page == CasinoPage.Holdem
             ? "五档场次 · 盲注依桌而定"
             : "最低 " + CoinAmount(WagerLimits.Minimum(page));
@@ -55,7 +88,37 @@ namespace Casino
             }, TrickleDown.TrickleDown);
         }
 
-        private void ShowSlots(VisualElement stage) => ShowSlots(stage, controller.Slots, controller.SpinningSlots);
+        private void MountSlotsStage(VisualElement stage)
+        {
+            slotsStageHost = Box("slots-stage-host");
+            stage.Add(slotsStageHost);
+            mountedSpinningSlot = null;
+            mountedSettledSlot = null;
+            mountedSlotShowOdds = !controller.ShowOdds;
+            RefreshSlotsStage();
+        }
+
+        private void RefreshSlotsStage()
+        {
+            if (slotsStageHost == null)
+                return;
+
+            SlotRound settled = controller.Slots;
+            SlotRound spinning = controller.SpinningSlots;
+            if (ReferenceEquals(mountedSpinningSlot, spinning) &&
+                ReferenceEquals(mountedSettledSlot, settled) &&
+                mountedSlotShowOdds == controller.ShowOdds &&
+                slotsStageHost.childCount > 0)
+            {
+                return;
+            }
+
+            mountedSpinningSlot = spinning;
+            mountedSettledSlot = settled;
+            mountedSlotShowOdds = controller.ShowOdds;
+            slotsStageHost.Clear();
+            ShowSlots(slotsStageHost, settled, spinning);
+        }
 
         private void ShowSlots(VisualElement stage, SlotRound settled, SlotRound spinning)
         {
@@ -180,6 +243,20 @@ namespace Casino
             }
         }
 
+        private void MountHoldemStage(VisualElement stage)
+        {
+            holdemStageHost = Box("holdem-stage-host");
+            stage.Add(holdemStageHost);
+        }
+
+        private void RefreshHoldemStage()
+        {
+            if (holdemStageHost == null)
+                return;
+            holdemStageHost.Clear();
+            ShowHoldem(holdemStageHost);
+        }
+
         private void ShowHoldem(VisualElement stage)
         {
             HoldemRound round = controller.PlayerPokerRound;
@@ -215,7 +292,16 @@ namespace Casino
             board.Add(Txt(street + "  ·  底池 " + PokerAmount(round?.Pot ?? 0), "poker-board-title"));
             var cards = Box("poker-cards");
             for (int index = 0; index < 5; index++)
-                cards.Add(round != null && index < round.Board.Count ? FaceCard(round.Board[index]) : Box("playing-card poker-empty-card"));
+            {
+                if (round != null && index < round.Board.Count)
+                    cards.Add(FaceCard(round.Board[index]));
+                else
+                {
+                    var empty = new VectorPlayingCard();
+                    empty.SetEmptySlot();
+                    cards.Add(empty);
+                }
+            }
             board.Add(cards);
             stage.Add(board);
 
@@ -271,92 +357,166 @@ namespace Casino
             return position.Length > 0 && seat.Status.Length > 0 ? position + " · " + seat.Status : position + seat.Status;
         }
 
-        private void BuildHoldemControls(VisualElement panel)
+        private void MountHoldemControls(VisualElement panel, PlayPanelMode mode)
         {
-            HoldemRound round = controller.PlayerPokerRound;
-            AddAdvice(panel);
+            pokerCheckCallBtn = null;
+            pokerRaiseLabel = null;
+            pokerRaiseField = null;
+            pokerRaiseBtn = null;
+            pokerAllInBtn = null;
+            pokerFoldBtn = null;
+            pokerStatusControlLabel = null;
+
+            MountAdviceBox(panel);
             PokerStakes stakes = controller.SeatedTable.Stakes;
             panel.Add(Txt($"盲注 {stakes.SmallBlind:N0} / {stakes.BigBlind:N0} QM 币", "control-label"));
-            if (!controller.Poker.InProgress)
+
+            switch (mode)
             {
-                if (controller.PokerHolding == 0)
-                {
+                case PlayPanelMode.HoldemBroke:
                     panel.Add(Txt($"余额低于本桌最低 {stakes.Minimum:N0} QM 币，无法开始下一手。", "table-feedback"));
                     panel.Add(Btn("离开牌桌", controller.ReturnToFloor, "button-secondary table-action", "poker-leave-table"));
-                }
-                else if (controller.AwaitingNextPokerHand)
-                {
-                    panel.Add(Txt($"可用筹码 · {PokerAmount(controller.PokerHolding)}", "control-label"));
+                    return;
+
+                case PlayPanelMode.HoldemAwaitingNext:
+                    pokerStatusControlLabel = Txt(string.Empty, "control-label");
+                    panel.Add(pokerStatusControlLabel);
                     panel.Add(Btn("开始下一手", controller.StartNextHoldemHand, "button-primary table-action", "poker-next-hand"));
                     panel.Add(Btn("离开牌桌", controller.ReturnToFloor, "button-secondary table-action", "poker-leave-table"));
-                }
-                else
-                {
-                    panel.Add(Txt($"携带全部资金 · {PokerAmount(controller.PokerHolding)}（盲注与下注直接从右上角扣除）", "control-label"));
-                }
-                return;
-            }
+                    return;
 
-            if (round.Turn != 0)
-            {
-                panel.Add(Txt($"等 {round.Seats[round.Turn].Name} 行动", "control-label"));
-                return;
-            }
-            string label = round.ToCall == 0 ? "过牌" : "跟注 · " + PokerAmount(round.ToCall);
-            HoldemAction action = round.ToCall == 0 ? HoldemAction.Check : HoldemAction.Call;
-            panel.Add(HoldemActionButton(label, action.ToString(), () => controller.ActHoldem(action), "poker-check-call", "button-primary"));
-            if (round.CanRaise)
-            {
-                int currentRevision = round.Revision;
-                long minimum = round.MinimumRaiseTo * WagerLimits.ChipSize;
-                long maximum = round.MaximumRaiseTo * WagerLimits.ChipSize;
-                if (raiseDraftHand != round || raiseDraftRevision != round.Revision)
-                {
-                    raiseDraftHand = round;
-                    raiseDraftRevision = round.Revision;
-                    raiseDraft = null;
-                }
-                long suggested = IsRecommended("Raise") ? controller.HoldemSuggestedRaise * WagerLimits.ChipSize : minimum;
-                var amount = PositiveIntegerField("poker-raise-amount", suggested, "下注 / 加至");
-                if (raiseDraft != null)
-                    amount.SetValueWithoutNotify(raiseDraft);
-                amount.RegisterValueChangedCallback(_ => raiseDraft = amount.value);
-                long CommittedAmount()
-                {
-                    long requested = long.TryParse(amount.value, NumberStyles.None, CultureInfo.InvariantCulture, out long parsed)
-                        ? parsed : minimum;
-                    long legal = (long)Math.Max(minimum, WagerLimits.NearestChip(Math.Min(requested, maximum)));
-                    string text = legal.ToString(CultureInfo.InvariantCulture);
-                    // A late hint may redraw the panel while the user is typing.
-                    if (raiseDraft != null)
-                        raiseDraft = text;
-                    amount.SetValueWithoutNotify(text);
-                    return legal / WagerLimits.ChipSize;
-                }
+                case PlayPanelMode.HoldemRecruiting:
+                case PlayPanelMode.HoldemOtherTurn:
+                    pokerStatusControlLabel = Txt(string.Empty, "control-label");
+                    panel.Add(pokerStatusControlLabel);
+                    return;
 
-                BindAmountCommit(amount, () =>
-                {
-                    long chips = CommittedAmount();
-                    if (raiseDraft != null)
-                        controller.PreviewHoldemRaise(round, currentRevision, chips);
-                });
-                panel.Add(Txt("本轮总注额 · 最低 " + CoinAmount(minimum), "control-label"));
-                panel.Add(amount);
-                panel.Add(HoldemActionButton("确认下注 / 加注", "Raise",
-                    () => controller.ActHoldem(HoldemAction.Raise, CommittedAmount()), "poker-raise"));
-                panel.Add(HoldemActionButton("全押 · " + CoinAmount(maximum), "AllIn",
-                    () => controller.ActHoldem(HoldemAction.Raise, round.MaximumRaiseTo), "poker-all-in"));
+                case PlayPanelMode.HoldemPlayerTurn:
+                    pokerCheckCallBtn = Btn(string.Empty, () =>
+                    {
+                        HoldemRound r = controller.PlayerPokerRound;
+                        if (r != null)
+                            controller.ActHoldem(r.ToCall == 0 ? HoldemAction.Check : HoldemAction.Call);
+                    }, "button-primary table-action", "poker-check-call");
+                    panel.Add(pokerCheckCallBtn);
+
+                    pokerRaiseLabel = Txt(string.Empty, "control-label");
+                    pokerRaiseField = PositiveIntegerField("poker-raise-amount", stakes.BigBlind, "下注 / 加至");
+                    pokerRaiseField.RegisterValueChangedCallback(_ => raiseDraft = pokerRaiseField.value);
+                    long CommittedAmount()
+                    {
+                        HoldemRound r = controller.PlayerPokerRound;
+                        if (r == null || !r.CanRaise)
+                            return 0;
+                        long min = r.MinimumRaiseTo * WagerLimits.ChipSize;
+                        long max = r.MaximumRaiseTo * WagerLimits.ChipSize;
+                        long requested = long.TryParse(pokerRaiseField.value, NumberStyles.None, CultureInfo.InvariantCulture, out long parsed)
+                            ? parsed : min;
+                        long legal = (long)Math.Max(min, WagerLimits.NearestChip(Math.Min(requested, max)));
+                        string text = legal.ToString(CultureInfo.InvariantCulture);
+                        if (raiseDraft != null)
+                            raiseDraft = text;
+                        pokerRaiseField.SetValueWithoutNotify(text);
+                        return legal / WagerLimits.ChipSize;
+                    }
+
+                    BindAmountCommit(pokerRaiseField, () =>
+                    {
+                        HoldemRound r = controller.PlayerPokerRound;
+                        if (r == null || !r.CanRaise)
+                            return;
+                        int rev = r.Revision;
+                        long chips = CommittedAmount();
+                        if (raiseDraft != null)
+                            controller.PreviewHoldemRaise(r, rev, chips);
+                    });
+
+                    pokerRaiseBtn = Btn("确认下注 / 加注", () =>
+                    {
+                        HoldemRound r = controller.PlayerPokerRound;
+                        if (r != null && r.CanRaise)
+                            controller.ActHoldem(HoldemAction.Raise, CommittedAmount());
+                    }, "button-secondary table-action", "poker-raise");
+
+                    pokerAllInBtn = Btn(string.Empty, () =>
+                    {
+                        HoldemRound r = controller.PlayerPokerRound;
+                        if (r != null && r.CanRaise)
+                            controller.ActHoldem(HoldemAction.Raise, r.MaximumRaiseTo);
+                    }, "button-secondary table-action", "poker-all-in");
+
+                    panel.Add(pokerRaiseLabel);
+                    panel.Add(pokerRaiseField);
+                    panel.Add(pokerRaiseBtn);
+                    panel.Add(pokerAllInBtn);
+
+                    pokerFoldBtn = Btn("弃牌", () => controller.ActHoldem(HoldemAction.Fold), "button-danger table-action", "poker-fold");
+                    panel.Add(pokerFoldBtn);
+                    MountOddsBox(panel);
+                    return;
             }
-            panel.Add(HoldemActionButton("弃牌", "Fold", () => controller.ActHoldem(HoldemAction.Fold), "poker-fold", "button-danger"));
-            if (controller.ShowOdds)
-                AddOddsPanel(panel, controller.HoldemOdds);
         }
 
-        private Button HoldemActionButton(string label, string key, Action action, string name, string style = "button-secondary")
+        private void UpdateHoldemControls(PlayPanelMode mode)
         {
-            var button = Btn(label, action, style + " table-action", name);
-            button.EnableInClassList("poker-advised", IsRecommended(key));
-            return button;
+            UpdateAdviceBox();
+            HoldemRound round = controller.PlayerPokerRound;
+
+            switch (mode)
+            {
+                case PlayPanelMode.HoldemAwaitingNext:
+                    if (pokerStatusControlLabel != null)
+                        pokerStatusControlLabel.text = $"可用筹码 · {PokerAmount(controller.PokerHolding)}";
+                    return;
+
+                case PlayPanelMode.HoldemRecruiting:
+                    if (pokerStatusControlLabel != null)
+                        pokerStatusControlLabel.text = $"携带全部资金 · {PokerAmount(controller.PokerHolding)}（盲注与下注直接从右上角扣除）";
+                    return;
+
+                case PlayPanelMode.HoldemOtherTurn:
+                    if (pokerStatusControlLabel != null && round != null)
+                        pokerStatusControlLabel.text = $"等 {round.Seats[round.Turn].Name} 行动";
+                    return;
+
+                case PlayPanelMode.HoldemPlayerTurn:
+                    if (round == null)
+                        return;
+                    string actionKey = round.ToCall == 0 ? HoldemAction.Check.ToString() : HoldemAction.Call.ToString();
+                    pokerCheckCallBtn.text = round.ToCall == 0 ? "过牌" : "跟注 · " + PokerAmount(round.ToCall);
+                    pokerCheckCallBtn.EnableInClassList("poker-advised", IsRecommended(actionKey));
+
+                    bool canRaise = round.CanRaise;
+                    pokerRaiseLabel.style.display = canRaise ? DisplayStyle.Flex : DisplayStyle.None;
+                    pokerRaiseField.style.display = canRaise ? DisplayStyle.Flex : DisplayStyle.None;
+                    pokerRaiseBtn.style.display = canRaise ? DisplayStyle.Flex : DisplayStyle.None;
+                    pokerAllInBtn.style.display = canRaise ? DisplayStyle.Flex : DisplayStyle.None;
+
+                    if (canRaise)
+                    {
+                        long minimum = round.MinimumRaiseTo * WagerLimits.ChipSize;
+                        long maximum = round.MaximumRaiseTo * WagerLimits.ChipSize;
+                        if (raiseDraftHand != round || raiseDraftRevision != round.Revision)
+                        {
+                            raiseDraftHand = round;
+                            raiseDraftRevision = round.Revision;
+                            raiseDraft = null;
+                        }
+                        pokerRaiseLabel.text = "本轮总注额 · 最低 " + CoinAmount(minimum);
+                        if (raiseDraft == null && pokerRaiseField.focusController?.focusedElement != pokerRaiseField)
+                        {
+                            long suggested = IsRecommended("Raise") ? controller.HoldemSuggestedRaise * WagerLimits.ChipSize : minimum;
+                            pokerRaiseField.SetValueWithoutNotify(Math.Max(minimum, suggested).ToString(CultureInfo.InvariantCulture));
+                        }
+                        pokerRaiseBtn.EnableInClassList("poker-advised", IsRecommended("Raise"));
+                        pokerAllInBtn.text = "全押 · " + CoinAmount(maximum);
+                        pokerAllInBtn.EnableInClassList("poker-advised", IsRecommended("AllIn"));
+                    }
+
+                    pokerFoldBtn.EnableInClassList("poker-advised", IsRecommended("Fold"));
+                    UpdateOddsBox(controller.HoldemOdds);
+                    return;
+            }
         }
 
         private static string PokerAmount(long chips) => CoinAmount(chips * (decimal)WagerLimits.ChipSize);

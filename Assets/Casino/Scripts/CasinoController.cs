@@ -5,13 +5,25 @@ using UnityEngine;
 
 namespace Casino
 {
-    public sealed partial class CasinoController
+    public sealed partial class CasinoController : IDisposable
     {
+        public static IReadOnlyList<(int Width, int Height, string Label)> SupportedResolutions { get; } =
+            Array.AsReadOnly(new[]
+            {
+                (1280, 720, "1280 × 720"),
+                (1440, 900, "1440 × 900"),
+                (1600, 900, "1600 × 900"),
+                (1920, 1080, "1920 × 1080"),
+                (2560, 1440, "2560 × 1440")
+            });
+
         private readonly MonoBehaviour host;
         private readonly Session session;
         private readonly Dictionary<CasinoPage, int> wagers = new Dictionary<CasinoPage, int>();
         private readonly Dictionary<CasinoPage, string> extraSelections = new Dictionary<CasinoPage, string>();
         private readonly Dictionary<CasinoPage, AdditionalRound> extraRounds = new Dictionary<CasinoPage, AdditionalRound>();
+        private readonly Dictionary<GameKind, IReadOnlyList<HouseBet>> lastSharedBets = new Dictionary<GameKind, IReadOnlyList<HouseBet>>();
+        private readonly Dictionary<CasinoPage, (int Wager, string ExtraId)> lastSoloBets = new Dictionary<CasinoPage, (int, string)>();
         private CasinoRules rules => SeatedTable.Rules;
         private BaccaratBet baccaratBet = BaccaratBet.Player;
         private AdditionalRound pendingExtra;
@@ -28,10 +40,12 @@ namespace Casino
 
         public event Action Changed;
 
+        public CasinoAudio Audio { get; }
         public CasinoPage ActivePage { get; private set; }
         public int GiftCodeAmount => Session.GiftChips;
         public decimal Balance => session.Balance - ReservedWager;
         public int MinimumWager => WagerLimits.Minimum(ActivePage);
+        public int SelectedChip { get; private set; } = 100;
         public int SelectedWager => WagerLimits.Normalize(
             wagers.TryGetValue(ActivePage, out int wager) ? wager : Math.Max(MinimumWager, 50),
             MinimumWager, WagerLimits.AvailableChips(Balance));
@@ -46,6 +60,12 @@ namespace Casino
         public string TableFeedback { get; private set; } = string.Empty;
         public bool CompactAnimations => session.CompactAnimations;
         public bool ShowTips => session.ShowTips;
+        public float MasterVolume => session.MasterVolume;
+        public float SfxVolume => session.SfxVolume;
+        public float AmbienceVolume => session.AmbienceVolume;
+        public bool Fullscreen => session.Fullscreen;
+        public int ResolutionWidth => session.ResolutionWidth;
+        public int ResolutionHeight => session.ResolutionHeight;
         public bool IsRevealing { get; private set; }
         public bool IsBlackjackActive => SeatedTable != null && SeatedTable == soloTable && soloBlackjack?.IsFinished == false;
         public bool HasPendingRound => IsBlackjackActive || SeatedTable != null && SeatedTable == soloTable && pendingExtra != null ||
@@ -84,7 +104,14 @@ namespace Casino
             this.host = host;
             Floor = new CasinoFloor(floorSeed);
             session = new Session(saveDirectory);
+            Audio = new CasinoAudio(host, session.MasterVolume, session.SfxVolume, session.AmbienceVolume);
             ObservedTable = Floor.Tables[0];
+        }
+
+        public void Dispose()
+        {
+            hintCancellation?.Cancel();
+            Audio?.Dispose();
         }
 
         public void Navigate(CasinoPage page)
@@ -126,7 +153,258 @@ namespace Casino
             if (wager <= 0 || MinimumWager == 0 || ActivePage == CasinoPage.Holdem || IsRevealing || HasPendingRound)
                 return;
 
-            wagers[ActivePage] = WagerLimits.Normalize(wager, MinimumWager, WagerLimits.AvailableChips(Balance));
+            int normalized = WagerLimits.Normalize(wager, MinimumWager, WagerLimits.AvailableChips(Balance));
+            bool changed = !wagers.TryGetValue(ActivePage, out int prev) || prev != normalized;
+            wagers[ActivePage] = normalized;
+            if (changed)
+                Notify();
+        }
+
+        public void SelectChip(int denomination)
+        {
+            if (!WagerLimits.ChipRack.Contains(denomination))
+                return;
+
+            SelectedChip = denomination;
+            Audio.PlayChip(denomination, 0.55f);
+            if (MinimumWager > 0 && ActivePage != CasinoPage.Holdem && !IsRevealing && !HasPendingRound)
+                wagers[ActivePage] = WagerLimits.Normalize(denomination, MinimumWager, WagerLimits.AvailableChips(Balance));
+            Notify();
+        }
+
+        public bool CanRepeatLastBet
+        {
+            get
+            {
+                if (SeatedTable == null || ActivePage == CasinoPage.Holdem || IsRevealing || HasPendingRound)
+                    return false;
+                if (SeatedTable.IsCommunal)
+                {
+                    return SeatedTable.CanBet(FloorTime) &&
+                        lastSharedBets.TryGetValue(SeatedTable.Game, out IReadOnlyList<HouseBet> prev) &&
+                        prev.Count > 0 &&
+                        WagerLimits.AvailableChips(Balance) >= prev.Sum(t => t.Amount);
+                }
+                return soloTable == null &&
+                    lastSoloBets.TryGetValue(ActivePage, out var soloPrev) &&
+                    WagerLimits.AvailableChips(Balance) >= Math.Max(MinimumWager, soloPrev.Wager);
+            }
+        }
+
+        public bool CanDoubleWager
+        {
+            get
+            {
+                if (SeatedTable == null || ActivePage == CasinoPage.Holdem || IsRevealing || HasPendingRound)
+                    return false;
+                if (SeatedTable.IsCommunal && SeatedTable.PlayerTickets.Count > 0)
+                    return SeatedTable.CanBet(FloorTime) && WagerLimits.AvailableChips(Balance) >= SeatedTable.PlayerReserved;
+                if (SeatedTable.IsCommunal && !SeatedTable.CanBet(FloorTime))
+                    return false;
+                return WagerLimits.AvailableChips(Balance) > SelectedWager && SelectedWager >= MinimumWager;
+            }
+        }
+
+        public void RepeatLastBet()
+        {
+            if (!CanRepeatLastBet)
+                return;
+
+            if (SeatedTable.IsCommunal)
+            {
+                IReadOnlyList<HouseBet> prev = lastSharedBets[SeatedTable.Game];
+                int maxChip = 10;
+                foreach (HouseBet ticket in prev)
+                {
+                    var clone = new HouseBet(ticket.Amount, ticket.Choice, ticket.Baccarat, ticket.SicBo, ticket.Roulette, ticket.Extra);
+                    if (SeatedTable.PlacePlayerBet(clone, FloorTime))
+                        maxChip = Math.Max(maxChip, ticket.Amount);
+                }
+                pendingShared.Add(SeatedTable);
+                SeatedTable.SettleSharedPlayer = RecordSharedRound;
+                SharedPlayerResult = null;
+                TableFeedback = $"已重复上局押注 · 合共 {SeatedTable.PlayerReserved:N0} QM 币";
+                Audio.PlayChip(maxChip);
+                Notify();
+                return;
+            }
+
+            var solo = lastSoloBets[ActivePage];
+            wagers[ActivePage] = WagerLimits.Normalize(solo.Wager, MinimumWager, WagerLimits.AvailableChips(Balance));
+            if (!string.IsNullOrEmpty(solo.ExtraId))
+                extraSelections[ActivePage] = solo.ExtraId;
+            TableFeedback = $"已恢复上局注额 {SelectedWager:N0} QM 币";
+            Audio.PlayChip(SelectedWager, 0.75f);
+            Notify();
+        }
+
+        public void DoubleWager()
+        {
+            if (!CanDoubleWager)
+                return;
+
+            if (SeatedTable.IsCommunal && SeatedTable.PlayerTickets.Count > 0)
+            {
+                HouseBet[] snapshot = SeatedTable.PlayerTickets.ToArray();
+                int maxAdded = 10;
+                foreach (HouseBet ticket in snapshot)
+                {
+                    var extra = new HouseBet(ticket.Amount, ticket.Choice, ticket.Baccarat, ticket.SicBo, ticket.Roulette, ticket.Extra);
+                    if (SeatedTable.PlacePlayerBet(extra, FloorTime))
+                        maxAdded = Math.Max(maxAdded, ticket.Amount);
+                }
+                TableFeedback = $"本局押注已翻倍 · 合共 {SeatedTable.PlayerReserved:N0} QM 币";
+                Audio.PlayChip(maxAdded);
+                Notify();
+                return;
+            }
+
+            int doubled = WagerLimits.Normalize((decimal)SelectedWager * 2, MinimumWager, WagerLimits.AvailableChips(Balance));
+            wagers[ActivePage] = doubled;
+            Audio.PlayChip(doubled, 0.75f);
+            Notify();
+        }
+
+        public void PlaceBaccaratFelt(BaccaratBet bet)
+        {
+            if (ActivePage != CasinoPage.Baccarat || IsRevealing || HasPendingRound)
+                return;
+            baccaratBet = bet;
+            TryPlaceCommunalFeltChip(bet.ToString(), () =>
+                new HouseBet(0, CardStrategy.BaccaratOptionLabel(bet), bet, null, null, null));
+            Notify();
+        }
+
+        public void RefundBaccaratFelt(BaccaratBet bet)
+        {
+            if (ActivePage != CasinoPage.Baccarat || IsRevealing)
+                return;
+            TryRefundCommunalFeltChip(bet.ToString());
+        }
+
+        public void PlaceRouletteFelt(TableBet<RouletteBet> option)
+        {
+            if (ActivePage != CasinoPage.Roulette || option == null || IsRevealing || HasPendingRound)
+                return;
+            RouletteSelection = option;
+            TryPlaceCommunalFeltChip(BetKey(option), () =>
+                new HouseBet(0, option.Label, default, null, option, null));
+            Notify();
+        }
+
+        public void RefundRouletteFelt(TableBet<RouletteBet> option)
+        {
+            if (ActivePage != CasinoPage.Roulette || option == null || IsRevealing)
+                return;
+            TryRefundCommunalFeltChip(BetKey(option));
+        }
+
+        public void PlaceSicBoFelt(TableBet<SicBoBet> option)
+        {
+            if (ActivePage != CasinoPage.SicBo || option == null || IsRevealing || HasPendingRound)
+                return;
+            SicBoSelection = option;
+            TryPlaceCommunalFeltChip(BetKey(option), () =>
+                new HouseBet(0, option.Label, default, option, null, null));
+            Notify();
+        }
+
+        public void RefundSicBoFelt(TableBet<SicBoBet> option)
+        {
+            if (ActivePage != CasinoPage.SicBo || option == null || IsRevealing)
+                return;
+            TryRefundCommunalFeltChip(BetKey(option));
+        }
+
+        public void PlaceExtraFelt(string optionId)
+        {
+            if (IsRevealing || HasPendingRound || string.IsNullOrEmpty(optionId))
+                return;
+            TableOption option = AdditionalCasinoRules.Options(ExtraGame(ActivePage)).FirstOrDefault(o => o.Id == optionId);
+            if (option == null)
+                return;
+
+            bool alreadySelected = ExtraSelection == optionId;
+            extraSelections[ActivePage] = optionId;
+            if (SeatedTable?.IsCommunal == true)
+            {
+                TryPlaceCommunalFeltChip(option.Id, () =>
+                    new HouseBet(0, option.Label, default, null, null, option));
+            }
+            else if (SeatedTable != null && soloTable == null)
+            {
+                if (alreadySelected)
+                {
+                    int next = WagerLimits.Normalize(SelectedWager + SelectedChip, MinimumWager, WagerLimits.AvailableChips(Balance));
+                    wagers[ActivePage] = next;
+                }
+                Audio.PlayChip(SelectedChip, 0.7f);
+            }
+            Notify();
+        }
+
+        public void RefundExtraFelt(string optionId)
+        {
+            if (IsRevealing || HasPendingRound || string.IsNullOrEmpty(optionId))
+                return;
+            if (SeatedTable?.IsCommunal == true)
+            {
+                TryRefundCommunalFeltChip(optionId);
+                return;
+            }
+            if (SeatedTable != null && soloTable == null && ExtraSelection == optionId && SelectedWager > MinimumWager)
+            {
+                wagers[ActivePage] = Math.Max(MinimumWager, SelectedWager - SelectedChip);
+                Audio.Play(CasinoSoundCue.ChipRefund, 0.7f);
+                Notify();
+            }
+        }
+
+        private void TryPlaceCommunalFeltChip(string key, Func<HouseBet> factory)
+        {
+            if (SeatedTable == null || !SeatedTable.CanBet(FloorTime))
+                return;
+            int available = WagerLimits.AvailableChips(Balance);
+            int existing = SeatedTable.PlayerBetOn(key);
+            int neededMin = existing == 0 ? MinimumWager : WagerLimits.ChipSize;
+            if (available < neededMin)
+                return;
+
+            int desired = existing == 0 ? Math.Max(MinimumWager, SelectedChip) : SelectedChip;
+            int amount = Math.Min(desired, available);
+            if (existing == 0 && amount < MinimumWager)
+                return;
+
+            HouseBet ticket = factory().WithAmount(amount);
+            if (!SeatedTable.PlacePlayerBet(ticket, FloorTime))
+                return;
+
+            pendingShared.Add(SeatedTable);
+            SeatedTable.SettleSharedPlayer = RecordSharedRound;
+            SharedPlayerResult = null;
+            TableFeedback = $"本局已下注 {SeatedTable.PlayerReserved:N0} QM 币";
+            Audio.PlayChip(Math.Max(SelectedChip, amount >= WagerLimits.PlaqueThreshold ? amount : SelectedChip));
+        }
+
+        private void TryRefundCommunalFeltChip(string key)
+        {
+            if (SeatedTable == null || !SeatedTable.CanBet(FloorTime))
+                return;
+            int refunded = SeatedTable.RefundPlayerBet(key, SelectedChip, FloorTime);
+            if (refunded <= 0)
+                return;
+
+            if (SeatedTable.PlayerReserved == 0)
+            {
+                pendingShared.Remove(SeatedTable);
+                TableFeedback = "已撤回本局全部押注";
+            }
+            else
+            {
+                TableFeedback = $"本局已下注 {SeatedTable.PlayerReserved:N0} QM 币";
+            }
+            Audio.Play(CasinoSoundCue.ChipRefund);
+            Notify();
         }
 
         public void SelectBet(string choice)
@@ -183,6 +461,8 @@ namespace Casino
 
             CasinoPage page = ActivePage;
             string choice = ExtraSelection;
+            lastSoloBets[page] = (wager, choice);
+            Audio.PlayChip(wager);
             queuedDeal = page switch
             {
                 CasinoPage.Blackjack => () => DealBlackjack(wager),
@@ -246,6 +526,43 @@ namespace Casino
             Notify();
         }
 
+        public void SetMasterVolume(float volume)
+        {
+            session.SetMasterVolume(volume);
+            Audio.SetVolumes(session.MasterVolume, session.SfxVolume, session.AmbienceVolume);
+            Notify();
+        }
+
+        public void SetSfxVolume(float volume)
+        {
+            session.SetSfxVolume(volume);
+            Audio.SetVolumes(session.MasterVolume, session.SfxVolume, session.AmbienceVolume);
+            Notify();
+        }
+
+        public void SetAmbienceVolume(float volume)
+        {
+            session.SetAmbienceVolume(volume);
+            Audio.SetVolumes(session.MasterVolume, session.SfxVolume, session.AmbienceVolume);
+            Notify();
+        }
+
+        public void SetDisplayMode(int width, int height, bool fullscreen)
+        {
+            session.SetDisplayMode(width, height, fullscreen);
+            ApplyDisplayPreferences();
+            Notify();
+        }
+
+        internal void ApplyDisplayPreferences()
+        {
+            if (host == null || Application.isBatchMode || Application.isEditor)
+                return;
+
+            FullScreenMode mode = Fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
+            Screen.SetResolution(ResolutionWidth, ResolutionHeight, mode);
+        }
+
         private void StepSolo(double now)
         {
             if (soloTable == null || now < soloAt)
@@ -278,6 +595,7 @@ namespace Casino
 
         private void DealBlackjack(int wager)
         {
+            Audio.Play(CasinoSoundCue.CardDeal);
             soloBlackjack = soloTable.Rules.StartBlackjack(wager, Balance);
             soloTable.PublicRound = soloBlackjack;
             if (soloTable == SeatedTable)
@@ -290,7 +608,11 @@ namespace Casino
             if (ActivePage != CasinoPage.Blackjack || !IsBlackjackActive || IsRevealing)
                 return;
 
+            decimal reservedBefore = soloBlackjack.ReservedWager;
             action(soloBlackjack);
+            if (soloBlackjack.ReservedWager > reservedBefore)
+                Audio.PlayChip((int)(soloBlackjack.ReservedWager - reservedBefore));
+            Audio.Play(CasinoSoundCue.CardFlip);
             SettleBlackjackIfFinished();
             Notify();
         }
@@ -317,6 +639,7 @@ namespace Casino
 
         private void StartExtra(CasinoPage page, int wager, string choice)
         {
+            Audio.Play(page == CasinoPage.Craps ? CasinoSoundCue.DiceShake : CasinoSoundCue.CardDeal);
             pendingExtra = soloTable.ExtraRules.Start(ExtraGame(page), wager, choice);
             pendingExtraPage = page;
             soloTable.PublicRound = pendingExtra;
@@ -327,7 +650,12 @@ namespace Casino
 
         private void CompleteExtraAction(string id)
         {
+            decimal reservedBefore = pendingExtra.ReservedWager;
+            GameKind kind = pendingExtra.Game;
             pendingExtra.Act(id);
+            if (pendingExtra.ReservedWager > reservedBefore)
+                Audio.PlayChip((int)(pendingExtra.ReservedWager - reservedBefore));
+            Audio.Play(kind == GameKind.Craps ? CasinoSoundCue.DiceShake : CasinoSoundCue.CardFlip);
             SettleExtraIfFinished();
         }
 
@@ -366,6 +694,8 @@ namespace Casino
             Floor.ReportWin("你", table, round.Profit, round.Wager, FloorTime);
             if (table != SeatedTable)
                 return;
+            if (round.Outcome == RoundOutcome.Win)
+                Audio.Play(CasinoSoundCue.WinChord);
             TableFeedback = round.Outcome switch
             {
                 RoundOutcome.Win => $"获胜 · +{round.Profit:0.##} QM 币",

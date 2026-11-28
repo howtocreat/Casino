@@ -35,7 +35,10 @@ namespace Casino
         public virtual IReadOnlyList<Card> DealerCards => Array.Empty<Card>();
         public virtual int HiddenDealerCards => 0;
         public virtual IReadOnlyList<int> LastDice => Array.Empty<int>();
+        public virtual int CrapsPoint => 0;
+        public virtual decimal CrapsOddsWager => 0m;
         public virtual int FanTanRemainder => 0;
+        public virtual int FanTanTotalBeads => 0;
         public string Heading { get; protected set; } = "";
         public string Description { get; protected set; } = "";
         public virtual string Advice => "";
@@ -166,6 +169,8 @@ namespace Casino
         private decimal oddsWager;
 
         public override IReadOnlyList<int> LastDice => lastDice;
+        public override int CrapsPoint => point;
+        public override decimal CrapsOddsWager => oddsWager;
         public override decimal ReservedWager => Wager + oddsWager;
         private bool IsDontPass => Choice.Id == "DontPass";
 
@@ -337,12 +342,14 @@ namespace Casino
 
         internal static IReadOnlyList<TableOption> Bets { get; } = MakeBets();
         public override int FanTanRemainder { get; }
+        public override int FanTanTotalBeads { get; }
 
         internal FanTanRound(Random random, decimal wager, TableOption choice) : base(GameKind.FanTan, wager, choice)
         {
             // A range with an equal count for each possible remainder.
             int buttons = random.Next(24, 104);
             int rawRemainder = buttons % 4;
+            FanTanTotalBeads = buttons;
             FanTanRemainder = rawRemainder == 0 ? 4 : rawRemainder;
             Heading = $"开出 {FanTanRemainder} 番";
             Description = $"共 {buttons} 粒 · {buttons / 4} 组四粒 · 余 {rawRemainder} 粒";

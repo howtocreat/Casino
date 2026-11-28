@@ -8,22 +8,59 @@ namespace Casino
     public sealed partial class CasinoView
     {
         private readonly Dictionary<CasinoTable, Label> floorStatuses = new Dictionary<CasinoTable, Label>();
+        private readonly Dictionary<CasinoTable, Button> floorRoomButtons = new Dictionary<CasinoTable, Button>();
+        private readonly Dictionary<GameKind, Button> floorGameButtons = new Dictionary<GameKind, Button>();
         private readonly Dictionary<CasinoPatron, Label> patronLocations = new Dictionary<CasinoPatron, Label>();
+        private Label floorPageSubtitle;
+        private Label floorRoomsHeading;
+        private ScrollView floorRoomList;
+        private Label floorWatchName;
+        private Label floorWatchMeta;
         private VisualElement floorScene;
+        private RoadmapWidget floorRoadmap;
         private Label floorSeatStatus;
         private Button floorJoin;
         private Button floorCancel;
+        private VisualElement floorRosterHost;
+        private GameKind? mountedFloorGame;
+        private CasinoTable lastWatchedTable;
         private int observedRevision;
+        private int lastFloorPatronCount = -1;
         private VisualElement announcement;
         private Label announcementText;
         private Label tableClock;
 
+        private void ResetFloorReferences()
+        {
+            floorStatuses.Clear();
+            floorRoomButtons.Clear();
+            floorGameButtons.Clear();
+            patronLocations.Clear();
+            floorPageSubtitle = null;
+            floorRoomsHeading = null;
+            floorRoomList = null;
+            floorWatchName = null;
+            floorWatchMeta = null;
+            floorScene = null;
+            floorRoadmap = null;
+            floorSeatStatus = null;
+            floorJoin = null;
+            floorCancel = null;
+            floorRosterHost = null;
+            mountedFloorGame = null;
+            lastWatchedTable = null;
+            observedRevision = -1;
+            lastFloorPatronCount = -1;
+        }
+
         private void BuildFloor(VisualElement page)
         {
-            CasinoTable selected = controller.ObservedTable;
-            page.Add(Heading("赌场现场", $"{controller.Floor.Tables.Count} 张桌与机器 · {controller.Floor.Patrons.Count} 名赌客", "CASINO FLOOR"));
+            var heading = Heading("赌场现场", $"{controller.Floor.Tables.Count} 张桌与机器 · {controller.Floor.Patrons.Count} 名赌客", "CASINO FLOOR");
+            floorPageSubtitle = heading.Q<Label>(className: "page-subtitle");
+            page.Add(heading);
 
             var games = Box("floor-tabs");
+            floorGameButtons.Clear();
             foreach (var group in controller.Floor.Tables.GroupBy(table => table.Game))
             {
                 GameKind kind = group.Key;
@@ -34,44 +71,27 @@ namespace Casino
                         .ThenByDescending(table => table.IsBusy).ThenByDescending(table => table.Guests.Count).First();
                     controller.ObserveTable(target);
                 }, "floor-tab", "floor-game-" + kind.ToString().ToLowerInvariant());
-                filter.EnableInClassList("choice-selected", kind == selected.Game);
+                floorGameButtons[kind] = filter;
                 games.Add(filter);
             }
             page.Add(games);
 
             var layout = Box("floor-layout");
             var rooms = Box("floor-rooms");
-            rooms.Add(Txt(CasinoFloor.GameName(selected.Game), "play-title"));
-            var roomList = new ScrollView(ScrollViewMode.Vertical);
-            roomList.AddToClassList("floor-rooms-scroll");
-            roomList.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            floorStatuses.Clear();
-            foreach (CasinoTable table in controller.Floor.Tables.Where(table => table.Game == selected.Game))
-            {
-                var card = Btn(string.Empty, () => controller.ObserveTable(table), "floor-room", "floor-table-" + table.Id);
-                card.EnableInClassList("choice-selected", table == selected);
-                card.Add(Txt(table.Name, "floor-room-name"));
-                if (table.Stakes != null)
-                    card.Add(Txt($"入场余额 {table.Stakes.Range} QM · 盲注 {table.Stakes.SmallBlind:N0}/{table.Stakes.BigBlind:N0}", "floor-muted"));
-                var status = Txt(string.Empty, "floor-muted");
-                card.Add(status);
-                floorStatuses.Add(table, status);
-                roomList.Add(card);
-            }
-            rooms.Add(roomList);
+            floorRoomsHeading = Txt(string.Empty, "play-title");
+            rooms.Add(floorRoomsHeading);
+            floorRoomList = new ScrollView(ScrollViewMode.Vertical);
+            floorRoomList.AddToClassList("floor-rooms-scroll");
+            floorRoomList.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            rooms.Add(floorRoomList);
             layout.Add(rooms);
 
             var watch = Box("floor-watch");
             var title = Box("floor-watch-top");
-            title.Add(Txt(selected.Name, "play-title"));
-            if (selected.Stakes != null)
-            {
-                title.Add(Txt($"入场余额 {selected.Stakes.Range} QM 币 · 以全部余额游玩", "floor-muted"));
-            }
-            else
-            {
-                title.Add(Txt($"最低 {selected.Minimum:N0} QM 币 · {selected.Capacity} 席", "floor-muted"));
-            }
+            floorWatchName = Txt(string.Empty, "play-title");
+            floorWatchMeta = Txt(string.Empty, "floor-muted");
+            title.Add(floorWatchName);
+            title.Add(floorWatchMeta);
             floorSeatStatus = Txt(string.Empty, "floor-seat-status");
             title.Add(floorSeatStatus);
             var actions = Box("floor-actions");
@@ -81,32 +101,94 @@ namespace Casino
             actions.Add(floorCancel);
             title.Add(actions);
             watch.Add(title);
+
             floorScene = Box("floor-scene");
             watch.Add(floorScene);
+
+            var roadmapWrap = Box("floor-roadmap-wrap");
+            floorRoadmap = new RoadmapWidget();
+            roadmapWrap.Add(floorRoadmap);
+            watch.Add(roadmapWrap);
+
             layout.Add(watch);
             page.Add(layout);
 
             page.Add(Txt("场内赌客", "section-title floor-guests-title"));
-            var roster = Box("floor-guests");
-            patronLocations.Clear();
-            if (controller.Floor.Patrons.Count == 0)
+            floorRosterHost = Box("floor-guests");
+            page.Add(floorRosterHost);
+
+            RefreshFloorPage();
+        }
+
+        private void RefreshFloorPage()
+        {
+            if (floorScene == null)
+                return;
+
+            CasinoTable selected = controller.ObservedTable;
+            if (floorPageSubtitle != null)
+                floorPageSubtitle.text = $"{controller.Floor.Tables.Count} 张桌与机器 · {controller.Floor.Patrons.Count} 名赌客";
+
+            foreach (var kv in floorGameButtons)
+                kv.Value.EnableInClassList("choice-selected", kv.Key == selected.Game);
+
+            if (mountedFloorGame != selected.Game)
             {
-                roster.Add(Txt("当前场内无常驻赌客", "floor-muted"));
+                mountedFloorGame = selected.Game;
+                floorRoomsHeading.text = CasinoFloor.GameName(selected.Game);
+                floorRoomList.Clear();
+                floorStatuses.Clear();
+                floorRoomButtons.Clear();
+
+                foreach (CasinoTable table in controller.Floor.Tables.Where(t => t.Game == selected.Game))
+                {
+                    CasinoTable target = table;
+                    var card = Btn(string.Empty, () => controller.ObserveTable(target), "floor-room", "floor-table-" + target.Id);
+                    card.Add(Txt(target.Name, "floor-room-name"));
+                    if (target.Stakes != null)
+                        card.Add(Txt($"入场余额 {target.Stakes.Range} QM · 盲注 {target.Stakes.SmallBlind:N0}/{target.Stakes.BigBlind:N0}", "floor-muted"));
+                    var status = Txt(string.Empty, "floor-muted");
+                    card.Add(status);
+                    floorStatuses[target] = status;
+                    floorRoomButtons[target] = card;
+                    floorRoomList.Add(card);
+                }
             }
-            foreach (CasinoPatron guest in controller.Floor.Patrons)
+
+            foreach (var kv in floorRoomButtons)
+                kv.Value.EnableInClassList("choice-selected", kv.Key == selected);
+
+            if (lastWatchedTable != selected)
             {
-                var card = Box("floor-guest");
-                card.Add(Avatar(guest.Number.ToString("00")));
-                var copy = Box("floor-guest-copy");
-                copy.Add(Txt(guest.Name, "floor-guest-name"));
-                var location = Txt(string.Empty, "floor-muted");
-                copy.Add(location);
-                card.Add(copy);
-                roster.Add(card);
-                patronLocations.Add(guest, location);
+                lastWatchedTable = selected;
+                observedRevision = -1;
+                floorWatchName.text = selected.Name;
+                floorWatchMeta.text = selected.Stakes != null
+                    ? $"入场余额 {selected.Stakes.Range} QM 币 · 以全部余额游玩"
+                    : $"最低 {selected.Minimum:N0} QM 币 · {selected.Capacity} 席";
             }
-            page.Add(roster);
-            observedRevision = -1;
+
+            if (lastFloorPatronCount != controller.Floor.Patrons.Count && floorRosterHost != null)
+            {
+                lastFloorPatronCount = controller.Floor.Patrons.Count;
+                floorRosterHost.Clear();
+                patronLocations.Clear();
+                if (controller.Floor.Patrons.Count == 0)
+                    floorRosterHost.Add(Txt("当前场内无常驻赌客", "floor-muted"));
+                foreach (CasinoPatron guest in controller.Floor.Patrons)
+                {
+                    var card = Box("floor-guest");
+                    card.Add(Avatar(guest.Number.ToString("00")));
+                    var copy = Box("floor-guest-copy");
+                    copy.Add(Txt(guest.Name, "floor-guest-name"));
+                    var location = Txt(string.Empty, "floor-muted");
+                    copy.Add(location);
+                    card.Add(copy);
+                    floorRosterHost.Add(card);
+                    patronLocations[guest] = location;
+                }
+            }
+
             UpdateFloor();
         }
 
@@ -130,6 +212,8 @@ namespace Casino
                     : "请等上一手结算") :
                 table.Status + " · 可以旁观";
 
+            floorRoadmap?.Refresh(table);
+
             if (observedRevision == table.Revision)
                 return;
             observedRevision = table.Revision;
@@ -139,15 +223,22 @@ namespace Casino
 
         private void UpdateLive()
         {
-            UpdateFloor();
+            RefreshHeader();
+            if (lastPage == CasinoPage.Floor)
+                RefreshFloorPage();
             UpdateTableClock();
+            if (IsTablePage(lastPage) && controller.SeatedTable != null)
+            {
+                RefreshFeltOverlays(lastPage);
+                tableRoadmap?.Refresh(controller.SeatedTable);
+            }
             if (lastPage == CasinoPage.Focus)
                 UpdateFocus();
         }
 
         private void UpdateTableClock()
         {
-            if (tableClock == null)
+            if (tableClock == null || controller.SeatedTable == null)
                 return;
             CasinoTable table = controller.SeatedTable;
             double now = controller.FloorTime;
@@ -286,7 +377,16 @@ namespace Casino
         {
             var cards = Box("poker-cards floor-board");
             for (int index = 0; index < places; index++)
-                cards.Add(index < visible.Count ? FaceCard(visible[index]) : Box("playing-card poker-empty-card"));
+            {
+                if (index < visible.Count)
+                    cards.Add(FaceCard(visible[index]));
+                else
+                {
+                    var empty = new VectorPlayingCard();
+                    empty.SetEmptySlot();
+                    cards.Add(empty);
+                }
+            }
             return cards;
         }
 

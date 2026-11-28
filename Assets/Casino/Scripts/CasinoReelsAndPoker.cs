@@ -15,9 +15,19 @@ namespace Casino
         internal void ActHoldem(HoldemAction action, long raiseTo = 0)
         {
             double now = FloorTime;
+            long prevBet = Poker?.Round?.Seats[0].TotalBet ?? 0;
+            HoldemStreet prevStreet = Poker?.Round?.Street ?? HoldemStreet.Preflop;
             if (ActivePage != CasinoPage.Holdem ||
                 !Poker.ActPlayer(action, raiseTo, now, Floor))
                 return;
+
+            long deltaChips = (Poker.Round?.Seats[0].TotalBet ?? prevBet) - prevBet;
+            if (deltaChips > 0)
+                Audio.PlayChip((int)Mathf.Min(int.MaxValue, deltaChips * WagerLimits.ChipSize));
+            else
+                Audio.Play(CasinoSoundCue.CardFlip, 0.55f);
+            if (Poker.Round != null && Poker.Round.Street != prevStreet)
+                Audio.Play(CasinoSoundCue.CardDeal, 0.75f);
 
             SettleHoldem(now);
             Notify();
@@ -49,6 +59,7 @@ namespace Casino
                 return;
             awaitingNextPokerHand = false;
             playerPokerTable = table;
+            Audio.Play(CasinoSoundCue.CardDeal);
             SettleHoldem(now);
         }
 
@@ -67,6 +78,7 @@ namespace Casino
         private void StartSlots(int wager)
         {
             SlotRound spin = soloTable.Rules.SpinSlots(wager);
+            Audio.PlaySlotSequence(CompactAnimations);
             if (CompactAnimations)
             {
                 SettleSlots(spin);

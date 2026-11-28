@@ -1,12 +1,46 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Casino
 {
-    // Rules guide, session history and preferences pages extracted from CasinoView.
+    // Rules guide, session history and preferences pages with incremental in-place updates.
     public sealed partial class CasinoView
     {
+        private VisualElement recordsContentHost;
+        private Button toggleAnimationsBtn;
+        private Button toggleTipsBtn;
+        private Button toggleAdvisorBtn;
+        private Button toggleOddsBtn;
+        private Button toggleFullscreenBtn;
+        private Slider masterVolumeSlider;
+        private Label masterVolumeLabel;
+        private Slider sfxVolumeSlider;
+        private Label sfxVolumeLabel;
+        private Slider ambienceVolumeSlider;
+        private Label ambienceVolumeLabel;
+        private DropdownField resolutionDropdown;
+
+        private void ResetInfoReferences()
+        {
+            recordsContentHost = null;
+            toggleAnimationsBtn = null;
+            toggleTipsBtn = null;
+            toggleAdvisorBtn = null;
+            toggleOddsBtn = null;
+            toggleFullscreenBtn = null;
+            masterVolumeSlider = null;
+            masterVolumeLabel = null;
+            sfxVolumeSlider = null;
+            sfxVolumeLabel = null;
+            ambienceVolumeSlider = null;
+            ambienceVolumeLabel = null;
+            resolutionDropdown = null;
+        }
+
         private void BuildRules(VisualElement body)
         {
             body.Add(Heading("玩法规则", "点数、下注条件和净赔付。", "TABLE GUIDE"));
@@ -15,7 +49,7 @@ namespace Casino
                 "J、Q、K 和 10 为 0 点，A 为 1 点。两手各发两张，各自合计只取个位。",
                 "任一方先取得 8 或 9 点即停牌。闲家 0–5 点补牌，6–7 点停牌，庄家按自身点数及闲家第三张牌决定是否补牌。",
                 "押闲赢赔 1:1，押庄赢赔 0.95:1，押和赢赔 8:1。开出和局时，押闲或押庄退回原注。",
-                "闲对和庄对看对应一方起手两张是否同点数，命中赔 11:1。"));
+                "闲对和庄对看对应一方起手两张是否同点数，命中赔 11:1。支持中央绒布落码及珠盘路、大路实时追踪。"));
             grid.Add(RuleCard(Tables[1],
                 "2–10 按牌面计点，人头牌为 10 点。A 可算 1 或 11 点，尽量取较高且不超过 21 的总点数。",
                 "玩家超过 21 立即落败。本桌采用 H17。庄家 16 点及以下补牌，硬 17 或 18 至 21 点停牌。软 17 中有一张 A 按 11 点计，例如 A＋6，庄家仍须补牌。若补到 10 点牌，A 改按 1 点计，牌面总点数为硬 17，庄家停牌。",
@@ -24,21 +58,21 @@ namespace Casino
             grid.Add(RuleCard(Tables[2],
                 "掷三枚六面骰。总点数 4–10 为小，11–17 为大，三个相同点数为全骰。",
                 "开出全骰时，押大和押小均落败，单双按三骰总点数判断。押全骰可命中任意三同点，押围骰要猜对具体点数。",
-                "大、小和单双赔 1:1，全骰赔 24:1。可切换下注类别体验三军、围点、长牌、短牌及其他点数组合，选项旁显示净赔付。"));
+                "大、小和单双赔 1:1，全骰赔 24:1。支持直接点击中央绒布分格落码，并提供近 20 局走势条与冷热骰面统计。"));
             grid.Add(RuleCard(Tables[3],
                 "单零轮盘共有 37 个号码，0 为绿色，1–36 各有 18 个红色和黑色号码。",
-                "外圈可押红黑、单双和高低，开出 0 时这六种选择落败。内圈有单号、两门、三门、四门、六门及更多组合。",
-                "红黑、单双和高低命中赔 1:1，单号命中赔 35:1。其他组合的净赔付会在选项旁显示。"));
+                "外圈可押红黑、单双和高低，开出 0 时这六种选择落败。0–36 网格支持鼠标移至号码交界线直接高亮并押分注、街注、角注与六线注。",
+                "红黑、单双和高低命中赔 1:1，单号命中赔 35:1。桌面下方实时展示近 20 局落点走势与冷热号码。"));
             grid.Add(RuleCard(Tables[4],
-                "花旗骰使用两枚骰子。首掷的 7、11 或 2、3、12 可能直接决定基本注，掷出 4、5、6、8、9、10 可建立点数。",
+                "花旗骰使用两枚骰子。首掷的 7、11 或 2、3、12 可能直接决定基本注，掷出 4、5、6、8、9、10 可建立点数，桌面圆盘由 OFF 翻为 ON 并落入对应点数格。",
                 "定点后，过线要先再次掷到定点，不过线要先掷到 7，不过线首掷 12 退注。两种线注定点后都可追加赔率注。",
                 "区域、险点、四门和点数对 7 只看一次掷骰。点数对 7 开出其它点数退注。双骰可能需要多次掷骰。"));
             grid.Add(RuleCard(Tables[5],
                 "玩家和庄家各有五张牌，庄家亮一张。玩家选跟注时加押底注的两倍，选弃牌则损失底注。",
                 "庄家有一对或更高牌型、或 A、K 高牌才合格。不合格时底注赔 1:1，跟注退回。合格则按五张牌型比大小，跟注赔付随玩家牌型而变。"));
             grid.Add(RuleCard(Tables[6],
-                "盖住一堆筹粒后，每组移走四枚，最后剩 1、2、3 或 4 枚。",
-                "整除时按 4 番。可押番、角、稔、丫及三红，选项会标出命中条件和扣除 5% 赢利佣金后的净赔率。"));
+                "银盅盖住一堆白玉筹粒后，开盅每组拨走四粒，最后剩 1、2、3 或 4 粒。",
+                "整除时按 4 番。可点击中堂番、角分格直接落码，亦可在右侧选择稔、丫及三红，并查看珠盘路与大路。"));
             grid.Add(RuleCard(Tables[7],
                 "玩家和庄家各发一张牌。A 最高，花色不影响大小。玩家牌高则赢，牌低则输。",
                 "平手时可补一倍原注再战，或退让取回半注。再战同点净赢两倍原注。单独押首轮同点，命中赔 10:1。"));
@@ -66,7 +100,17 @@ namespace Casino
         private void BuildRecords(VisualElement body)
         {
             body.Add(Heading("对局记录", "当前这次游戏的已结算对局。关闭游戏后自动清空。", "SESSION HISTORY"));
+            recordsContentHost = Box("records-content-host");
+            body.Add(recordsContentHost);
+            RefreshRecords();
+        }
 
+        private void RefreshRecords()
+        {
+            if (recordsContentHost == null)
+                return;
+
+            recordsContentHost.Clear();
             var summary = Box("record-summary");
             summary.Add(Stat("对局数", controller.RoundsPlayed.ToString(CultureInfo.InvariantCulture)));
             summary.Add(Stat("总下注", CoinAmount(controller.TotalWagered)));
@@ -74,7 +118,7 @@ namespace Casino
             string rate = controller.TotalWagered > 0
                 ? (controller.NetProfit / controller.TotalWagered).ToString("0.00%", CultureInfo.InvariantCulture) : "—";
             summary.Add(Stat("净回报率", rate));
-            body.Add(summary);
+            recordsContentHost.Add(summary);
 
             var history = Box("history");
             var top = Box("history-top");
@@ -91,7 +135,7 @@ namespace Casino
                 var clear = Btn("清空记录", () =>
                 {
                     confirmClearRecords = true;
-                    Render();
+                    RefreshRecords();
                 }, "button-secondary", "clear-records");
                 clear.SetEnabled(controller.Records.Count > 0);
                 tools.Add(clear);
@@ -125,7 +169,7 @@ namespace Casino
                     history.Add(RecordLine(record.PlayedAt, FindTable(PageFor(record.Game)).Title, record.Choice,
                         record.Result, Amount(record.Wager), Signed(record.Profit), "history-row", ProfitColor(record.Profit)));
             }
-            body.Add(history);
+            recordsContentHost.Add(history);
         }
 
         private VisualElement BuildClearRecordsConfirmation()
@@ -138,7 +182,7 @@ namespace Casino
             actions.Add(Btn("取消", () =>
             {
                 confirmClearRecords = false;
-                Render();
+                RefreshRecords();
             }, "button-secondary", "cancel-clear-records"));
             actions.Add(Btn("确认清空记录", () =>
             {
@@ -172,37 +216,164 @@ namespace Casino
 
         private void BuildSettings(VisualElement body)
         {
-            body.Add(Heading("设置", "调整游戏桌的显示偏好。", "PREFERENCES"));
+            body.Add(Heading("设置", "调整音效、显示模式与游戏桌辅助偏好（自动保存至 preferences.json）。", "PREFERENCES"));
             var settings = Box("settings-panel");
-            settings.Add(Setting("精简动画", "立即揭晓牌面、骰子、轮盘和转轴结果。", controller.CompactAnimations, controller.SetAnimations, "toggle-animations"));
-            var tips = Setting("显示规则提示", "在游戏桌下方显示简要规则和玩法入口。", controller.ShowTips, controller.SetShowTips, "toggle-tips");
-            settings.Add(tips);
-            settings.Add(Setting("AI 策略助手", "显示选注或当前行动的期望收益与建议。",
-                controller.ShowAdvisor, controller.SetShowAdvisor, "toggle-advisor"));
-            var odds = Setting("赔率与概率", "显示本桌派彩、命中概率和动态结算说明。",
-                controller.ShowOdds, controller.SetShowOdds, "toggle-odds");
+
+            settings.Add(VolumeSetting("主音量", "全局控制筹码音效与俱乐部环境音总输出。",
+                controller.MasterVolume, controller.SetMasterVolume, "slider-master-volume", out masterVolumeSlider, out masterVolumeLabel));
+            settings.Add(VolumeSetting("牌桌音效音量", "陶瓷筹码碰撞、贵宾方牌落桌、发牌翻牌、骰盅、轮盘滚珠与转轴音效。",
+                controller.SfxVolume, controller.SetSfxVolume, "slider-sfx-volume", out sfxVolumeSlider, out sfxVolumeLabel));
+            settings.Add(VolumeSetting("俱乐部环境音", "柔和低频雅局环境底噪，调至 0% 可完全静音。",
+                controller.AmbienceVolume, controller.SetAmbienceVolume, "slider-ambience-volume", out ambienceVolumeSlider, out ambienceVolumeLabel));
+
+            settings.Add(BuildDisplaySetting());
+
+            settings.Add(ToggleSetting("精简动画", "立即揭晓牌面、骰子、轮盘和转轴结果。",
+                () => controller.SetAnimations(!controller.CompactAnimations), "toggle-animations", out toggleAnimationsBtn));
+            settings.Add(ToggleSetting("显示规则提示", "在游戏桌下方显示简要规则和玩法入口。",
+                () => controller.SetShowTips(!controller.ShowTips), "toggle-tips", out toggleTipsBtn));
+            settings.Add(ToggleSetting("AI 策略助手", "显示选注或当前行动的期望收益与建议。",
+                () => controller.SetShowAdvisor(!controller.ShowAdvisor), "toggle-advisor", out toggleAdvisorBtn));
+            var odds = ToggleSetting("赔率与概率", "显示本桌派彩、命中概率和动态结算说明。",
+                () => controller.SetShowOdds(!controller.ShowOdds), "toggle-odds", out toggleOddsBtn);
             odds.AddToClassList("setting-last");
             settings.Add(odds);
             body.Add(settings);
 
             var about = Box("about-panel");
             about.Add(Txt("澳门雅局 · v" + CasinoController.Version, "history-title"));
-            about.Add(Txt("每次启动从 10,000 QM 币和空白记录开始。商店以模拟美元定价。", "rule-paragraph"));
+            about.Add(Txt("每次启动从 10,000 QM 币和空白记录开始。商店以模拟美元定价，实际扣款 USD 0.00。", "rule-paragraph"));
             body.Add(about);
+
+            RefreshSettings();
         }
 
-        private static VisualElement Setting(string title, string description, bool enabled, Action<bool> apply, string name)
+        private VisualElement BuildDisplaySetting()
+        {
+            var row = Box("setting-row");
+            var copy = Box("setting-copy");
+            copy.Add(Txt("窗口与分辨率", "setting-title"));
+            copy.Add(Txt("切换窗口模式或无边框全屏，并选择目标显示分辨率。", "setting-description"));
+            row.Add(copy);
+
+            var controls = Box("setting-display-controls");
+            var labels = CasinoController.SupportedResolutions.Select(r => r.Label).ToList();
+            resolutionDropdown = new DropdownField(labels, 0)
+            {
+                name = "dropdown-resolution",
+                tooltip = "选择分辨率"
+            };
+            resolutionDropdown.AddToClassList("bet-group");
+            resolutionDropdown.AddToClassList("setting-resolution");
+            resolutionDropdown.RegisterValueChangedCallback(evt =>
+            {
+                var found = CasinoController.SupportedResolutions.FirstOrDefault(r => r.Label == evt.newValue);
+                if (found.Width > 0)
+                    controller.SetDisplayMode(found.Width, found.Height, controller.Fullscreen);
+            });
+            controls.Add(resolutionDropdown);
+
+            toggleFullscreenBtn = Btn(string.Empty,
+                () => controller.SetDisplayMode(controller.ResolutionWidth, controller.ResolutionHeight, !controller.Fullscreen),
+                "setting-toggle", "toggle-fullscreen");
+            controls.Add(toggleFullscreenBtn);
+            row.Add(controls);
+            return row;
+        }
+
+        private static VisualElement VolumeSetting(string title, string description, float initial, Action<float> apply,
+            string sliderName, out Slider slider, out Label valueLabel)
         {
             var row = Box("setting-row");
             var copy = Box("setting-copy");
             copy.Add(Txt(title, "setting-title"));
             copy.Add(Txt(description, "setting-description"));
             row.Add(copy);
-            var button = Btn(enabled ? "已开启" : "已关闭", () => apply(!enabled), "setting-toggle", name);
-            button.EnableInClassList("choice-selected", enabled);
+
+            var right = Box("setting-slider-wrap");
+            var s = new Slider(0f, 1f)
+            {
+                name = sliderName,
+                value = initial
+            };
+            s.AddToClassList("setting-slider");
+            var pct = Txt(FormatPercent(initial), "setting-slider-value");
+            pct.name = sliderName + "-value";
+            s.RegisterValueChangedCallback(evt =>
+            {
+                pct.text = FormatPercent(evt.newValue);
+                apply(evt.newValue);
+            });
+            right.Add(s);
+            right.Add(pct);
+            row.Add(right);
+
+            slider = s;
+            valueLabel = pct;
+            return row;
+        }
+
+        private static VisualElement ToggleSetting(string title, string description, Action toggle, string name, out Button button)
+        {
+            var row = Box("setting-row");
+            var copy = Box("setting-copy");
+            copy.Add(Txt(title, "setting-title"));
+            copy.Add(Txt(description, "setting-description"));
+            row.Add(copy);
+            button = Btn(string.Empty, toggle, "setting-toggle", name);
             button.tooltip = title;
             row.Add(button);
             return row;
         }
+
+        private void RefreshSettings()
+        {
+            UpdateToggleBtn(toggleAnimationsBtn, controller.CompactAnimations);
+            UpdateToggleBtn(toggleTipsBtn, controller.ShowTips);
+            UpdateToggleBtn(toggleAdvisorBtn, controller.ShowAdvisor);
+            UpdateToggleBtn(toggleOddsBtn, controller.ShowOdds);
+
+            if (toggleFullscreenBtn != null)
+            {
+                toggleFullscreenBtn.text = controller.Fullscreen ? "全屏显示" : "窗口模式";
+                toggleFullscreenBtn.EnableInClassList("choice-selected", controller.Fullscreen);
+            }
+
+            if (resolutionDropdown != null)
+            {
+                var match = CasinoController.SupportedResolutions.FirstOrDefault(
+                    r => r.Width == controller.ResolutionWidth && r.Height == controller.ResolutionHeight);
+                string label = match.Width > 0 ? match.Label : $"{controller.ResolutionWidth} × {controller.ResolutionHeight}";
+                if (!resolutionDropdown.choices.Contains(label))
+                    resolutionDropdown.choices.Add(label);
+                resolutionDropdown.SetValueWithoutNotify(label);
+            }
+
+            if (masterVolumeSlider != null)
+            {
+                masterVolumeSlider.SetValueWithoutNotify(controller.MasterVolume);
+                masterVolumeLabel.text = FormatPercent(controller.MasterVolume);
+            }
+            if (sfxVolumeSlider != null)
+            {
+                sfxVolumeSlider.SetValueWithoutNotify(controller.SfxVolume);
+                sfxVolumeLabel.text = FormatPercent(controller.SfxVolume);
+            }
+            if (ambienceVolumeSlider != null)
+            {
+                ambienceVolumeSlider.SetValueWithoutNotify(controller.AmbienceVolume);
+                ambienceVolumeLabel.text = FormatPercent(controller.AmbienceVolume);
+            }
+        }
+
+        private static void UpdateToggleBtn(Button btn, bool enabled)
+        {
+            if (btn == null)
+                return;
+            btn.text = enabled ? "已开启" : "已关闭";
+            btn.EnableInClassList("choice-selected", enabled);
+        }
+
+        private static string FormatPercent(float v) => Mathf.RoundToInt(Mathf.Clamp01(v) * 100f) + "%";
     }
 }

@@ -22,6 +22,18 @@ namespace Casino
         private readonly Dictionary<CasinoPatron, (VisualElement Row, Label Status, Label Funds, Label Performance, Label Activity)> focusRows =
             new Dictionary<CasinoPatron, (VisualElement, Label, Label, Label, Label)>();
 
+        private void ResetFocusReferences()
+        {
+            focusProfit = null;
+            focusBreakdown = null;
+            focusQueueHeader = null;
+            focusCount = null;
+            focusEmpty = null;
+            focusRoster = null;
+            focusQueueCards.Clear();
+            focusRows.Clear();
+        }
+
         private void BuildFocus(VisualElement page)
         {
             CasinoFloor floor = controller.Floor;

@@ -19,7 +19,9 @@ internal static class RuleTests
             ("BlackjackSplitDoubleSurrender", TestBlackjackRules),
             ("SicBoRouletteSlotsHouseEdge", TestHouseGamesAndEdge),
             ("FloorNoticesReliefProfitBreakdown", TestFloorNoticesAndAccounting),
-            ("FloorPopulationQueuesAndPlayerPriority", TestFloorQueuesAndPopulation)
+            ("FloorPopulationQueuesAndPlayerPriority", TestFloorQueuesAndPopulation),
+            ("MacauRoadmapsBeadBigRoadAndHotCold", TestMacauRoadmaps),
+            ("ChipRackFeltRefundAndLiveFloorRoadmaps", TestChipRackAndLiveFloorRoadmaps)
         };
 
         foreach (var (name, run) in suites)
@@ -324,5 +326,133 @@ internal static class RuleTests
         for (int i = 0; i < 40; i++)
             floor.Tick(time += 0.5, compact: true);
         Require(floor.Tables.All(t => t.Guests.Count == 0), "Departed patrons remained seated after rounds ended.");
+    }
+
+    private static void TestMacauRoadmaps()
+    {
+        Require(typeof(TableRoadmap).Assembly == typeof(CasinoRules).Assembly &&
+                !typeof(TableRoadmap).Assembly.GetReferencedAssemblies().Any(a => a.Name.StartsWith("UnityEngine", StringComparison.Ordinal)),
+            "TableRoadmap must live alongside CasinoRules with zero UnityEngine references.");
+
+        // 1. Baccarat Bead Plate & Big Road (opening tie, 8-streak Banker dragon tail, embedded tie, Player streak)
+        var bacRoadmap = new TableRoadmap(GameKind.Baccarat);
+        bacRoadmap.RecordBaccarat(BaccaratBet.Tie, 6);
+        for (int i = 0; i < 8; i++)
+            bacRoadmap.RecordBaccarat(BaccaratBet.Banker, 8, bankerPair: i == 0, playerPair: i == 2);
+        bacRoadmap.RecordBaccarat(BaccaratBet.Tie, 7);
+        bacRoadmap.RecordBaccarat(BaccaratBet.Player, 9);
+        bacRoadmap.RecordBaccarat(BaccaratBet.Player, 7);
+
+        Require(bacRoadmap.TotalRecorded == 12 && bacRoadmap.BankerWins == 8 && bacRoadmap.PlayerWins == 2 &&
+                bacRoadmap.Ties == 2 && bacRoadmap.BankerPairs == 1 && bacRoadmap.PlayerPairs == 1,
+            "Baccarat roadmap tallies mismatch.");
+
+        BeadPlateCell[,] bead = bacRoadmap.BuildBeadPlate(8, 6);
+        Require(bead[0, 0].Side == RoadmapSide.Tie && bead[0, 1].Side == RoadmapSide.Banker && bead[0, 1].BankerPair &&
+                bead[0, 3].PlayerPair && bead[1, 0].Side == RoadmapSide.Banker && bead[1, 5].Side == RoadmapSide.Player,
+            "Bead Plate did not fill top-to-bottom, left-to-right with pair markers.");
+
+        BigRoadCell[,] big = bacRoadmap.BuildBigRoad(14, 6);
+        // Opening tie attaches to first Banker at (0,0); 8 Bankers fill (0,0)..(0,5) then Dragon Tail turns right to (1,5) and (2,5)!
+        Require(big[0, 0].Side == RoadmapSide.Banker && big[0, 0].TieCount == 1 &&
+                big[0, 5].Side == RoadmapSide.Banker &&
+                big[1, 5].Side == RoadmapSide.Banker &&
+                big[2, 5].Side == RoadmapSide.Banker && big[2, 5].TieCount == 1 &&
+                big[1, 0].Side == RoadmapSide.Player && big[1, 1].Side == RoadmapSide.Player,
+            "Big Road failed tie accumulation or Dragon Tail L-turn placement.");
+
+        // 2. Fan-Tan Bead Plate & Big Road
+        var fanRoadmap = new TableRoadmap(GameKind.FanTan);
+        foreach (int rem in new[] { 3, 3, 1, 4, 4, 4, 2 })
+            fanRoadmap.RecordFanTan(rem);
+        Require(fanRoadmap.Fan1Count == 1 && fanRoadmap.Fan2Count == 1 && fanRoadmap.Fan3Count == 2 && fanRoadmap.Fan4Count == 3,
+            "Fan-Tan counts mismatch.");
+        BigRoadCell[,] fanBig = fanRoadmap.BuildBigRoad(10, 6);
+        Require(fanBig[0, 0].Side == RoadmapSide.Fan3 && fanBig[0, 1].Side == RoadmapSide.Fan3 &&
+                fanBig[1, 0].Side == RoadmapSide.Fan1 &&
+                fanBig[2, 0].Side == RoadmapSide.Fan4 && fanBig[2, 2].Side == RoadmapSide.Fan4 &&
+                fanBig[3, 0].Side == RoadmapSide.Fan2,
+            "Fan-Tan Big Road columns mismatch.");
+
+        // 3. Roulette 20-spin trend strip & hot/cold numbers
+        var rlRoadmap = new TableRoadmap(GameKind.Roulette);
+        for (int i = 0; i < 25; i++)
+            rlRoadmap.RecordRoulette(i % 5 == 0 ? 17 : i == 1 ? 0 : (i % 18) + 1);
+        var recentRl = rlRoadmap.GetRecentRoulette(20);
+        Require(recentRl.Count == 20 && rlRoadmap.TotalRecorded == 25 &&
+                rlRoadmap.RouletteZeroCount == 1 &&
+                rlRoadmap.RouletteRedCount + rlRoadmap.RouletteBlackCount + rlRoadmap.RouletteZeroCount == 25,
+            "Roulette 20-round strip or color counts mismatch.");
+        Require(rlRoadmap.GetRouletteHotNumbers(4)[0].Key == 17 && rlRoadmap.GetRouletteColdNumbers(4)[0].Count == 0,
+            "Roulette hot/cold statistics mismatch.");
+
+        // 4. Sic Bo 20-roll trend strip & hot/cold faces/totals
+        var sbRoadmap = new TableRoadmap(GameKind.SicBo);
+        for (int i = 0; i < 24; i++)
+        {
+            if (i % 6 == 0) sbRoadmap.RecordSicBo(6, 6, 6);
+            else if (i % 2 == 0) sbRoadmap.RecordSicBo(6, 5, 4);
+            else sbRoadmap.RecordSicBo(1, 2, 3);
+        }
+        var recentSb = sbRoadmap.GetRecentSicBo(20);
+        Require(recentSb.Count == 20 && sbRoadmap.SicBoTripleCount == 4 &&
+                sbRoadmap.SicBoBigCount + sbRoadmap.SicBoSmallCount + sbRoadmap.SicBoTripleCount == 24 &&
+                sbRoadmap.GetSicBoHotFaces(3)[0].Key == 6,
+            "Sic Bo 20-round strip or hot/cold faces mismatch.");
+    }
+
+    private static void TestChipRackAndLiveFloorRoadmaps()
+    {
+        Require(WagerLimits.ChipRack.SequenceEqual(new[] { 10, 50, 100, 500, 1000, 5000, 25000 }) &&
+                !WagerLimits.IsPlaque(1000) && WagerLimits.IsPlaque(5000) && WagerLimits.IsPlaque(25000),
+            "Macau chip rack denominations or VIP plaque threshold mismatch.");
+        Require(WagerLimits.DecomposeChips(31660, 8).SequenceEqual(new[] { 25000, 5000, 1000, 500, 100, 50, 10 }),
+            "Chip stack decomposition mismatch.");
+
+        var extra = new AdditionalCasinoRules(new Random(2027));
+        bool sawPoint = false;
+        for (int i = 0; i < 40; i++)
+        {
+            var craps = extra.Start(GameKind.Craps, 50m, "Pass");
+            if (craps.Result == null)
+            {
+                Require(craps.CrapsPoint is 4 or 5 or 6 or 8 or 9 or 10, "Active Craps round must expose established point 4/5/6/8/9/10.");
+                sawPoint = true;
+                while (craps.Result == null)
+                    craps.Act("Roll");
+            }
+        }
+        Require(sawPoint, "Expected at least one established Craps point.");
+
+        var fanTan = extra.Start(GameKind.FanTan, 20m, "2:0");
+        int expectedRem = fanTan.FanTanTotalBeads % 4 == 0 ? 4 : fanTan.FanTanTotalBeads % 4;
+        Require(fanTan.FanTanTotalBeads >= 24 && fanTan.FanTanTotalBeads < 104 && fanTan.FanTanRemainder == expectedRem,
+            "Fan-Tan total jade beads did not reconcile with remainder.");
+
+        // Communal table ticket merging, partial/full right-click chip refund, staggered AI bets, and live floor roadmaps
+        var floor = new CasinoFloor(909);
+        for (int t = 1; t <= 120; t++)
+            floor.Tick(t * 0.4, compact: true);
+
+        foreach (GameKind kind in new[] { GameKind.Baccarat, GameKind.FanTan, GameKind.Roulette, GameKind.SicBo })
+        {
+            int recorded = floor.Tables.Where(tb => tb.Game == kind).Sum(tb => tb.Roadmap.TotalRecorded);
+            Require(recorded > 0, $"Floor tables for {kind} did not record settled rounds into TableRoadmap.");
+        }
+
+        CasinoTable bacTable = floor.Tables.First(tb => tb.Game == GameKind.Baccarat);
+        bacTable.Held = true;
+        double now = 60.0;
+        while (!bacTable.CanBet(now))
+            floor.Tick(now += 0.3, compact: true);
+        var bet1 = new HouseBet(300, "庄", BaccaratBet.Banker, null, null, null);
+        var bet2 = new HouseBet(200, "庄", BaccaratBet.Banker, null, null, null);
+        Require(bacTable.PlacePlayerBet(bet1, now) && bacTable.PlacePlayerBet(bet2, now) &&
+                bacTable.PlayerTickets.Count == 1 && bacTable.PlayerReserved == 500m,
+            "Same-spot player bets should merge cleanly.");
+        Require(bacTable.RefundPlayerBet("Banker", 200, now) == 200 && bacTable.PlayerReserved == 300m,
+            "Partial chip refund above minimum failed.");
+        Require(bacTable.RefundPlayerBet("Banker", 200, now) == 300 && bacTable.PlayerReserved == 0m && bacTable.PlayerTickets.Count == 0,
+            "Refund dropping below table minimum must remove the entire sub-minimum bet.");
     }
 }

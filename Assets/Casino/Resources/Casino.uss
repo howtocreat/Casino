@@ -2365,3 +2365,746 @@
 }
 
 
+
+/* === 1.7.0 Vector Playing Cards, Macau Chip Rack, Interactive Felt, Roadmaps & Audio Settings === */
+.page-content {
+    flex-shrink: 0;
+}
+
+.playing-card {
+    position: relative;
+    border-width: 0;
+    background-color: transparent;
+}
+
+.playing-card.poker-empty-card {
+    border-width: 1px;
+    border-color: #4f6a58;
+    background-color: #162e24;
+    border-radius: 5px;
+}
+
+.vector-card-corner {
+    position: absolute;
+    font-size: 11px;
+    -unity-font-style: bold;
+    color: #1d2b26;
+}
+
+.card-red .vector-card-corner {
+    color: #9e2a31;
+}
+
+.vector-card-corner-top {
+    left: 6px;
+    top: 4px;
+}
+
+.vector-card-corner-bottom {
+    right: 6px;
+    bottom: 4px;
+    rotate: 180deg;
+}
+
+.floor-hand .vector-card-corner,
+.poker-seat .vector-card-corner {
+    font-size: 9px;
+    left: 4px;
+    top: 2px;
+}
+
+.vector-card-monogram {
+    color: #f2d69e;
+    font-size: 14px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+.floor-hand .vector-card-monogram,
+.poker-seat .vector-card-monogram {
+    font-size: 10px;
+}
+
+/* Macau Chip Rack & VIP Plaques */
+.macau-chip-rack {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 8px 6px 4px;
+    background-color: #0b1613;
+    border-width: 1px;
+    border-color: #54472f;
+    border-radius: 7px;
+}
+
+.casino .rack-token {
+    align-items: center;
+    justify-content: center;
+    margin: 0 5px 5px 0;
+    padding: 2px;
+    border-width: 2px;
+    border-color: transparent;
+    background-color: transparent;
+}
+
+.casino .rack-chip {
+    width: 42px;
+    height: 42px;
+    border-radius: 21px;
+}
+
+.casino .rack-plaque {
+    width: 68px;
+    height: 38px;
+    border-radius: 6px;
+}
+
+.casino .rack-token:hover {
+    border-color: #bd985a;
+}
+
+.casino .rack-token.choice-selected {
+    border-color: #f2d69e;
+    background-color: rgba(189, 152, 90, 0.20);
+}
+
+.chip-graphic-round {
+    width: 36px;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+}
+
+.chip-graphic-plaque {
+    width: 62px;
+    height: 32px;
+    align-items: center;
+    justify-content: center;
+}
+
+.chip-graphic-round.chip-graphic-mini {
+    width: 13px;
+    height: 13px;
+}
+
+.chip-graphic-plaque.chip-graphic-mini {
+    width: 18px;
+    height: 11px;
+}
+
+.chip-graphic-label {
+    color: #fbf0dc;
+    font-size: 10px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+.wager-quick-row {
+    flex-direction: row;
+    justify-content: space-between;
+    margin-top: 7px;
+}
+
+.casino .wager-quick-btn {
+    width: 48.5%;
+    height: 33px;
+    font-size: 12px;
+}
+
+/* Interactive Central Felt Layouts */
+.interactive-felt {
+    margin-top: 12px;
+    padding: 10px 11px;
+    background-color: #0b1613;
+    border-width: 1px;
+    border-color: #bd985a;
+    border-radius: 9px;
+}
+
+.felt-hint {
+    color: #b7c4b5;
+    font-size: 11px;
+    margin-bottom: 7px;
+    -unity-text-align: middle-center;
+    white-space: normal;
+}
+
+.felt-row {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: stretch;
+    margin-bottom: 5px;
+}
+
+.felt-row-tall {
+    min-height: 70px;
+}
+
+.felt-cell {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 48px;
+    margin: 0 2px;
+    padding: 5px 4px;
+    align-items: center;
+    justify-content: center;
+    background-color: #10261f;
+    border-width: 1px;
+    border-color: #5b6d55;
+    border-radius: 5px;
+}
+
+.felt-cell:hover {
+    border-color: #e8c689;
+    background-color: #18362b;
+}
+
+.felt-cell.choice-selected {
+    border-color: #bd985a;
+    background-color: #263322;
+}
+
+.felt-cell.choice-recommended {
+    border-bottom-width: 2px;
+    border-bottom-color: #f2d69e;
+}
+
+.felt-cell-title {
+    color: #f4e9d4;
+    font-size: 12px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    white-space: normal;
+}
+
+.felt-cell-rate {
+    color: #d6b679;
+    font-size: 10px;
+    margin-top: 2px;
+    -unity-text-align: middle-center;
+}
+
+.felt-main-banker {
+    background-color: #2c1b1d;
+    border-color: #8c554c;
+}
+
+.felt-main-player {
+    background-color: #152836;
+    border-color: #4c6f88;
+}
+
+.felt-tie {
+    background-color: #143325;
+    border-color: #548367;
+}
+
+/* Felt Chip Stacks (Player + Live AI Guests) */
+.felt-spot-chips {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    margin-top: 3px;
+}
+
+.felt-chip-stack {
+    flex-direction: row;
+    align-items: center;
+    padding: 1px 4px;
+    margin: 1px 2px;
+    border-radius: 8px;
+    border-width: 1px;
+}
+
+.felt-chip-player {
+    background-color: rgba(45, 36, 18, 0.90);
+    border-color: #e8c689;
+}
+
+.felt-chip-guest {
+    background-color: rgba(15, 36, 30, 0.88);
+    border-color: #7ea38e;
+}
+
+.felt-chip-tokens {
+    flex-direction: column;
+    align-items: center;
+    margin-right: 3px;
+}
+
+.felt-chip-badge {
+    font-size: 9px;
+    -unity-font-style: bold;
+}
+
+.felt-chip-badge-player {
+    color: #f6dca6;
+}
+
+.felt-chip-badge-guest {
+    color: #bfe0cb;
+}
+
+/* Single-Zero Roulette Interactive Matrix */
+.roulette-board-top {
+    flex-direction: row;
+    align-items: stretch;
+    margin-bottom: 5px;
+}
+
+.roulette-number-matrix {
+    flex-grow: 1;
+    flex-direction: row;
+    align-items: stretch;
+    min-height: 118px;
+}
+
+.roulette-zero-cell {
+    flex-grow: 0;
+    flex-basis: 7.7%;
+    min-width: 34px;
+    background-color: #1e4b35;
+    border-color: #6a9978;
+}
+
+.roulette-twelve-cols {
+    flex-grow: 1;
+    flex-direction: row;
+    align-items: stretch;
+}
+
+.roulette-col {
+    flex-grow: 1;
+    flex-basis: 0;
+    justify-content: space-between;
+}
+
+.roulette-num-cell {
+    min-height: 36px;
+    margin: 1px;
+    padding: 2px 1px;
+}
+
+.roulette-cell-red,
+.roulette-outside-red {
+    background-color: #5e262b;
+    border-color: #8f4c50;
+}
+
+.roulette-cell-black,
+.roulette-outside-black {
+    background-color: #182321;
+    border-color: #495a54;
+}
+
+.felt-cell.felt-covered {
+    background-color: #5c4b28;
+    border-color: #f6dca6;
+}
+
+.roulette-columns-side {
+    width: 48px;
+    margin-left: 3px;
+    justify-content: space-between;
+}
+
+.roulette-side-cell {
+    min-height: 36px;
+    margin: 1px 0;
+    padding: 2px;
+}
+
+.roulette-inside-summary {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 2px;
+}
+
+.roulette-multi-chip {
+    flex-grow: 0;
+    flex-basis: auto;
+    min-height: 28px;
+    padding: 2px 7px;
+    margin: 2px 4px 0 0;
+}
+
+/* Sic Bo Felt */
+.felt-sicbo-wing {
+    min-height: 56px;
+    background-color: #152e25;
+}
+
+.felt-sicbo-triple {
+    min-height: 56px;
+    background-color: #36271d;
+    border-color: #9e7b49;
+}
+
+.felt-sicbo-mini,
+.felt-sicbo-total,
+.felt-sicbo-face {
+    min-height: 40px;
+    padding: 3px 2px;
+}
+
+/* Craps Point Boxes & ON/OFF Puck */
+.craps-puck-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 7px;
+}
+
+.craps-puck {
+    min-width: 58px;
+    height: 28px;
+    padding: 0 10px;
+    margin-right: 10px;
+    border-radius: 14px;
+    border-width: 2px;
+    border-color: #7d8981;
+    background-color: #1a211f;
+    color: #c5cfc8;
+    font-size: 11px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+.craps-puck.craps-puck-on {
+    background-color: #f5ead2;
+    border-color: #bd985a;
+    color: #1f1a10;
+}
+
+.craps-point-box {
+    min-height: 52px;
+    background-color: #132c23;
+}
+
+.craps-point-box.craps-point-active {
+    border-width: 2px;
+    border-color: #f5dca4;
+    background-color: #38311d;
+}
+
+/* Fan-Tan Silver Cup & 4-by-4 White Jade Beads */
+.fantan-cup-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+}
+
+.fantan-cup {
+    width: 82px;
+    height: 66px;
+    margin-right: 14px;
+}
+
+.fantan-cup.fantan-cup-lifted {
+    translate: 0 -8px;
+    rotate: -12deg;
+}
+
+.fantan-jade-board {
+    align-items: center;
+}
+
+.fantan-groups-host {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 440px;
+    margin-bottom: 6px;
+}
+
+.fantan-four-group {
+    flex-direction: row;
+    padding: 3px 5px;
+    margin: 2px 3px;
+    background-color: #132d23;
+    border-width: 1px;
+    border-color: #466151;
+    border-radius: 5px;
+}
+
+.fantan-jade-mini {
+    width: 10px;
+    height: 10px;
+    margin: 0 1.5px;
+    border-radius: 5px;
+    background-color: #dfe4d8;
+    border-width: 1px;
+    border-color: #9cb09e;
+}
+
+.fantan-more-groups {
+    color: #a7b7a9;
+    font-size: 11px;
+    margin-left: 4px;
+    align-self: center;
+}
+
+.fantan-bead {
+    width: 30px;
+    height: 30px;
+    margin: 2px 5px;
+    border-radius: 15px;
+    background-color: #24382f;
+    border-width: 1px;
+    border-color: #556c5d;
+}
+
+.fantan-bead.active {
+    background-color: #f4f1e6;
+    border-width: 2px;
+    border-color: #bd985a;
+}
+
+.fantan-center-plaque {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 48px;
+    margin: 0 2px;
+    align-items: center;
+    justify-content: center;
+    background-color: #1f281c;
+    border-width: 1px;
+    border-color: #bd985a;
+    border-radius: 5px;
+}
+
+.fantan-center-title {
+    color: #e8c689;
+    font-size: 15px;
+    -unity-font-style: bold;
+}
+
+/* Macau Roadmaps (Bead Plate, Big Road, 20-Round Strip & Hot/Cold) */
+.roadmap-panel {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background-color: #0b1613;
+    border-width: 1px;
+    border-color: #5e5339;
+    border-radius: 8px;
+}
+
+.floor-roadmap-wrap {
+    padding: 0 12px 12px;
+}
+
+.roadmap-header {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 7px;
+}
+
+.roadmap-title {
+    color: #e8c689;
+    font-size: 12px;
+    -unity-font-style: bold;
+}
+
+.roadmap-stats {
+    color: #b7c5b8;
+    font-size: 11px;
+    white-space: normal;
+}
+
+.roadmap-roads {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+}
+
+.roadmap-subbox {
+    margin-right: 8px;
+    margin-bottom: 4px;
+}
+
+.roadmap-subbox-grow {
+    flex-grow: 1;
+    margin-right: 0;
+}
+
+.roadmap-caption {
+    color: #93a696;
+    font-size: 10px;
+    margin-bottom: 3px;
+}
+
+.roadmap-grid {
+    flex-direction: row;
+    background-color: #10211c;
+    border-width: 1px;
+    border-color: #364b3f;
+    padding: 1px;
+}
+
+.roadmap-col {
+    flex-direction: column;
+}
+
+.roadmap-cell {
+    width: 20px;
+    height: 20px;
+    position: relative;
+    align-items: center;
+    justify-content: center;
+    border-right-width: 1px;
+    border-bottom-width: 1px;
+    border-color: #22352c;
+}
+
+.bead-marker {
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    font-size: 9px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    color: #fbf3e4;
+}
+
+.bead-marker.road-banker { background-color: #9e3036; }
+.bead-marker.road-player { background-color: #295b8f; }
+.bead-marker.road-tie { background-color: #2c7a51; }
+.bead-marker.road-gold { background-color: #a87f38; color: #19150c; }
+
+.pair-dot {
+    position: absolute;
+    width: 5px;
+    height: 5px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: #0b1613;
+}
+
+.pair-dot-banker {
+    top: 1px;
+    left: 1px;
+    background-color: #e05258;
+}
+
+.pair-dot-player {
+    bottom: 1px;
+    right: 1px;
+    background-color: #5499e8;
+}
+
+.bigroad-ring {
+    width: 15px;
+    height: 15px;
+    border-radius: 8px;
+    border-width: 2px;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+}
+
+.bigroad-ring.road-banker { border-color: #cf464d; }
+.bigroad-ring.road-player { border-color: #4686cc; }
+.bigroad-ring.road-tie { border-color: #42a66f; }
+.bigroad-ring.road-gold { border-color: #dfc07c; }
+
+.bigroad-text {
+    font-size: 8px;
+    -unity-font-style: bold;
+    color: #e8dfd0;
+    -unity-text-align: middle-center;
+}
+
+.bigroad-tie-slash {
+    position: absolute;
+    width: 13px;
+    height: 2px;
+    background-color: #4ec982;
+    rotate: -45deg;
+}
+
+.roadmap-strip {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+
+.roadmap-badge {
+    min-width: 25px;
+    height: 22px;
+    margin: 0 3px 3px 0;
+    padding: 0 4px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: #3a4f43;
+    background-color: #152821;
+    color: #efe5d0;
+    font-size: 10px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+.roadmap-badge.badge-red { background-color: #6c282e; border-color: #a45157; }
+.roadmap-badge.badge-black { background-color: #1b2423; border-color: #536661; }
+.roadmap-badge.badge-green { background-color: #1f573a; border-color: #5ca17b; }
+.roadmap-badge.badge-empty { color: #5f7366; background-color: #101d18; }
+.roadmap-badge.badge-latest { border-width: 2px; border-color: #f2d69e; }
+
+.roadmap-hotcold {
+    color: #d6cbb4;
+    font-size: 11px;
+    white-space: normal;
+}
+
+/* Settings Volume Sliders & Display Mode */
+.setting-slider-wrap {
+    flex-direction: row;
+    align-items: center;
+    min-width: 230px;
+    justify-content: flex-end;
+}
+
+.casino .setting-slider {
+    width: 170px;
+    margin: 0 10px 0 0;
+}
+
+.casino .setting-slider .unity-base-slider__tracker {
+    height: 6px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: #564a32;
+    background-color: #0b1613;
+}
+
+.casino .setting-slider .unity-base-slider__dragger {
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: #f2d69e;
+    background-color: #bd985a;
+}
+
+.setting-slider-value {
+    min-width: 42px;
+    color: var(--gold-light);
+    font-size: 13px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-right;
+}
+
+.setting-display-controls {
+    flex-direction: row;
+    align-items: center;
+}
+
+.casino .setting-resolution {
+    width: 142px;
+    margin: 0 8px 0 0;
+}

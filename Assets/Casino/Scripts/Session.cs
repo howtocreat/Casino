@@ -51,6 +51,12 @@ namespace Casino
             public bool showTips = true;
             public bool showAdvisor = true;
             public bool showOdds = true;
+            public float masterVolume = 0.80f;
+            public float sfxVolume = 0.85f;
+            public float ambienceVolume = 0.40f;
+            public bool fullscreen;
+            public int resolutionWidth = 1440;
+            public int resolutionHeight = 900;
         }
 
         [Serializable]
@@ -85,6 +91,12 @@ namespace Casino
         internal bool ShowTips => preferences.showTips;
         internal bool ShowAdvisor => preferences.showAdvisor;
         internal bool ShowOdds => preferences.showOdds;
+        internal float MasterVolume => Mathf.Clamp01(preferences.masterVolume);
+        internal float SfxVolume => Mathf.Clamp01(preferences.sfxVolume);
+        internal float AmbienceVolume => Mathf.Clamp01(preferences.ambienceVolume);
+        internal bool Fullscreen => preferences.fullscreen;
+        internal int ResolutionWidth => preferences.resolutionWidth >= 800 ? preferences.resolutionWidth : 1440;
+        internal int ResolutionHeight => preferences.resolutionHeight >= 600 ? preferences.resolutionHeight : 900;
         internal IReadOnlyList<RoundRecord> Rounds => rounds;
         internal decimal NetProfit { get; private set; }
         internal decimal TotalWagered { get; private set; }
@@ -100,6 +112,14 @@ namespace Casino
             preferences = ReadPreferences(preferencesPath) ??
                 ReadPreferences(Path.Combine(directory, "session.json")) ??
                 ReadPreferences(Path.Combine(directory, "session.json.bak")) ?? new Preferences();
+            preferences.masterVolume = Mathf.Clamp01(preferences.masterVolume);
+            preferences.sfxVolume = Mathf.Clamp01(preferences.sfxVolume);
+            preferences.ambienceVolume = Mathf.Clamp01(preferences.ambienceVolume);
+            if (preferences.resolutionWidth < 800 || preferences.resolutionHeight < 600)
+            {
+                preferences.resolutionWidth = 1440;
+                preferences.resolutionHeight = 900;
+            }
         }
 
         internal void Credit(decimal coins)
@@ -129,6 +149,35 @@ namespace Casino
         internal void SetShowOdds(bool show)
         {
             preferences.showOdds = show;
+            SavePreferences();
+        }
+
+        internal void SetMasterVolume(float volume)
+        {
+            preferences.masterVolume = Mathf.Clamp01(volume);
+            SavePreferences();
+        }
+
+        internal void SetSfxVolume(float volume)
+        {
+            preferences.sfxVolume = Mathf.Clamp01(volume);
+            SavePreferences();
+        }
+
+        internal void SetAmbienceVolume(float volume)
+        {
+            preferences.ambienceVolume = Mathf.Clamp01(volume);
+            SavePreferences();
+        }
+
+        internal void SetDisplayMode(int width, int height, bool fullscreen)
+        {
+            if (width >= 800 && height >= 600)
+            {
+                preferences.resolutionWidth = width;
+                preferences.resolutionHeight = height;
+            }
+            preferences.fullscreen = fullscreen;
             SavePreferences();
         }
 

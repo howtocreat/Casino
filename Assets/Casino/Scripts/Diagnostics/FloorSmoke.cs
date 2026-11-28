@@ -17,7 +17,8 @@ namespace Casino
             TestEntry();
             TestPokerEntry();
             TestFocusControlsAndResume();
-            UnityEngine.Debug.Log("CASINO_FLOOR_SMOKE PASS: 86 tables/machines (20 slots, 7 per house game, 10 Hold'em), immediate broke-patron relief, Focus queue overview & most-played round counts, permanent 3s notice bar, 0..1.5x patron capacity, and manual next-hand Hold'em.");
+            TestIncrementalUiFeltRoadmapsAndSettings();
+            UnityEngine.Debug.Log("CASINO_FLOOR_SMOKE PASS: 1.7.0 verified — incremental UI, procedural audio safe degradation, Macau chip rack & VIP plaques, vector cards, interactive felt & Roulette border highlights, Craps puck, Fan-Tan silver cup & jade beads, Macau roadmaps, settings persistence, and all 1.6.2 floor/Hold'em invariants.");
         }
 
         private static void Require(bool condition, string message)
@@ -30,6 +31,7 @@ namespace Casino
         {
             Require(typeof(CasinoRules).Assembly.GetName().Name == "Casino.Core" &&
                     typeof(CasinoFloor).Assembly.GetName().Name == "Casino.Core" &&
+                    typeof(TableRoadmap).Assembly.GetName().Name == "Casino.Core" &&
                     !typeof(CasinoRules).Assembly.GetReferencedAssemblies().Any(a => a.Name.StartsWith("UnityEngine", StringComparison.Ordinal)),
                 "Casino.Core must be a separate engine-free assembly.");
 
@@ -466,6 +468,176 @@ namespace Casino
                 restarted.ResumeSavedSession();
                 Require(restarted.Balance == Session.StartingChips + Session.GiftChips && !restarted.CanResumeSession,
                     "ResumeSavedSession did not restore saved QM balance.");
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, true);
+            }
+        }
+
+        private static void TestIncrementalUiFeltRoadmapsAndSettings()
+        {
+            string directory = Path.Combine(Directory.GetCurrentDirectory(), "Logs", "v170-smoke-" + Guid.NewGuid().ToString("N"));
+            var root = new VisualElement();
+            try
+            {
+                using var game = new CasinoController(null, directory, 170);
+                game.SetAnimations(true);
+                var view = new CasinoView(root, game);
+                game.Changed += view.Render;
+                view.Render();
+
+                // 1. Store 8-tier USD 0.00 simulated top-up & 777 gift code preserved
+                Require(CasinoController.Version == "1.7.0" && CasinoController.Packs.Count == 8, "Expected v1.7.0 and 8 QM store packs.");
+                VisualElement persistentHeader = root[0];
+                VisualElement persistentTicker = root[1];
+                game.Navigate(CasinoPage.Store);
+                Require(root.Q("shop-pack-qm-10000") != null, "Store 8th pack missing.");
+                game.SelectPack("qm-10000");
+                game.ConfirmCheckout();
+                Require(game.Balance == 30_000m && root.Q("shop-receipt") != null, "USD 0.00 simulated checkout failed.");
+                game.Navigate(CasinoPage.Lobby);
+                game.Redeem("777");
+                Require(game.Balance == 30_777m, "777 promo code failed.");
+                Require(ReferenceEquals(persistentHeader, root[0]) && ReferenceEquals(persistentTicker, root[1]),
+                    "Persistent shell was destroyed across page navigation.");
+
+                // 2. Spectator roadmaps on Casino Floor
+                CasinoTable bacTable = game.Floor.Tables.First(t => t.Game == GameKind.Baccarat);
+                double time = 0;
+                for (int i = 0; i < 30; i++)
+                    game.TickFloor(time += 0.4);
+                game.ObserveTable(bacTable);
+                Require(root.Q<RoadmapWidget>("table-roadmap") != null &&
+                        root.Q("roadmap-bead-plate") != null &&
+                        root.Q("roadmap-big-road") != null,
+                    "Floor spectator view is missing Macau Bead Plate and Big Road.");
+
+                // 3. Same-page incremental refresh (zero root.Clear / zero button recreation) + Chip Rack + Plaque Audio + Felt Left/Right click + Repeat/Double
+                game.JoinObservedTable();
+                while ((!game.CanPlay || game.SeatedTable != bacTable) && time < 45)
+                    game.TickFloor(time += 0.25);
+                Require(game.SeatedTable == bacTable && game.CanPlay, "Could not enter open Baccarat betting window.");
+
+                Button chip100 = root.Q<Button>("chip-rack-100");
+                Button plaque5000 = root.Q<Button>("chip-rack-5000");
+                Button plaque25000 = root.Q<Button>("chip-rack-25000");
+                Button betBankerBtn = root.Q<Button>("bet-banker");
+                Button playBtn = root.Q<Button>("table-play");
+                VisualElement bacFelt = root.Q("baccarat-felt");
+                RoadmapWidget tableRoad = root.Q<RoadmapWidget>("table-roadmap");
+                Require(chip100 != null && plaque5000 != null && plaque25000 != null && betBankerBtn != null &&
+                        playBtn != null && bacFelt != null && tableRoad != null &&
+                        root.Query<VectorPlayingCard>().ToList().Count >= 4,
+                    "Baccarat table is missing Macau chip rack, plaques, felt, roadmap, or vector playing cards.");
+
+                game.SelectBet("Banker");
+                game.SelectChip(500);
+                Require(game.Audio.LastCue == CasinoSoundCue.ChipClink, "Ceramic chip selection did not trigger ChipClink.");
+                game.SelectChip(5000);
+                Require(game.Audio.LastCue == CasinoSoundCue.PlaqueThud, "VIP 5,000 plaque did not trigger PlaqueThud.");
+                game.SetShowAdvisor(true);
+                game.SetShowOdds(true);
+                game.TickFloor(time += 0.25);
+
+                Require(ReferenceEquals(persistentHeader, root[0]) &&
+                        ReferenceEquals(chip100, root.Q<Button>("chip-rack-100")) &&
+                        ReferenceEquals(plaque5000, root.Q<Button>("chip-rack-5000")) &&
+                        ReferenceEquals(betBankerBtn, root.Q<Button>("bet-banker")) &&
+                        ReferenceEquals(playBtn, root.Q<Button>("table-play")) &&
+                        ReferenceEquals(bacFelt, root.Q("baccarat-felt")) &&
+                        ReferenceEquals(tableRoad, root.Q<RoadmapWidget>("table-roadmap")),
+                    "Same-page updates recreated UI elements instead of performing incremental refresh.");
+
+                decimal balBeforeFelt = game.Balance;
+                game.PlaceBaccaratFelt(BaccaratBet.Banker); // +5,000
+                game.SelectChip(1000);
+                game.PlaceBaccaratFelt(BaccaratBet.Banker); // +1,000 => 6,000
+                Require(game.Balance == balBeforeFelt - 6000m && bacTable.PlayerReserved == 6000m,
+                    "Left-click on felt did not stack chips accurately.");
+                game.RefundBaccaratFelt(BaccaratBet.Banker); // -1,000 => 5,000
+                Require(game.Balance == balBeforeFelt - 5000m && bacTable.PlayerReserved == 5000m &&
+                        game.Audio.LastCue == CasinoSoundCue.ChipRefund,
+                    "Right-click on felt did not refund selected chip denomination.");
+
+                int roundsBefore = game.RoundsPlayed;
+                while (game.RoundsPlayed == roundsBefore && time < 70)
+                    game.TickFloor(time += 0.25);
+                Require(game.RoundsPlayed == roundsBefore + 1 && bacTable.Roadmap.TotalRecorded > 0,
+                    "Baccarat shared round did not settle and update roadmap.");
+
+                while (!game.CanPlay && time < 90)
+                    game.TickFloor(time += 0.25);
+                Require(game.CanRepeatLastBet, "RepeatLastBet should be available on the next open window.");
+                game.RepeatLastBet();
+                Require(bacTable.PlayerReserved == 5000m, "RepeatLastBet did not restore previous round's 5,000 bet.");
+                Require(game.CanDoubleWager, "DoubleWager should be available.");
+                game.DoubleWager();
+                Require(bacTable.PlayerReserved == 10_000m, "DoubleWager did not double placed felt chips to 10,000.");
+                bacTable.ClearPlayerBets(time);
+
+                // 4. Single-Zero Roulette border/intersection resolver & hover highlight
+                var straight0 = CasinoView.ResolveRouletteGridPoint(0.02f, 0.5f);
+                var splitZero2 = CasinoView.ResolveRouletteGridPoint(1f / 13f, 0.5f);
+                var trio012 = CasinoView.ResolveRouletteGridPoint(1f / 13f, 2f / 3f);
+                float col1SeamX = 1f / 13f + (12f / 13f) * (1f / 12f);
+                var corner1245 = CasinoView.ResolveRouletteGridPoint(col1SeamX, 2f / 3f);
+                var sixLine1To6 = CasinoView.ResolveRouletteGridPoint(col1SeamX, 0.96f);
+                Require(straight0.Kind == RouletteBet.Straight && straight0.Numbers[0] == 0 &&
+                        splitZero2.Kind == RouletteBet.Split && splitZero2.Numbers.SequenceEqual(new[] { 0, 2 }) &&
+                        trio012.Kind == RouletteBet.Street && trio012.Numbers.SequenceEqual(new[] { 0, 1, 2 }) &&
+                        corner1245.Kind == RouletteBet.Corner && corner1245.Numbers.SequenceEqual(new[] { 1, 2, 4, 5 }) &&
+                        sixLine1To6.Kind == RouletteBet.SixLine && sixLine1To6.Numbers.Count == 6,
+                    "Roulette 0-36 border/intersection resolver failed.");
+
+                CasinoTable rlTable = game.Floor.Tables.First(t => t.Game == GameKind.Roulette);
+                game.ObserveTable(rlTable);
+                game.JoinObservedTable();
+                while (game.SeatedTable != rlTable && time < 110)
+                    game.TickFloor(time += 0.25);
+                Require(root.Q("roulette-felt-grid") != null && root.Q("roadmap-trend-strip") != null && root.Q("roadmap-hot-cold") != null,
+                    "Roulette table is missing interactive 0-36 felt grid or 20-round trend/hot-cold roadmap.");
+
+                // 5. Craps point bar & ON/OFF puck + Fan-Tan silver cup & jade beads
+                CasinoTable crapsTable = game.Floor.Tables.First(t => t.Game == GameKind.Craps);
+                game.ObserveTable(crapsTable);
+                game.JoinObservedTable();
+                while (game.SeatedTable != crapsTable && time < 130)
+                    game.TickFloor(time += 0.25);
+                Require(root.Q<Label>("craps-puck")?.text == "OFF" && root.Q("craps-point-6") != null && root.Q("craps-point-8") != null,
+                    "Craps table is missing 4/5/6/8/9/10 point bar or OFF puck.");
+
+                CasinoTable fanTable = game.Floor.Tables.First(t => t.Game == GameKind.FanTan);
+                game.ObserveTable(fanTable);
+                game.JoinObservedTable();
+                while (game.SeatedTable != fanTable && time < 150)
+                    game.TickFloor(time += 0.25);
+                Require(root.Q<FanTanSilverCup>() != null && root.Q("fantan-felt") != null && root.Q("roadmap-big-road") != null,
+                    "Fan-Tan table is missing Silver Cup, interactive felt, or Big Road.");
+
+                // 6. Settings volume sliders & display resolution/fullscreen persistence to preferences.json
+                game.Navigate(CasinoPage.Settings);
+                Require(root.Q<Slider>("slider-master-volume") != null &&
+                        root.Q<Slider>("slider-sfx-volume") != null &&
+                        root.Q<Slider>("slider-ambience-volume") != null &&
+                        root.Q<DropdownField>("dropdown-resolution") != null &&
+                        root.Q<Button>("toggle-fullscreen") != null,
+                    "Settings page is missing audio sliders or resolution/fullscreen controls.");
+
+                game.SetMasterVolume(0.62f);
+                game.SetSfxVolume(0.74f);
+                game.SetAmbienceVolume(0.28f);
+                game.SetDisplayMode(1920, 1080, true);
+
+                using var reloaded = new CasinoController(null, directory, 171);
+                Require(Math.Abs(reloaded.MasterVolume - 0.62f) < 0.001f &&
+                        Math.Abs(reloaded.SfxVolume - 0.74f) < 0.001f &&
+                        Math.Abs(reloaded.AmbienceVolume - 0.28f) < 0.001f &&
+                        reloaded.ResolutionWidth == 1920 &&
+                        reloaded.ResolutionHeight == 1080 &&
+                        reloaded.Fullscreen,
+                    "Audio volumes and windowed/fullscreen resolution were not persisted to preferences.json.");
             }
             finally
             {

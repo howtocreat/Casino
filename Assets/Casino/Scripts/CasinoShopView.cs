@@ -10,29 +10,78 @@ namespace Casino
         private const string NoCharge = "USD 0.00";
         private const string MockCard = "测试信用卡 · •••• 4242";
 
+        private VisualElement storeContentHost;
+        private int mountedStoreStep = -1;
+        private string mountedPackId;
+        private Button cardMethodButton;
+        private Button walletMethodButton;
+        private Label checkoutPaymentSummaryValue;
+
+        private void ResetStoreReferences()
+        {
+            storeContentHost = null;
+            mountedStoreStep = -1;
+            mountedPackId = null;
+            cardMethodButton = null;
+            walletMethodButton = null;
+            checkoutPaymentSummaryValue = null;
+        }
+
         private void BuildStore(VisualElement body)
         {
-            var pack = controller.CheckoutPack;
-            bool completed = !string.IsNullOrWhiteSpace(controller.ReceiptId);
-            if (completed && pack != null)
+            storeContentHost = Box("store-content-host");
+            body.Add(storeContentHost);
+            RefreshStore();
+        }
+
+        private void RefreshStore()
+        {
+            if (storeContentHost == null)
+                return;
+
+            QmPack pack = controller.CheckoutPack;
+            bool completed = !string.IsNullOrWhiteSpace(controller.ReceiptId) && pack != null;
+            int step = completed ? 2 : pack != null ? 1 : 0;
+            string packId = pack?.Id;
+
+            if (mountedStoreStep == step && mountedPackId == packId)
             {
-                BuildStoreReceipt(body, pack);
+                if (step == 1)
+                {
+                    cardMethodButton?.EnableInClassList("choice-selected", controller.PaymentMethod == CheckoutMethod.TestCard);
+                    walletMethodButton?.EnableInClassList("choice-selected", controller.PaymentMethod == CheckoutMethod.TestWallet);
+                    if (checkoutPaymentSummaryValue != null)
+                        checkoutPaymentSummaryValue.text = PaymentName(controller.PaymentMethod);
+                }
                 return;
             }
 
-            if (pack != null)
+            mountedStoreStep = step;
+            mountedPackId = packId;
+            cardMethodButton = null;
+            walletMethodButton = null;
+            checkoutPaymentSummaryValue = null;
+            storeContentHost.Clear();
+
+            if (step == 2)
             {
-                BuildCheckout(body, pack);
+                BuildStoreReceipt(storeContentHost, pack);
                 return;
             }
 
-            body.Add(Heading("QM 币商店", "选购礼包，查看基础币、赠送币和到账总数。", "QM COIN STORE"));
-            body.Add(BuildStoreNotice("模拟商店", "标价为模拟美元金额，实际扣款为 " + NoCharge + "。"));
-            AddStoreFeedback(body);
+            if (step == 1)
+            {
+                BuildCheckout(storeContentHost, pack);
+                return;
+            }
+
+            storeContentHost.Add(Heading("QM 币商店", "选购礼包，查看基础币、赠送币和到账总数。", "QM COIN STORE"));
+            storeContentHost.Add(BuildStoreNotice("模拟商店", "标价为模拟美元金额，实际扣款为 " + NoCharge + "。"));
+            AddStoreFeedback(storeContentHost);
             var grid = Box("shop-grid");
             for (int index = 0; index < CasinoController.Packs.Count; index++)
                 grid.Add(BuildPack(CasinoController.Packs[index], index));
-            body.Add(grid);
+            storeContentHost.Add(grid);
         }
 
         private Button BuildPack(QmPack pack, int index)
@@ -89,10 +138,12 @@ namespace Casino
             methods.Add(Txt("付款方式", "shop-title"));
             methods.Add(Txt("选择一种内置测试方式。", "shop-method-hint"));
             var choices = Box("shop-methods");
-            choices.Add(BuildPaymentMethod(CheckoutMethod.TestCard, "卡", MockCard,
-                "使用预设卡片体验付款授权。", "shop-method-card"));
-            choices.Add(BuildPaymentMethod(CheckoutMethod.TestWallet, "钱", "测试钱包",
-                "使用本地测试钱包体验结账。", "shop-method-wallet"));
+            cardMethodButton = BuildPaymentMethod(CheckoutMethod.TestCard, "卡", MockCard,
+                "使用预设卡片体验付款授权。", "shop-method-card");
+            walletMethodButton = BuildPaymentMethod(CheckoutMethod.TestWallet, "钱", "测试钱包",
+                "使用本地测试钱包体验结账。", "shop-method-wallet");
+            choices.Add(cardMethodButton);
+            choices.Add(walletMethodButton);
             methods.Add(choices);
             methods.Add(Txt("确认支付后，QM 币会发放到当前余额。", "shop-payment-footer"));
             checkout.Add(methods);
@@ -101,7 +152,9 @@ namespace Casino
             summary.Add(Txt("订单摘要", "shop-title"));
             AddPackSummary(summary, pack, "预计到账");
             summary.Add(Box("shop-summary-divider"));
-            summary.Add(ShopSummaryRow("付款方式", PaymentName(controller.PaymentMethod)));
+            var paymentRow = ShopSummaryRow("付款方式", PaymentName(controller.PaymentMethod));
+            checkoutPaymentSummaryValue = paymentRow.Q<Label>(className: "shop-summary-value");
+            summary.Add(paymentRow);
             summary.Add(ShopSummaryRow("模拟应付", UsdAmount(pack.Usd), total: true));
             summary.Add(ShopSummaryRow("实际扣款", NoCharge));
             var actions = Box("shop-actions");
@@ -190,21 +243,15 @@ namespace Casino
 
         private void ChangeStoreStep(Action apply)
         {
-            scroll.scrollOffset = Vector2.zero;
+            if (scroll != null)
+                scroll.scrollOffset = Vector2.zero;
             apply();
         }
 
-        private static string PaymentName(CheckoutMethod method)
-        {
-            return method == CheckoutMethod.TestWallet ? "测试钱包" : "测试卡 · 4242";
-        }
+        private static string PaymentName(CheckoutMethod method) =>
+            method == CheckoutMethod.TestWallet ? "测试钱包" : "测试卡 · 4242";
 
-        private static string UsdAmount(decimal amount)
-        {
-            return "USD " + amount.ToString("#,0.00", CultureInfo.InvariantCulture);
-        }
+        private static string UsdAmount(decimal amount) =>
+            "USD " + amount.ToString("#,0.00", CultureInfo.InvariantCulture);
     }
 }
-
-
-

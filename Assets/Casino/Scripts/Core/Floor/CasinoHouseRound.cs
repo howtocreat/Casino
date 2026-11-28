@@ -19,10 +19,16 @@ namespace Casino
         internal readonly TableBet<SicBoBet> SicBo;
         internal readonly TableBet<RouletteBet> Roulette;
         internal readonly TableOption Extra;
+        internal double PlacedAt { get; set; }
+
+        internal string Key => SicBo != null ? SicBo.Kind + "-" + SicBo.Label :
+            Roulette != null ? Roulette.Kind + "-" + Roulette.Label :
+            Extra != null ? Extra.Id : Baccarat.ToString();
 
         internal HouseBet(int amount, string choice, BaccaratBet baccarat, TableBet<SicBoBet> sicBo,
-            TableBet<RouletteBet> roulette, TableOption extra)
+            TableBet<RouletteBet> roulette, TableOption extra, CasinoPatron patron = null)
         {
+            Patron = patron;
             Amount = amount;
             Choice = choice;
             Baccarat = baccarat;
@@ -30,6 +36,9 @@ namespace Casino
             Roulette = roulette;
             Extra = extra;
         }
+
+        internal HouseBet WithAmount(int newAmount) =>
+            new HouseBet(newAmount, Choice, Baccarat, SicBo, Roulette, Extra, Patron) { PlacedAt = PlacedAt };
 
         internal HouseBet(CasinoPatron patron, GameKind game, int minimum, Random random)
         {
@@ -115,18 +124,21 @@ namespace Casino
                 case GameKind.Baccarat:
                     var baccarat = table.Rules.Baccarat(first.Amount, first.Baccarat);
                     table.PublicRound = baccarat;
+                    table.Roadmap.RecordBaccarat(baccarat);
                     table.AddLine($"闲 {Cards(baccarat.PlayerCards)} ／ 庄 {Cards(baccarat.BankerCards)} · {baccarat.PlayerScore}:{baccarat.BankerScore}");
                     Share(bet => baccarat.Profit(bet.Baccarat, bet.Amount), settle);
                     return true;
                 case GameKind.SicBo:
                     var sicbo = table.Rules.SicBo(first.Amount, first.SicBo);
                     table.PublicRound = sicbo;
+                    table.Roadmap.RecordSicBo(sicbo.Dice);
                     table.AddLine($"骰子 {string.Join(" · ", sicbo.Dice)} · {sicbo.Total} 点");
                     Share(bet => sicbo.Profit(bet.SicBo, bet.Amount), settle);
                     return true;
                 case GameKind.Roulette:
                     var roulette = table.Rules.Roulette(first.Amount, first.Roulette);
                     table.PublicRound = roulette;
+                    table.Roadmap.RecordRoulette(roulette.Number);
                     table.AddLine($"落点 {roulette.Number} · {(roulette.Number == 0 ? "绿" : roulette.IsRed ? "红" : "黑")}");
                     Share(bet => roulette.Profit(bet.Roulette, bet.Amount), settle);
                     return true;
@@ -214,7 +226,10 @@ namespace Casino
             if (extra.Result == null)
                 return false;
             if (table.Game == GameKind.FanTan)
+            {
+                table.Roadmap.RecordFanTan(extra.FanTanRemainder);
                 Share(other => FanTanProfit(other, extra.FanTanRemainder), settle);
+            }
             else
                 settle(bet, extra.Result.Profit);
             return true;

@@ -20,6 +20,7 @@ namespace Casino
         private double floorTime;
         private HoldemRound previousSeatHand;
         private bool awaitingNextPokerHand;
+        private int lastVisibleGuestBetCount;
 
         internal event Action FloorChanged;
         internal event Action AnnouncementChanged;
@@ -126,6 +127,7 @@ namespace Casino
             baccaratOdds = null;
             blackjackAdvice = null;
             blackjackOdds = null;
+            lastVisibleGuestBetCount = table.IsCommunal ? table.VisibleGuestBets(FloorTime).Count : 0;
             extraRounds.Clear();
             ActivePage = CasinoFloor.PageFor(table.Game);
             decimal winnings = table.ClaimWinnings();
@@ -160,7 +162,29 @@ namespace Casino
             int records = RoundsPlayed;
             decimal balance = Balance;
             bool recruitingPoker = table?.Poker != null && !awaitingNextPokerHand && PokerHolding > 0;
+            object oldPublicRound = table?.PublicRound;
             Floor.Tick(now, CompactAnimations, recruitingPoker ? table : null);
+            if (table != null && table.IsCommunal)
+            {
+                var visibleGuests = table.VisibleGuestBets(now);
+                if (table.BettingOpen && visibleGuests.Count > lastVisibleGuestBetCount)
+                {
+                    HouseBet latest = visibleGuests[visibleGuests.Count - 1];
+                    Audio.PlayChip(latest.Amount, 0.28f);
+                }
+                lastVisibleGuestBetCount = table.BettingOpen ? visibleGuests.Count : 0;
+
+                if (oldPublicRound == null && table.PublicRound != null)
+                {
+                    Audio.Play(table.Game switch
+                    {
+                        GameKind.Baccarat => CasinoSoundCue.CardDeal,
+                        GameKind.SicBo => CasinoSoundCue.DiceShake,
+                        GameKind.Roulette => CasinoSoundCue.RouletteSpin,
+                        _ => CasinoSoundCue.CardFlip
+                    });
+                }
+            }
             StepSolo(now);
             SettleHoldem(now);
             if (table?.Poker != null && !table.Poker.Running && !awaitingNextPokerHand && PokerHolding > 0 &&
@@ -200,6 +224,7 @@ namespace Casino
             table.SettleSharedPlayer = RecordSharedRound;
             SharedPlayerResult = null;
             TableFeedback = $"本局已下注 {table.PlayerReserved:N0} QM 币";
+            Audio.PlayChip(wager);
             Notify();
         }
 
@@ -207,6 +232,8 @@ namespace Casino
         {
             pendingShared.Remove(table);
             table.SettleSharedPlayer = null;
+            if (table.LastPlayerTickets.Count > 0)
+                lastSharedBets[table.Game] = table.LastPlayerTickets;
             if (SeatedTable == table)
             {
                 SharedPlayerResult = round;
