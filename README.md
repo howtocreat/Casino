@@ -1,6 +1,6 @@
 # Casino
 
-Casino is a 2D, Chinese-language Unity simulation of a Macau-style casino floor. Play the full casino offline or host a 2–8 player Texas Hold'em match on your local network. Casino uses virtual QM chips, and the in-game shop simulates purchases at USD 0.00.
+Casino is a 2D, Chinese-language simulation of a Macau-style casino. **Play Texas Hold'em with 2–8 players over LAN**, or explore the full casino in single-player. Casino uses virtual QM chips, and the in-game shop simulates purchases at USD 0.00.
 
 **Current version** 2.2.1 · **Unity** 6000.6.9f1 · **Desktop build** Windows x64
 
@@ -8,9 +8,16 @@ Casino is a 2D, Chinese-language Unity simulation of a Macau-style casino floor.
 
 [**Download Casino 2.2.1 for Windows x64**](https://github.com/howtocreat/Casino/releases/download/v2.2.1/Casino-2.2.1-Windows-x64.exe) · [Release notes](https://github.com/howtocreat/Casino/releases/tag/v2.2.1)
 
-Double-click the downloaded EXE. The portable package includes the game runtime and prepares it automatically on first launch. To join a friend, run the same version, connect to their local network, and select **多人联机**. The room appears under **附近的德州扑克房间**. You can also use **手动直连** with your friend's LAN IPv4 address and the port displayed in their room.
+Double-click the downloaded EXE. The portable package includes the game runtime and prepares it automatically on first launch. Select **单人畅玩** to enter the solo casino or follow the steps below to join a friend.
 
-If you already have a local build, open the project-root **Casino-Portable.exe**. Single-player starts with 10,000 virtual QM chips and can restore an existing checkpoint from the casino lobby.
+## LAN quick start
+
+1. **Connect to the same local network.** Run **Casino 2.2.1** on every PC. Wi-Fi and Ethernet can share the same router.
+2. **Host a room.** Select **多人联机 → 创建德州房间** and leave the room open while players join.
+3. **Join a room.** On each guest PC, open **多人联机** and choose the host's room under **附近的德州扑克房间**. If discovery does not list it, enter the host's LAN IPv4 address and the port shown in the room under **手动直连**, for example `192.168.1.20:27777`, then select **加入房间**.
+4. **Start the match.** Everyone selects **我已准备**, then the host selects **开始第一手**.
+
+Players on separate networks need a shared virtual LAN. See [LAN table settings and rules](#lan-texas-holdem) for blinds, turn timers, and match extensions.
 
 ![Macau Table Club lobby artwork from Casino](Assets/Casino/Resources/Art/Lobby.png)
 
@@ -25,7 +32,7 @@ New-Item -ItemType Directory -Force .\Logs\ReleaseCheck
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\BuildPortable.ps1 -OutputPath Logs\ReleaseCheck\Casino-Portable.exe
 ```
 
-To test the packaged build, copy **Casino-Portable.exe** into an empty folder and run it. The first launch extracts Unity's runtime to a local cache. For a new release, archive the verified executable and source snapshot under **Versions/<version>/** before replacing the project-root executable. The editor launcher writes its log to **Logs/play-casino.log**.
+To run an existing local build, open the project-root **Casino-Portable.exe**. To test a new package, copy it into an empty folder and run it. The first launch extracts Unity's runtime to a local cache. For a new release, archive the verified executable and source snapshot under **Versions/<version>/** before replacing the project-root executable. The editor launcher writes its log to **Logs/play-casino.log**.
 
 Windows executables, Android test APKs, and local archive ZIPs are stored outside Git. The 2.0.2 Android test build was packaged in landscape mode for ARM64 phones running Android 8.0 or newer. Its APK signature was verified. Device launch remains untested.
 
@@ -42,10 +49,9 @@ On Windows, preferences, checkpoints, achievement progress, and exported records
 
 ## LAN Texas Hold'em
 
-1. Run 2.2.1 on all PCs. On the host, select **多人联机 → 创建德州房间**, configure the buy-in, blinds, optional blind increases, planned hands, and action timer, then apply the settings. Chip inputs accept positive integers such as `1375` and `1,000,000`.
-2. Players on the same IPv4 network can join from **附近的德州扑克房间**. If discovery is unavailable, enter the host's IPv4 address and the TCP port shown in the room. The default port is **27777/TCP**, with **27778/UDP** for discovery.
-3. Everyone selects **我已准备**. The host starts the match and deals each subsequent hand. Click an avatar for that player's name card and six free props. Eight quick phrases are available at the table, including from spectator seats. Props and phrases share a two-second cooldown. **屏蔽整蛊动效** in settings keeps egg, ice-water, and fan interactions as silent text.
-4. When the planned hands end or only one eligible stack remains, the standings show each player's final stack and net result. **发起加赛 +3 局** opens a 15-second vote. Every seated, connected player with chips must agree, and at least two must remain eligible. A player who declines can select **离座观战** and keep their existing stack frozen for the match. The next hand carries forward the stack values, dealer rotation, and blind schedule. **返回房间准备厅** recalls everyone to the same room and lets the host set up a fresh match. When one player holds every chip, the room can start a fresh match.
+- The host configures the buy-in, blinds, optional blind increases, planned hands, and action timer. Chip inputs accept positive integers such as `1375` and `1,000,000`. Room connections default to **27777/TCP**, and discovery uses **27778/UDP**.
+- The host deals each subsequent hand. Click an avatar for that player's name card and six free props. Eight quick phrases are available at the table, including from spectator seats. Props and phrases share a two-second cooldown. **屏蔽整蛊动效** in settings keeps egg, ice-water, and fan interactions as silent text.
+- When the planned hands end or only one eligible stack remains, the standings show each player's final stack and net result. **发起加赛 +3 局** opens a 15-second vote. Every seated, connected player with chips must agree, and at least two must remain eligible. A player who declines can select **离座观战** and keep their existing stack frozen for the match. The next hand carries forward the stack values, dealer rotation, and blind schedule. **返回房间准备厅** recalls everyone to the same room and lets the host set up a fresh match. When one player holds every chip, the room can start a fresh match.
 
 At the table, hover over a physical chip column for denomination and count. When raising is legal, a chip click adds its denomination to the current raise target. The pot presets calculate the increment from the pot after calling. The slider and amount field fine-tune the target, and **加注到** submits it.
 
