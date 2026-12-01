@@ -1,4 +1,4 @@
-# Casino · 澳门雅局
+# Casino
 
 Casino is a 2D, Chinese-language Unity simulation of a Macau-style casino floor. It uses virtual QM chips and runs offline. The in-game shop simulates purchases at USD 0.00.
 
