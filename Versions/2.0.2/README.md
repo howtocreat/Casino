@@ -33,7 +33,12 @@ Local archive: `Casino-2.0.2-Windows-x64.exe` · Local archive: `Casino-2.0.2-so
   - 本地用户数据（`preferences.json`、`checkpoint.json`、`achievements.json`）验收前后 SHA-256 一致。
 - **`Play-Casino.cmd` 实测通过**：自动打开 `Lobby.unity` 并进入 Unity `6000.6.9f1` Play Mode（日志输出 `Casino 2.0.2 floor ready: 86 tables, 30 guests.`）。
 
-Windows 单文件 SHA-256 为 `00E009E4E4737569296E4162557F4D3ABCC760D979940C727DE7FE6BE66CF078`。
+本地原始归档的 Windows 单文件 SHA-256 为 `00E009E4E4737569296E4162557F4D3ABCC760D979940C727DE7FE6BE66CF078`。
+
+## GitHub release
+
+- The public Windows x64 package removes local symbol paths and bundles the existing font license notice. Gameplay remains at 2.0.2. The repackaged EXE reached the lobby from a directory containing only that file, and the existing player data checksums matched before and after launch. [Download the portable EXE](https://github.com/howtocreat/Casino/releases/download/v2.0.2/Casino-2.0.2-Windows-x64-Portable.exe)
+- The public package SHA-256 is `5CF8CA8FA892D9F7C9E3C2D9ED675FCB37377345E42355594776663700DAD1DB`. [GitHub release notes](https://github.com/howtocreat/Casino/releases/tag/v2.0.2)
 
 ## Android package and public source
 

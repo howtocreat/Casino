@@ -2,6 +2,8 @@
 
 Release notes are listed newest first. Archive filenames refer to local files. The available Git tags provide versioned source.
 
+Get the current Windows x64 portable build from the [2.0.2 GitHub release](https://github.com/howtocreat/Casino/releases/tag/v2.0.2).
+
 - [2.0.2](2.0.2/README.md) 横向对比 `1.6.2` 与 `2.0.1` 后，将全屏与界面缩放回退至 `1.6.2` 的 `ScaleWithScreenSize (1440×900, Expand)` 与原生 `Alt + Enter` 无边框全屏，移除显示分辨率切换下拉框与分辨率持久化，全屏直接使用当前桌面原生像素清晰等比渲染。Local archive: `2.0.2/Casino-2.0.2-Windows-x64.exe`
 - [2.0.1](2.0.1/README.md) 修正公共桌多彩门记账、动画预留资金、德州摊牌和离桌对账、待领赢款恢复、部分成就与大路标记，并完善窄屏布局与便携缓存修复。Local archive: `2.0.1/Casino-2.0.1-Windows-x64.exe`
 - [2.0.0](2.0.0/README.md) 2D 完整版第二阶段收官升级：新增 `DealSequencer` 分步发牌与开奖悬念动画（含筹码滑向赢家、精简动画即时跳过与切页离桌安全收尾）、四区 86 桌/台 2D 俱乐部俯视平面导览图、32 项「成就馆」矢量八角黄铜镶玉/黑金勋章系统与 `achievements.json` 独立持久化，以及常驻赌客中文性格标签与「专注」全场实时富豪排名。Local archive: `2.0.0/Casino-2.0.0-Windows-x64.exe`

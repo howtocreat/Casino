@@ -4,7 +4,15 @@ Casino is a 2D, Chinese-language Unity simulation of a Macau-style casino floor.
 
 **Current version** 2.0.2 · **Unity** 6000.6.9f1 · **Desktop build** Windows x64
 
-## Play and develop
+## Download and play
+
+**[Download Casino 2.0.2 for Windows x64](https://github.com/howtocreat/Casino/releases/download/v2.0.2/Casino-2.0.2-Windows-x64-Portable.exe)**
+
+Double-click the downloaded EXE to open the game. It runs as a single portable file and comes with the Unity runtime. Pick a table in the lobby to start with 10,000 virtual QM chips. [Version 2.0.2 release notes](https://github.com/howtocreat/Casino/releases/tag/v2.0.2)
+
+![Macau Table Club lobby artwork from Casino](Assets/Casino/Resources/Art/Lobby.png)
+
+## Build from source
 
 1. Install Unity **6000.6.9f1** through Unity Hub and open this repository's root folder as a project.
 2. In the Unity editor, select **Casino → Play Lobby**. On Windows, double-clicking **Play-Casino.cmd** from the project root also opens the lobby in Play Mode. Set **UNITY_EDITOR_PATH** if Unity is installed in a custom location.
