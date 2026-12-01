@@ -19,6 +19,7 @@ namespace Casino
         private readonly PartyProfileStore profiles;
         private readonly bool backgroundByDefault;
         private PartyProfile profile;
+        private AchievementTracker partyHonors;
         private int slot;
         private double now;
         private VisualElement content;
@@ -44,7 +45,7 @@ namespace Casino
             slot = PartyProfileStore.SlotFromArguments(arguments);
             root.Add(soloRoot);
             root.Add(menuRoot);
-            solo = new CasinoView(soloRoot, controller, ShowMenu);
+            solo = new CasinoView(soloRoot, controller, ShowMenu, () => PartyHonors);
             menuRoot.styleSheets.Add(Resources.Load<StyleSheet>("Casino"));
             menuRoot.AddToClassList("casino");
             menuRoot.AddToClassList("party-shell");
@@ -151,6 +152,8 @@ namespace Casino
 
         private static bool IsSaveError(Exception error) =>
             error is IOException || error is UnauthorizedAccessException || error is SerializationException;
+
+        private AchievementTracker PartyHonors => partyHonors ??= profiles.Honors(slot);
 
         private void OpenLobby()
         {
@@ -281,6 +284,9 @@ namespace Casino
             roomList = null;
             client = new PartyClient(new LanSocketTransport(), profile, host?.OwnerKey);
             client.Result += SaveRecord;
+            client.Honor += PartyHonors.RecordPartyHonor;
+            client.Social += pendingSocial.Enqueue;
+            nextSocialAt = 0;
             Application.runInBackground = true;
             BuildConnecting(address, port);
             client.Connect(address, port, now);
@@ -321,6 +327,7 @@ namespace Casino
                 SetStatus(recordError ?? client.Error);
             }
             UpdateClock();
+            UpdatePartyEffects();
         }
 
         private void SaveRecord(PartyHandRecord record)
@@ -360,6 +367,7 @@ namespace Casino
             discoveryNotice = null;
             localAddress = null;
             roomList = null;
+            pendingSocial.Clear();
             ResetRoom();
             Application.runInBackground = backgroundByDefault;
         }

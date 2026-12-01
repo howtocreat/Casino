@@ -1,3 +1,6 @@
+using System;
+using System.Collections;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.TextCore.Text;
 using UnityEngine.UIElements;
@@ -13,6 +16,7 @@ namespace Casino
         private FontAsset font;
         private CasinoController controller;
         private CasinoMenu menu;
+        private bool testWindow;
 
         internal static void ConfigurePanel(PanelSettings target)
         {
@@ -53,7 +57,11 @@ namespace Casino
             string smoke = CasinoMenu.SmokeMode(arguments);
             string savePath = smoke == null ? Application.persistentDataPath : CasinoMenu.SmokeSavePath(arguments);
             controller = new CasinoController(this, savePath);
-            controller.ApplyDisplayPreferences();
+            testWindow = ReadTestWindow(arguments, out RectInt window) && Application.platform == RuntimePlatform.WindowsPlayer;
+            if (testWindow)
+                StartCoroutine(PlaceTestWindow(window));
+            else
+                controller.ApplyDisplayPreferences();
             menu = new CasinoMenu(document.rootVisualElement, controller, savePath, arguments);
             controller.StartFloor();
             Debug.Log($"Casino {CasinoController.Version} main menu ready.");
@@ -63,7 +71,34 @@ namespace Casino
 
         private void Update() => menu?.Tick(Time.realtimeSinceStartupAsDouble);
 
-        private void LateUpdate() => controller?.SyncFullscreenState();
+        private void LateUpdate()
+        {
+            if (!testWindow)
+                controller?.SyncFullscreenState();
+        }
+
+        private static bool ReadTestWindow(string[] args, out RectInt window)
+        {
+            window = default;
+            int index = Array.IndexOf(args, "-casino-window");
+            if (index < 0 || index + 1 >= args.Length)
+                return false;
+            string[] fields = args[index + 1].Split(',');
+            if (fields.Length != 4 || !fields.All(field => int.TryParse(field, out _)))
+                return false;
+            int[] values = fields.Select(int.Parse).ToArray();
+            window = new RectInt(values[0], values[1], values[2], values[3]);
+            return window.width >= 300 && window.height >= 300;
+        }
+
+        private static IEnumerator PlaceTestWindow(RectInt window)
+        {
+            Screen.SetResolution(window.width, window.height, FullScreenMode.Windowed);
+            yield return new WaitForEndOfFrame();
+            DisplayInfo display = Screen.mainWindowDisplayInfo;
+            yield return Screen.MoveMainWindowTo(in display, window.position);
+            Debug.Log($"Casino test window placed: {Screen.mainWindowPosition}, {Screen.width} x {Screen.height}, {Screen.fullScreenMode}");
+        }
 
         private void OnDestroy()
         {

@@ -52,6 +52,9 @@ namespace Casino
                 RequireSmoke(menuRoot.name == "main-menu", "The floor could not return to the main menu.");
                 Click("main-settings");
                 RequireSmoke(controller.ActivePage == CasinoPage.Settings, "Settings failed to open from the main menu.");
+                bool blocked = controller.BlockPranks;
+                Click("toggle-pranks");
+                RequireSmoke(controller.BlockPranks != blocked, "The prank preference did not toggle.");
                 Click("nav-main-menu");
                 Click("main-achievements");
                 RequireSmoke(controller.ActivePage == CasinoPage.Achievements, "The hall of honors failed to open from the main menu.");
@@ -65,7 +68,10 @@ namespace Casino
             RequireSmoke(slot == (owner ? 7 : 8), "The launcher did not forward the requested profile slot.");
             Click("main-multiplayer");
             if (owner)
+            {
                 Click("lan-host");
+                Debug.Log("CASINO_LAUNCH_SMOKE listening at TCP " + host?.Port);
+            }
             else if (mode == "lan-direct")
                 Click("lan-join");
             else
@@ -80,11 +86,20 @@ namespace Casino
             yield return Until(() => client?.Snapshot?.Seats.Count(seat => seat.Profile != null) == 2, "Two TCP clients did not seat.");
             if (owner)
             {
-                root.Q<TextField>("party-planned-hands").value = "1";
+                root.Q<TextField>("party-planned-hands").value = "2";
+                root.Q<DropdownField>("party-blind-interval").index = 1;
                 Click("party-configure");
             }
 
-            yield return Until(() => client?.Snapshot?.Settings.Hands == 1, "The host's settings did not reach both clients.");
+            yield return Until(() => client?.Snapshot?.Settings.Hands == 2 && client.Snapshot.Settings.BlindInterval == 2,
+                "The host's settings did not reach both clients.");
+            bool flowers = false;
+            bool phrase = false;
+            client.Social += evt =>
+            {
+                flowers |= !evt.Phrase && evt.Value == (int)PartyProp.Flowers && evt.From == 0 && evt.Target == 1;
+                phrase |= evt.Phrase && evt.Value == 2 && evt.From == 1;
+            };
             Click("party-ready");
             if (owner)
             {
@@ -93,29 +108,109 @@ namespace Casino
             }
 
             yield return Until(() => client?.Snapshot?.Phase == PartyPhase.Playing, "The first hand failed to deal.");
+            RequireSmoke(root.Query<VisualElement>(className: "party-ring-seat").ToList().Count == 8 &&
+                root.Q(className: "party-table-heading") != null,
+                "The eight-seat ring or blind header was not present.");
+
             if (owner)
-                yield return CaptureSmoke("lan-table");
-            int actedRevision = -1;
-            double actionDeadline = Time.realtimeSinceStartupAsDouble + 16;
-            while (client?.Snapshot?.Phase == PartyPhase.Playing && Time.realtimeSinceStartupAsDouble < actionDeadline)
             {
-                PartySnapshot state = client.Snapshot;
-                RequireSmoke(state.Seats.Where(seat => seat.Hole != null).Select(seat => seat.Seat).SequenceEqual(new[] { state.Me }),
-                    "A hidden opposing card arrived before showdown.");
-                if (state.Turn == state.Me && state.Revision != actedRevision)
+                yield return CaptureSmoke("lan-table");
+                RequireSmoke(client.Snapshot.Me == 0 && root.Q<Slider>("party-raise-slider") != null, "Host raise controls are missing.");
+                var amount = root.Q<TextField>("party-raise-amount");
+                string minimum = amount.value;
+                var chip = root.Query<Button>(className: "party-bet-chip").First();
+                Click(chip.name);
+                RequireSmoke(long.Parse(amount.value) > long.Parse(minimum), "Clicking a denomination did not stack the wager.");
+                Click("party-all-in");
+                RequireSmoke(long.Parse(amount.value) == client.Snapshot.MaximumRaiseTo, "All-in sizing disagrees with the legal maximum.");
+                Click("party-seat-1");
+                RequireSmoke(root.Q<Label>(className: "party-card-stats")?.text == "此玩家隐藏了战绩。", "Guest private career appeared in the name card.");
+                yield return CaptureSmoke("lan-card");
+                Click("party-prop-0");
+            }
+            else
+                Click("party-phrase-2");
+
+            yield return Until(() => flowers && phrase && partyEffects.Q<Label>(className: "party-effect-bubble") != null,
+                "Both clients did not receive and mount the synchronized prop and phrase.");
+            if (owner)
+                yield return CaptureSmoke("lan-social");
+
+            for (int hand = 1; hand <= 5; hand++)
+            {
+                int expectedHand = hand;
+                yield return Until(() => client.Snapshot.Hand == expectedHand && client.Snapshot.Phase == PartyPhase.Playing,
+                    "A new hand did not reach both clients.");
+                if (hand == 3)
                 {
-                    actedRevision = state.Revision;
-                    Click(state.ToCall > 0 ? "party-call" : "party-check");
+                    PartySnapshot continued = client.Snapshot;
+                    RequireSmoke(continued.PlannedHands == 5 && continued.Button == 0 &&
+                        continued.BlindLevel == 2 && continued.SmallBlind == 38 && continued.BigBlind == 75 &&
+                        continued.Seats.Sum(seat => seat.Stack) + continued.Pot == 10_000 &&
+                        blink?.text.StartsWith("涨盲", StringComparison.Ordinal) == true,
+                        "The extra game did not preserve the dealer, chips, and automatic blind counter.");
+                    if (owner)
+                        yield return CaptureSmoke("lan-blinds-up");
                 }
-                yield return null;
+
+                int actedRevision = -1;
+                double actionDeadline = Time.realtimeSinceStartupAsDouble + 12;
+                while (client.Snapshot.Phase == PartyPhase.Playing && Time.realtimeSinceStartupAsDouble < actionDeadline)
+                {
+                    PartySnapshot state = client.Snapshot;
+                    RequireSmoke(state.Seats.Where(seat => seat.Hole != null).Select(seat => seat.Seat).SequenceEqual(new[] { state.Me }),
+                        "A hidden opposing card arrived before showdown.");
+                    if (state.Turn == state.Me && state.Revision != actedRevision)
+                    {
+                        actedRevision = state.Revision;
+                        Click(state.ToCall > 0 ? "party-call" : "party-check");
+                    }
+                    yield return null;
+                }
+
+                PartySnapshot settled = client.Snapshot;
+                RequireSmoke(settled.Phase != PartyPhase.Playing && settled.Showdown && settled.Board.Length == 5 &&
+                    settled.Seats.Sum(seat => seat.Stack) == 10_000 && settled.Pot == settled.Pots.Sum(pot => pot.Amount) &&
+                    profile.Recent.Any(record => record.Id.EndsWith("-" + expectedHand, StringComparison.Ordinal) && record.Board.Length == 5),
+                    "The TCP hand did not reach a zero-rake showdown with a saved hand record.");
+
+                if (hand == 2)
+                {
+                    RequireSmoke(settled.Phase == PartyPhase.Finished && PartyHonors.IsUnlocked("lan_FirstMatch") &&
+                        settled.Standings.Length == 2, "Settlement ledger or first-match medal was missing.");
+                    if (owner)
+                    {
+                        Click("party-vote-yes");
+                        yield return Until(() => client.Snapshot.VoteSeconds >= 0, "The host's vote did not open.");
+                        yield return CaptureSmoke("lan-vote");
+                    }
+                    else
+                    {
+                        yield return Until(() => client.Snapshot.VoteSeconds >= 0 && client.Snapshot.Seats[0].Vote == PartyVote.Yes,
+                            "The guest did not see the host's vote.");
+                        yield return new WaitForSecondsRealtime(1.1f);
+                        Click("party-vote-yes");
+                    }
+                }
+                else if (hand < 5 && owner)
+                {
+                    yield return new WaitForSecondsRealtime(.4f);
+                    Click("party-next");
+                }
             }
 
-            PartySnapshot final = client?.Snapshot;
-            RequireSmoke(final?.Phase == PartyPhase.Finished && final.Showdown && final.Board.Length == 5 &&
-                final.Seats.Sum(seat => seat.Stack) == 10_000 && final.Pot == final.Pots.Sum(pot => pot.Amount) &&
-                profile.Recent.Any(record => record.Id.EndsWith("-1", StringComparison.Ordinal) && record.Board.Length == 5),
-                "The TCP match did not reach a zero-rake showdown with a saved hand record.");
-            ReportSmoke(mode + ", 2 real TCP clients, showdown, history and 10,000 conserved chips");
+            RequireSmoke(PartyHonors.GetStatus("lan_Extension").Progress == 1, "An accepted extension was not credited once.");
+            if (owner)
+            {
+                yield return CaptureSmoke("lan-settlement");
+                yield return new WaitForSecondsRealtime(.6f);
+                Click("party-return-room");
+                Click("party-confirm-return");
+            }
+            yield return Until(() => client.Snapshot.Phase == PartyPhase.Waiting && client.Snapshot.Hand == 0 &&
+                client.Snapshot.Seats.Count(seat => seat.Profile != null && seat.Connected && !seat.Ready) == 2,
+                "Clients did not return to the same ready room.");
+            ReportSmoke(mode + ", 2 TCP clients, social effects, +3 vote, blind rise, achievements, room return and 10,000 conserved chips");
             // Give the other executable time to consume its final snapshot before the host closes.
             yield return new WaitForSecondsRealtime(1);
             FinishSmoke();

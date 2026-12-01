@@ -61,6 +61,13 @@ namespace Casino
         public string GiftFeedback { get; private set; } = string.Empty;
         public string TableFeedback { get; private set; } = string.Empty;
         public bool CompactAnimations => session.CompactAnimations;
+        public bool BlockPranks => session.BlockPranks;
+
+        public void SetBlockPranks(bool block)
+        {
+            session.SetBlockPranks(block);
+            Notify();
+        }
         public bool ShowTips => session.ShowTips;
         public float MasterVolume => session.MasterVolume;
         public float SfxVolume => session.SfxVolume;

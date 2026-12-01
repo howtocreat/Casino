@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -554,6 +555,8 @@ namespace Casino
         private bool? honorUnlockedFilter;
         private bool confirmResetHonors;
         private int lastHonorsRevision = -1;
+        private AchievementTracker lastPartyHonorTracker;
+        private int lastPartyHonorsRevision = -1;
 
         private Label honorsOverallTitle;
         private VisualElement honorsOverallFill;
@@ -632,7 +635,7 @@ namespace Casino
 
         private void BuildAchievements(VisualElement page)
         {
-            page.Add(Heading("成就馆", "八角黄铜镶玉与黑金勋章殿堂 · 铭刻牌艺壮举与赌场生态百态（独立持久化于 achievements.json）。", "HALL OF HONORS"));
+            page.Add(Heading("成就馆", "单人荣誉在本机共用，联机雅局勋章随当前名片档案保存。", "HALL OF HONORS"));
 
             // 1. Master progress & 4-tier medal summary
             var hero = Box("honors-summary-panel");
@@ -721,7 +724,7 @@ namespace Casino
             filterWrap.Add(stateTabs);
             page.Add(filterWrap);
 
-            // 3. All 32 Medal Cards (mounted once, filtered/updated incrementally in place!)
+            // Medal cards remain mounted while filters and progress update.
             honorsGridHost = Box("honors-grid");
             honorsGridHost.name = "honors-grid";
             honorCards.Clear();
@@ -839,6 +842,7 @@ namespace Casino
                 return;
 
             AchievementTracker tracker = controller.Achievements;
+            AchievementTracker lanTracker = partyHonors?.Invoke() ?? tracker;
             foreach (var kv in honorFilterButtons)
             {
                 bool active = kv.Key switch
@@ -848,6 +852,7 @@ namespace Casino
                     "cat-1" => honorCategoryFilter == AchievementCategory.ChipLegend,
                     "cat-2" => honorCategoryFilter == AchievementCategory.MacauConnoisseur,
                     "cat-3" => honorCategoryFilter == AchievementCategory.ClubChronicles,
+                    "cat-4" => honorCategoryFilter == AchievementCategory.LanParty,
                     "state-all" => !honorUnlockedFilter.HasValue,
                     "state-unlocked" => honorUnlockedFilter == true,
                     "state-locked" => honorUnlockedFilter == false,
@@ -856,11 +861,14 @@ namespace Casino
                 kv.Value.EnableInClassList("choice-selected", active);
             }
 
-            if (lastHonorsRevision == tracker.Revision)
+            if (lastHonorsRevision == tracker.Revision && lastPartyHonorTracker == lanTracker &&
+                lastPartyHonorsRevision == lanTracker.Revision)
                 return;
             lastHonorsRevision = tracker.Revision;
+            lastPartyHonorTracker = lanTracker;
+            lastPartyHonorsRevision = lanTracker.Revision;
 
-            int unlockedTotal = tracker.UnlockedCount;
+            int unlockedTotal = AchievementTracker.Catalog.Count(IsUnlocked);
             int allTotal = tracker.TotalCount;
             float masterRatio = allTotal > 0 ? (float)unlockedTotal / allTotal : 0f;
             if (honorsOverallTitle != null)
@@ -869,7 +877,7 @@ namespace Casino
                 honorsOverallFill.style.width = Length.Percent(masterRatio * 100f);
 
             foreach (var kv in honorTierCounts)
-                kv.Value.text = $"{tracker.UnlockedInTier(kv.Key)} / {tracker.TotalInTier(kv.Key)} 枚";
+                kv.Value.text = $"{AchievementTracker.Catalog.Count(def => def.Tier == kv.Key && IsUnlocked(def))} / {tracker.TotalInTier(kv.Key)} 枚";
 
             int visibleCount = 0;
             foreach (AchievementDefinition def in AchievementTracker.Catalog)
@@ -877,7 +885,7 @@ namespace Casino
                 if (!honorCards.TryGetValue(def.Id, out HonorCardRefs ui))
                     continue;
 
-                AchievementStatus st = tracker.GetStatus(def.Id);
+                AchievementStatus st = TrackerFor(def).GetStatus(def.Id);
                 bool matchesCat = !honorCategoryFilter.HasValue || def.Category == honorCategoryFilter.Value;
                 bool matchesState = !honorUnlockedFilter.HasValue || st.Unlocked == honorUnlockedFilter.Value;
                 bool show = matchesCat && matchesState;
@@ -893,6 +901,9 @@ namespace Casino
                 ui.ProgressText.text = $"进度 {st.ClampedProgress.ToString("#,0", CultureInfo.InvariantCulture)} / {def.Target.ToString("#,0", CultureInfo.InvariantCulture)} {def.Unit}";
                 ui.TimeText.text = st.Unlocked ? $"达成于 {st.FormattedUnlockedLocalTime}" : "暗金浮雕 · 待解锁";
             }
+
+            AchievementTracker TrackerFor(AchievementDefinition def) => def.Category == AchievementCategory.LanParty ? lanTracker : tracker;
+            bool IsUnlocked(AchievementDefinition def) => TrackerFor(def).IsUnlocked(def.Id);
 
             if (honorsEmptyLabel != null)
                 honorsEmptyLabel.style.display = visibleCount == 0 ? DisplayStyle.Flex : DisplayStyle.None;

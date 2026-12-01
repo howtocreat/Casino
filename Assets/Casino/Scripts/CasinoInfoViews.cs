@@ -12,6 +12,7 @@ namespace Casino
     {
         private VisualElement recordsContentHost;
         private Button toggleAnimationsBtn;
+        private Button togglePranksBtn;
         private Button toggleTipsBtn;
         private Button toggleAdvisorBtn;
         private Button toggleOddsBtn;
@@ -27,6 +28,7 @@ namespace Casino
         {
             recordsContentHost = null;
             toggleAnimationsBtn = null;
+            togglePranksBtn = null;
             toggleTipsBtn = null;
             toggleAdvisorBtn = null;
             toggleOddsBtn = null;
@@ -228,6 +230,8 @@ namespace Casino
                 () => controller.SetFullscreen(!controller.Fullscreen), "toggle-fullscreen", out toggleFullscreenBtn));
             settings.Add(ToggleSetting("精简动画", "立即揭晓牌面、骰子、轮盘和转轴结果。",
                 () => controller.SetAnimations(!controller.CompactAnimations), "toggle-animations", out toggleAnimationsBtn));
+            settings.Add(ToggleSetting("屏蔽整蛊动效", "将联机牌桌的鸡蛋、冰水和折扇改为无声文字提示。",
+                () => controller.SetBlockPranks(!controller.BlockPranks), "toggle-pranks", out togglePranksBtn));
             settings.Add(ToggleSetting("显示规则提示", "在游戏桌下方显示简要规则和玩法入口。",
                 () => controller.SetShowTips(!controller.ShowTips), "toggle-tips", out toggleTipsBtn));
             settings.Add(ToggleSetting("AI 策略助手", "显示选注或当前行动的期望收益与建议。",
@@ -297,6 +301,7 @@ namespace Casino
         {
             UpdateToggleBtn(toggleFullscreenBtn, controller.Fullscreen);
             UpdateToggleBtn(toggleAnimationsBtn, controller.CompactAnimations);
+            UpdateToggleBtn(togglePranksBtn, controller.BlockPranks);
             UpdateToggleBtn(toggleTipsBtn, controller.ShowTips);
             UpdateToggleBtn(toggleAdvisorBtn, controller.ShowAdvisor);
             UpdateToggleBtn(toggleOddsBtn, controller.ShowOdds);

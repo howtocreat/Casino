@@ -34,7 +34,9 @@ namespace Casino
             nickname.AddToClassList("party-field");
             fields.Add(nickname);
 
-            var titles = AchievementTracker.Catalog.Where(definition => controller.Achievements.IsUnlocked(definition.Id)).ToList();
+            var titles = AchievementTracker.Catalog.Where(definition =>
+                (definition.Category == AchievementCategory.LanParty ? PartyHonors : controller.Achievements)
+                    .IsUnlocked(definition.Id)).ToList();
             var storedTitle = AchievementTracker.Catalog.FirstOrDefault(definition => definition.Id == profile.Title);
             if (storedTitle != null && !titles.Contains(storedTitle))
                 titles.Add(storedTitle);
@@ -144,6 +146,7 @@ namespace Casino
             }
             slot = selected;
             profile = null;
+            partyHonors = null;
             OpenProfile();
         }
 

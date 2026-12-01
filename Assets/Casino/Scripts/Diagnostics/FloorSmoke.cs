@@ -833,8 +833,8 @@ namespace Casino
                 // 6. Hall of Honors UI, persistence across restart in achievements.json, and Two-Step Debug Reset
                 game.Navigate(CasinoPage.Achievements);
                 Require(root.Q("honors-grid") != null &&
-                        root.Q("honors-grid").Query<AchievementMedalGraphic>().ToList().Count == 32 &&
-                        root.Query<AchievementMedalGraphic>().ToList().Count >= 36 &&
+                        root.Q("honors-grid").Query<AchievementMedalGraphic>().ToList().Count == AchievementTracker.Catalog.Count &&
+                        root.Q("honor-cat-4") != null &&
                         File.Exists(Path.Combine(directory, "achievements.json")),
                     "Hall of Honors did not render all vector medals or save achievements.json.");
 

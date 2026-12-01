@@ -20,7 +20,14 @@ namespace Casino
         SlotStop2 = 10,
         SlotStop3 = 11,
         WinChord = 12,
-        HonorUnlock = 13
+        HonorUnlock = 13,
+        BlindsUp,
+        PartyFlowers,
+        PartyCoffee,
+        PartyChampagne,
+        PartyEgg,
+        PartyIce,
+        PartyFan
     }
 
     /// <summary>
@@ -236,7 +243,32 @@ namespace Casino
             clips[CasinoSoundCue.SlotStop3] = BuildClip("SlotStop3", 0.18f, (t, n) => SynthesizeSlotStop(t, 329.63f));
             clips[CasinoSoundCue.WinChord] = BuildClip("WinChord", 1.05f, SynthesizeWinChord);
             clips[CasinoSoundCue.HonorUnlock] = BuildClip("HonorUnlock", 1.28f, SynthesizeHonorUnlock);
+            clips[CasinoSoundCue.BlindsUp] = BuildClip("BlindsUp", 1.05f, (t, n) =>
+                Resonance(t, 587.33f, 4) + Resonance(t - .15f, 783.99f, 5) + Resonance(t - .30f, 1174.66f, 6));
+            clips[CasinoSoundCue.PartyFlowers] = BuildClip("PartyFlowers", .85f, (t, n) =>
+                Resonance(t, 523.25f, 11) + Resonance(t - .075f, 659.25f, 10) + Resonance(t - .15f, 783.99f, 12));
+            clips[CasinoSoundCue.PartyCoffee] = BuildClip("PartyCoffee", .44f, (t, n) =>
+                Resonance(t, 1318.5f, 13) + .6f * Resonance(t - .075f, 1598, 15));
+            clips[CasinoSoundCue.PartyChampagne] = BuildClip("PartyChampagne", .7f, (t, n) =>
+                Resonance(t, 1845, 10) + Resonance(t - .035f, 2310, 16) + n * .16f * Mathf.Exp(-7 * t) * Mathf.Abs(Mathf.Sin(51 * t)));
+            clips[CasinoSoundCue.PartyEgg] = BuildClip("PartyEgg", .38f, (t, n) =>
+                .35f * Mathf.Sin(2 * Mathf.PI * (285 - 430 * t) * t) * Mathf.Exp(-13 * t) +
+                .38f * n * Mathf.Exp(-22 * t));
+            clips[CasinoSoundCue.PartyIce] = BuildClip("PartyIce", .62f, (t, n) =>
+                .49f * n * Mathf.Exp(-7 * t) * (.5f + .5f * Mathf.Sin(89 * t)) + Resonance(t - .06f, 425, 18));
+            clips[CasinoSoundCue.PartyFan] = BuildClip("PartyFan", .36f, (t, n) =>
+                n * (.2f * Mathf.Sin(28 * t) * Mathf.Exp(-8 * t) + .48f * Mathf.Exp(-85 * Mathf.Abs(t - .075f))) +
+                Resonance(t - .075f, 114, 22));
             ambienceClip = BuildAmbienceClip("ClubAmbience", 8.0f);
+        }
+
+        private static float Resonance(float time, float frequency, float decay)
+        {
+            if (time < 0)
+                return 0;
+            float phase = 2 * Mathf.PI * frequency * time;
+            return (.31f * Mathf.Sin(phase) + .15f * Mathf.Sin(phase * 2.78f) * Mathf.Exp(-17 * time)) *
+                Mathf.Exp(-time * decay);
         }
 
         private static AudioClip BuildClip(string name, float seconds, Func<float, float, float> sampleAt)

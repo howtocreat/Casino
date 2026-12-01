@@ -50,17 +50,33 @@ internal static class PortableLauncher
         {
             string value = args[i + 1];
             int slot;
+            int width;
+            int height;
             if (args[i] == "-profile" && int.TryParse(value, out slot) && slot >= 1 && slot <= 8)
                 forwarded.Append(" -profile ").Append(slot);
             else if (args[i] == "-logFile" && value.IndexOf('"') < 0)
                 forwarded.Append(" -logFile \"").Append(Path.GetFullPath(value)).Append("\"");
             else if (args[i] == "-casino-smoke" && (value == "solo" || value == "lan-host" || value == "lan-guest" || value == "lan-direct"))
                 forwarded.Append(" -casino-smoke ").Append(value);
+            else if (args[i] == "-casino-window" && TryWindow(value, out width, out height))
+                forwarded.Append(" -casino-window ").Append(value)
+                    .Append(" -screen-fullscreen 0 -screen-width ").Append(width).Append(" -screen-height ").Append(height);
             else
                 continue;
             i++;
         }
         return forwarded.ToString();
+    }
+
+    private static bool TryWindow(string value, out int width, out int height)
+    {
+        width = height = 0;
+        string[] parts = value.Split(',');
+        int x;
+        int y;
+        return parts.Length == 4 && int.TryParse(parts[0], out x) && int.TryParse(parts[1], out y) &&
+            int.TryParse(parts[2], out width) && int.TryParse(parts[3], out height) &&
+            width >= 300 && height >= 300 && value.IndexOfAny(new[] { '"', ' ', '\t' }) < 0;
     }
 
     private static string PrepareGame(Stream payload)

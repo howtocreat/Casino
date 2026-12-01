@@ -8,7 +8,8 @@ namespace Casino
 {
     public enum PartyMessageKind
     {
-        Join, Ready, Configure, Kick, Start, Next, Act, Heartbeat, Snapshot, HandResult, Error
+        Join, Ready, Configure, Kick, Start, Next, Act, Heartbeat, Snapshot, HandResult, Error,
+        Prop, Phrase, Vote, StepAway, ReturnToRoom, Social, Honor
     }
 
     public sealed class PartyMessage
@@ -21,17 +22,20 @@ namespace Casino
         public bool Ready;
         public int Seat;
         public int Hand;
+        public int Match;
         public int Revision;
         public int Action;
         public long RaiseTo;
         public PartySnapshot Snapshot;
         public PartyHandRecord Record;
+        public PartySocialEvent Social;
+        public PartyHonorProgress Honor;
         public string Error;
     }
 
     internal static class PartyWire
     {
-        internal const int Version = 1;
+        internal const int Version = 2;
         internal const double HeartbeatSeconds = 2;
         internal const double PeerTimeout = 9;
 
@@ -69,6 +73,8 @@ namespace Casino
             this.server = server ?? new HoldemPartyServer();
             Port = transport.Listen(port);
             this.server.HandSettled += SendResult;
+            this.server.Social += SendSocial;
+            this.server.Honor += SendHonor;
         }
 
         internal void Pump(double now)
@@ -133,6 +139,12 @@ namespace Casino
             if (!server.ConnectedPeers.Contains(peer) || message.Kind == PartyMessageKind.Heartbeat)
                 return false;
 
+            if (message.Kind == PartyMessageKind.Prop || message.Kind == PartyMessageKind.Phrase)
+            {
+                if (!server.Interact(peer, message.Kind == PartyMessageKind.Phrase, message.Action, message.Seat, now))
+                    RejectAction(peer, "互动发送失败。请间隔两秒并选择仍在房间内的玩家。");
+                return false;
+            }
             bool changed = message.Kind switch
             {
                 PartyMessageKind.Ready => server.SetReady(peer, message.Ready),
@@ -141,10 +153,13 @@ namespace Casino
                 PartyMessageKind.Next => server.NextHand(peer, message.Hand, now),
                 PartyMessageKind.Act => server.Act(peer, message.Hand, message.Revision, (HoldemAction)message.Action, message.RaiseTo, now),
                 PartyMessageKind.Kick => Kick(peer, message.Seat),
+                PartyMessageKind.Vote => server.Vote(peer, message.Match, message.Hand, message.Ready, now),
+                PartyMessageKind.StepAway => server.StepAway(peer, message.Match, message.Hand, now),
+                PartyMessageKind.ReturnToRoom => server.ReturnToRoom(peer, message.Match, message.Hand),
                 _ => false
             };
             if (!changed)
-                transport.Send(peer, new PartyMessage { Kind = PartyMessageKind.Error, Error = "此操作当前不可用。请检查准备状态、轮次或下注额。" });
+                RejectAction(peer, "此操作当前不可用。请检查准备状态、轮次或下注额。");
             return changed;
         }
 
@@ -167,9 +182,23 @@ namespace Casino
         private void SendResult(int peer, PartyHandRecord record) =>
             transport.Send(peer, new PartyMessage { Kind = PartyMessageKind.HandResult, Record = record });
 
+        private void SendSocial(PartySocialEvent social)
+        {
+            foreach (int peer in server.ConnectedPeers)
+                transport.Send(peer, new PartyMessage { Kind = PartyMessageKind.Social, Social = social });
+        }
+
+        private void SendHonor(int peer, PartyHonorProgress honor) =>
+            transport.Send(peer, new PartyMessage { Kind = PartyMessageKind.Honor, Honor = honor });
+
+        private void RejectAction(int peer, string error) =>
+            transport.Send(peer, new PartyMessage { Kind = PartyMessageKind.Error, Error = error });
+
         public void Dispose()
         {
             server.HandSettled -= SendResult;
+            server.Social -= SendSocial;
+            server.Honor -= SendHonor;
             transport.Dispose();
         }
     }
@@ -188,6 +217,8 @@ namespace Casino
         internal bool Closed { get; private set; }
         internal string Error { get; private set; }
         internal event Action<PartyHandRecord> Result;
+        internal event Action<PartySocialEvent> Social;
+        internal event Action<PartyHonorProgress> Honor;
 
         internal PartyClient(IMultiplayerTransport transport, PartyProfile profile, string ownerKey = null)
         {
@@ -230,6 +261,17 @@ namespace Casino
                         }
                         else if (message.Kind == PartyMessageKind.HandResult && message.Record != null)
                             Result?.Invoke(message.Record);
+                        else if (message.Kind == PartyMessageKind.Social && message.Social != null)
+                        {
+                            Social?.Invoke(message.Social);
+                            if (Error != null)
+                            {
+                                Error = null;
+                                changed = true;
+                            }
+                        }
+                        else if (message.Kind == PartyMessageKind.Honor && message.Honor != null)
+                            Honor?.Invoke(message.Honor);
                         else if (message.Kind == PartyMessageKind.Error)
                         {
                             Error = message.Error;

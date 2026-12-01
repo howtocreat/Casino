@@ -4,6 +4,7 @@ Release notes are listed newest first. Archive filenames refer to local files. T
 
 The project-root portable executable is the current local build. The previous published Windows build is available from the [2.0.2 GitHub release](https://github.com/howtocreat/Casino/releases/tag/v2.0.2).
 
+- [2.2.0](2.2.0/README.md) adds the eight-seat felt table, physical chip controls, name cards, synchronized props and phrases, match standings, consecutive +3-hand votes, ready-room return, and nine LAN honors. Local archive `2.2.0/Casino-2.2.0-Windows-x64.exe`.
 - [2.1.0](2.1.0/README.md) introduces a main menu, 2–8 player LAN Texas Hold'em, local player profiles and statistics, and a zero-rake table with physical chip stacks. Local archive `2.1.0/Casino-2.1.0-Windows-x64.exe`.
 
 - [2.0.2](2.0.2/README.md) 横向对比 `1.6.2` 与 `2.0.1` 后，将全屏与界面缩放回退至 `1.6.2` 的 `ScaleWithScreenSize (1440×900, Expand)` 与原生 `Alt + Enter` 无边框全屏，移除显示分辨率切换下拉框与分辨率持久化，全屏直接使用当前桌面原生像素清晰等比渲染。Local archive: `2.0.2/Casino-2.0.2-Windows-x64.exe`

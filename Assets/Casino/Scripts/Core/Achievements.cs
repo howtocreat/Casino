@@ -12,7 +12,8 @@ namespace Casino
         CardMastery = 0,
         ChipLegend = 1,
         MacauConnoisseur = 2,
-        ClubChronicles = 3
+        ClubChronicles = 3,
+        LanParty = 4
     }
 
     public enum AchievementTier
@@ -188,7 +189,7 @@ namespace Casino
 
     /// <summary>
     /// Engine-free Hall of Honors (成就馆) catalog, evaluator, and standalone JSON persistence store.
-    /// Tracks 32 curated Macau Table Club honors across 4 categories and 4 tiers.
+    /// Tracks Macau Table Club honors across five categories and four tiers.
     /// </summary>
     public sealed class AchievementTracker
     {
@@ -238,6 +239,7 @@ namespace Casino
             AchievementCategory.ChipLegend => "筹码传奇",
             AchievementCategory.MacauConnoisseur => "博雅百态",
             AchievementCategory.ClubChronicles => "众生相与俱乐部",
+            AchievementCategory.LanParty => "联机雅局",
             _ => "荣誉"
         };
 
@@ -292,6 +294,20 @@ namespace Casino
             newlyUnlocked.Count > 0 ? newlyUnlocked.Dequeue() : null;
 
         public void ClearNewlyUnlockedQueue() => newlyUnlocked.Clear();
+
+        internal void RecordPartyHonor(PartyHonorProgress earned)
+        {
+            if (earned == null || earned.Value < 1 || !Enum.IsDefined(typeof(PartyHonor), earned.Honor))
+                return;
+            string id = "lan_" + earned.Honor;
+            long value = earned.Value;
+            if (earned.Honor == PartyHonor.Extension)
+                value += GetStatus(id).ClampedProgress;
+            if (IsUnlocked(id) || !UpdateProgress(id, value, DateTimeOffset.UtcNow))
+                return;
+            Revision++;
+            SaveToDisk();
+        }
 
         public void RecordRound(AchievementRoundContext ctx, DateTimeOffset? timestampUtc = null)
         {
@@ -874,9 +890,23 @@ namespace Casino
                     AchievementCategory.ClubChronicles, AchievementTier.ObsidianLegend, AchievementEmblem.GrandPavilion, 519, "人"),
                 new AchievementDefinition("cc_house_tycoon", "俱乐部大亨",
                     "观察赌场累计庄家净利与德州抽水总额突破 50,000 QM 币。",
-                    AchievementCategory.ClubChronicles, AchievementTier.ObsidianLegend, AchievementEmblem.ClubMonogram, 50000, "QM")
+                    AchievementCategory.ClubChronicles, AchievementTier.ObsidianLegend, AchievementEmblem.ClubMonogram, 50000, "QM"),
+
+                PartyMedal(PartyHonor.FirstMatch, "联袂开席", "完成首场联机雅局。", AchievementTier.BronzeJade, AchievementEmblem.GrandPavilion, 1, "场"),
+                PartyMedal(PartyHonor.FullTableChampion, "八方夺魁", "在以八人开场的联机雅局中夺冠。", AchievementTier.ObsidianLegend, AchievementEmblem.SovereignCrown, 1, "场"),
+                PartyMedal(PartyHonor.Comeback, "一息翻盘", "曾在一手结算后低于初始筹码的 20%，最终夺冠。", AchievementTier.ObsidianLegend, AchievementEmblem.DragonStar, 1, "场"),
+                PartyMedal(PartyHonor.Sweep, "一人满桌", "在联机雅局中赢下全桌筹码。", AchievementTier.ObsidianLegend, AchievementEmblem.LaurelThrone, 1, "场"),
+                PartyMedal(PartyHonor.TournamentChampion, "盲阶之巅", "在开启自动涨盲的联机雅局中夺冠。", AchievementTier.GildedMaster, AchievementEmblem.BrassBell, 1, "场"),
+                PartyMedal(PartyHonor.Extension, "再续三巡", "累计参与两次通过投票的加赛。", AchievementTier.SilverScholar, AchievementEmblem.HourglassCrest, 2, "次"),
+                PartyMedal(PartyHonor.Flowers, "满席玫瑰", "在同一场联机雅局中收到十束鲜花。", AchievementTier.SilverScholar, AchievementEmblem.GiftSeal, 10, "束"),
+                PartyMedal(PartyHonor.Eggs, "十全蛋艺", "在同一场联机雅局中收到十颗鸡蛋。", AchievementTier.SilverScholar, AchievementEmblem.DicePair, 10, "颗"),
+                PartyMedal(PartyHonor.FirstPot, "首捧金池", "赢得首个联机德州底池。", AchievementTier.BronzeJade, AchievementEmblem.PokerChipStar, 1, "池")
             };
             return Array.AsReadOnly(items);
         }
+
+        private static AchievementDefinition PartyMedal(PartyHonor honor, string title, string description,
+            AchievementTier tier, AchievementEmblem emblem, int target, string unit) =>
+            new AchievementDefinition("lan_" + honor, title, description, AchievementCategory.LanParty, tier, emblem, target, unit);
     }
 }

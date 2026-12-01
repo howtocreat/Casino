@@ -325,6 +325,212 @@ internal static partial class RuleTests
         }
     }
 
+    private static void TestPartySocial()
+    {
+        var network = new LoopbackTransport.Network();
+        var table = new HoldemPartyServer(new Random(139));
+        using var host = new PartyHost(new LoopbackTransport(network), 0, table);
+        using var owner = new PartyClient(new LoopbackTransport(network), TestProfile(0), host.OwnerKey);
+        using var guest = new PartyClient(new LoopbackTransport(network), TestProfile(1));
+        var ownerEvents = new System.Collections.Generic.List<PartySocialEvent>();
+        var guestEvents = new System.Collections.Generic.List<PartySocialEvent>();
+        owner.Social += ownerEvents.Add;
+        guest.Social += guestEvents.Add;
+        owner.Connect("loopback", host.Port, 0);
+        Pump(0);
+        guest.Connect("loopback", host.Port, 0);
+        Pump(0);
+        PartySnapshot waiting = owner.Snapshot;
+        owner.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Action = (int)PartyProp.Coffee, Seat = 1 });
+        owner.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Action = (int)PartyProp.Egg, Seat = 1 });
+        Pump(0);
+        Require(ownerEvents.Count == 1 && guestEvents.Count == 1 && guestEvents[0].From == 0 && guestEvents[0].Target == 1 &&
+            guestEvents[0].Value == (int)PartyProp.Coffee && owner.Snapshot == waiting && owner.Error != null,
+            "A waiting-room prop was unsynchronized, bypassed cooldown, or forced a betting snapshot.");
+        Require(!table.Interact(2, false, (int)PartyProp.Fan, 1, 2) && !table.Interact(2, false, 6, 0, 2) &&
+            !table.Interact(2, true, 0, -1, 2), "The host accepted a self-target, invalid prop, or waiting-room table phrase.");
+
+        owner.Send(new PartyMessage { Kind = PartyMessageKind.Configure, Settings = new PartySettings
+            { StartingChips = 50, SmallBlind = 25, BigBlind = 50, TurnSeconds = 0 } });
+        owner.Send(new PartyMessage { Kind = PartyMessageKind.Ready, Ready = true });
+        guest.Send(new PartyMessage { Kind = PartyMessageKind.Ready, Ready = true });
+        Pump(2);
+        owner.Send(new PartyMessage { Kind = PartyMessageKind.Start });
+        Pump(2);
+        CallThrough(table, 2);
+        PartySnapshot final = table.Snapshot(1, 2);
+        Require(final.Phase == PartyPhase.Finished && final.Seats.Any(seat => seat.Profile != null && seat.Watching),
+            "Spectator interaction fixture failed to bust a seat.");
+        PartyClient spectator = final.Seats[0].Watching ? owner : guest;
+        PartyClient winner = final.Seats[0].Watching ? guest : owner;
+        int winnerSeat = final.Seats[0].Watching ? 1 : 0;
+        spectator.Send(new PartyMessage { Kind = PartyMessageKind.Phrase, Action = 7, Seat = winnerSeat });
+        winner.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Action = (int)PartyProp.Champagne, Seat = 1 - winnerSeat });
+        spectator.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Action = (int)PartyProp.Egg, Seat = winnerSeat });
+        Pump(3);
+        Require(ownerEvents.Count == 3 && guestEvents.Count == 3 && ownerEvents.Any(evt => evt.Phrase && evt.Value == 7 &&
+            evt.From == 1 - winnerSeat && evt.Target == -1) && guestEvents.Any(evt => !evt.Phrase && evt.Target == 1 - winnerSeat),
+            "An eliminated spectator could not send a synchronized phrase or receive a prop under the shared cooldown.");
+        spectator.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Action = (int)PartyProp.Egg, Seat = winnerSeat });
+        Pump(5);
+        Require(ownerEvents.Count == 4 && guestEvents.Count == 4 && ownerEvents[3].Target == winnerSeat &&
+            table.Snapshot(1, 5).Seats.Sum(seat => seat.Stack) == 100, "Spectator prop did not synchronize, or modified chips.");
+
+        void Pump(double now)
+        {
+            owner.Pump(now);
+            guest.Pump(now);
+            host.Pump(now);
+            owner.Pump(now);
+            guest.Pump(now);
+        }
+    }
+
+    private static void TestPartyExtension()
+    {
+        var table = StartedTable(4, new PartySettings { Hands = 2, BlindInterval = 2, TurnSeconds = 0 }, 181);
+        var recordIds = new System.Collections.Generic.HashSet<string>();
+        table.HandSettled += (peer, record) => { if (peer == 1) Require(recordIds.Add(record.Id), "Repeated hand ID in the same room."); };
+        CallThrough(table);
+        Require(table.NextHand(1, 1, 1), "Second hand could not start.");
+        CallThrough(table, 1);
+        PartySnapshot settled = table.Snapshot(1, 1);
+        Require(settled.Phase == PartyPhase.Finished && settled.BlindLevel == 1 && settled.HandsToBlind == 1 &&
+            settled.NextSmallBlind == 38 && settled.NextBigBlind == 75 &&
+            settled.Standings.Length == 4 && settled.Standings.Sum(row => row.Net) == 0 &&
+            settled.Standings.All(row => row.Stack == settled.Seats[row.Seat].Stack), "Result ledger or blind preview disagrees with the table.");
+        Require(!table.Vote(1, settled.Match - 1, 2, true, 1) && !table.Vote(2, settled.Match, 2, false, 1) &&
+            table.Vote(1, settled.Match, 2, true, 1) && table.Vote(2, settled.Match, 2, false, 1),
+            "The vote admitted stale commands or refused a legitimate vote.");
+        PartySnapshot voting = table.Snapshot(3, 5);
+        Require(voting.VoteSeconds == 11 && voting.Seats[0].Vote == PartyVote.Yes && voting.Seats[1].Vote == PartyVote.No &&
+            voting.Seats[2].Vote == PartyVote.Pending && table.Tick(16) && table.Snapshot(3, 16).VoteExpired &&
+            !table.Vote(2, settled.Match, 2, false, 16), "Vote countdown or expiration was inconsistent.");
+
+        Require(table.Vote(1, settled.Match, 2, true, 17) && table.Vote(2, settled.Match, 2, false, 17) &&
+            table.Vote(3, settled.Match, 2, true, 17) && table.Vote(4, settled.Match, 2, false, 17) &&
+            table.StepAway(2, settled.Match, 2, 18) && table.Phase == PartyPhase.Finished &&
+            table.Disconnect(4, 18), "Refusal, leaving one's seat and a disconnect did not update eligibility.");
+        PartySnapshot continued = table.Snapshot(1, 18);
+        Require(continued.Phase == PartyPhase.Playing && continued.Hand == 3 && continued.PlannedHands == 5 &&
+            continued.Button == 2 && continued.BlindLevel == 2 && continued.SmallBlind == 38 && continued.BigBlind == 75 &&
+            continued.Seats[1].Watching && continued.Seats[3].Stack == settled.Seats[3].Stack &&
+            continued.Seats.Zip(settled.Seats).All(pair => pair.First.Stack + pair.First.Paid == pair.Second.Stack),
+            "Extension lost chip value, button order, or blind progress.");
+        CallThrough(table, 18);
+        for (int hand = 3; hand < 5; hand++)
+        {
+            Require(table.NextHand(1, hand, 18), "Extended hand failed to start.");
+            CallThrough(table, 18);
+        }
+        Require(table.Vote(1, settled.Match, 5, true, 19) && table.Vote(3, settled.Match, 5, true, 19) &&
+            table.Snapshot(1, 19).PlannedHands == 8 && table.Snapshot(1, 19).Hand == 6, "Repeat extension did not add exactly three hands.");
+        CallThrough(table, 19);
+        for (int hand = 6; hand < 8; hand++)
+        {
+            Require(table.NextHand(1, hand, 19), "Second extended hand failed to start.");
+            CallThrough(table, 19);
+        }
+        Require(table.ReturnToRoom(3, settled.Match, 8), "A connected guest could not return everyone to the room.");
+        PartySnapshot waiting = table.Snapshot(1, 19);
+        Require(waiting.Phase == PartyPhase.Waiting && waiting.Hand == 0 && waiting.Button == -1 &&
+            waiting.Seats[3].Profile == null && waiting.Seats.Take(3).All(seat => seat.Connected && !seat.Ready && seat.Chips == null) &&
+            table.Configure(1, new PartySettings { Hands = 1, StartingChips = 10000 }), "Room did not reset or accept changes.");
+        for (int peer = 1; peer <= 3; peer++)
+            Require(table.SetReady(peer, true), "Existing connection could not ready in returned room.");
+        Require(table.Start(1, 20), "Same room could not start a fresh match.");
+        CallThrough(table, 20);
+        Require(table.Snapshot(1, 20).Match == settled.Match + 1 && recordIds.Count == 9 &&
+            !table.ReturnToRoom(1, settled.Match, 1), "Match IDs failed to separate successive games or stale settlement requests.");
+    }
+
+    private static void TestPartyHonors()
+    {
+        string path = Path.Combine("Temp", "honors-test-" + Guid.NewGuid().ToString("N"));
+        var store = new PartyProfileStore(path);
+        AchievementTracker tracker = store.Honors(1);
+        AchievementTracker other = store.Honors(2);
+        try
+        {
+            Require(AchievementTracker.Catalog.Count(definition => definition.Category == AchievementCategory.LanParty) == 9 &&
+                AchievementTracker.Catalog.Select(definition => definition.Id).Distinct().Count() == 41, "LAN medals are missing or duplicate.");
+            var table = StartedTable(8, new PartySettings { Hands = 1, BlindInterval = 2, TurnSeconds = 0 }, 414);
+            var honors = new AchievementTracker[8];
+            for (int index = 0; index < honors.Length; index++)
+                honors[index] = index == 0 ? tracker : index == 1 ? other : new AchievementTracker();
+            table.Honor += (peer, honor) => honors[peer - 1].RecordPartyHonor(honor);
+            for (int i = 0; i < 10; i++)
+            {
+                Require(table.Interact(2, false, (int)PartyProp.Flowers, 0, i * 4), "Flower progression fixture failed.");
+                Require(table.Interact(2, false, (int)PartyProp.Egg, 0, i * 4 + 2), "Egg progression fixture failed.");
+            }
+            CallThrough(table, 40);
+            PartySnapshot result = table.Snapshot(1, 40);
+            Require(tracker.IsUnlocked("lan_Flowers") && tracker.IsUnlocked("lan_Eggs") &&
+                !other.IsUnlocked("lan_Flowers") && !other.IsUnlocked("lan_Eggs") &&
+                result.Standings.Where(row => row.Rank == 1).All(row => honors[row.Seat].IsUnlocked("lan_FullTableChampion") &&
+                    honors[row.Seat].IsUnlocked("lan_TournamentChampion") && honors[row.Seat].IsUnlocked("lan_FirstPot")) &&
+                honors.All(item => item.IsUnlocked("lan_FirstMatch")), "Authoritative award qualifications leaked or failed.");
+            for (int peer = 1; peer <= 8; peer++)
+                Require(table.Vote(peer, result.Match, 1, true, 41), "Eight-person extension vote rejected.");
+            Require(!tracker.IsUnlocked("lan_Extension") && store.Honors(1).GetStatus("lan_Extension").Progress == 1,
+                "First accepted extension was not recorded exactly once.");
+            var reloaded = store.Honors(1);
+            reloaded.RecordPartyHonor(new PartyHonorProgress { Honor = PartyHonor.Extension, Value = 1 });
+            reloaded.RecordPartyHonor(new PartyHonorProgress { Honor = PartyHonor.Extension, Value = 1 });
+            Require(reloaded.DequeueNewlyUnlocked()?.Id == "lan_Extension" && reloaded.DequeueNewlyUnlocked() == null &&
+                store.Honors(1).IsUnlocked("lan_Extension") && !store.Honors(2).IsUnlocked("lan_Extension") &&
+                reloaded.GetStatus("lan_Extension").Progress == 2, "Second extension failed to unlock once or persist per slot.");
+
+            var shortMatch = StartedTable(2, new PartySettings { StartingChips = 50, SmallBlind = 25, BigBlind = 50, TurnSeconds = 0 }, 139);
+            var swept = new AchievementTracker[] { new AchievementTracker(), new AchievementTracker() };
+            shortMatch.Honor += (peer, honor) => swept[peer - 1].RecordPartyHonor(honor);
+            CallThrough(shortMatch);
+            PartySnapshot sweep = shortMatch.Snapshot(1, 0);
+            int champion = sweep.Standings[0].Seat;
+            Require(swept[champion].IsUnlocked("lan_Sweep") && !swept[1 - champion].IsUnlocked("lan_Sweep") &&
+                !shortMatch.Vote(champion + 1, sweep.Match, sweep.Hand, true, 0),
+                "A winner with all the chips should receive the sweep medal and can only start a new match.");
+
+            bool comeback = false;
+            for (int seed = 0; seed < 192 && !comeback; seed++)
+            {
+                var match = StartedTable(2, new PartySettings
+                    { StartingChips = 100, SmallBlind = 5, BigBlind = 10, TurnSeconds = 0, Hands = 5 }, seed);
+                int recovered = -1;
+                match.Honor += (peer, honor) => { if (honor.Honor == PartyHonor.Comeback) recovered = peer - 1; };
+                Move(match, HoldemAction.Raise, 85);
+                CallThrough(match);
+                PartySnapshot shortStack = match.Snapshot(1, 0);
+                int shortSeat = Array.FindIndex(shortStack.Seats, seat => seat.Stack == 15);
+                if (shortSeat < 0)
+                    continue;
+                for (int hand = 1; hand < 5 && match.Phase == PartyPhase.BetweenHands; hand++)
+                {
+                    Require(match.NextHand(1, hand, 0), "Comeback fixture could not advance a hand.");
+                    PartySnapshot actor = match.Snapshot(match.Snapshot(1, 0).Turn + 1, 0);
+                    if (actor.MayRaise)
+                        Move(match, HoldemAction.Raise, actor.MaximumRaiseTo);
+                    CallThrough(match);
+                }
+                PartyStanding championAfterRecovery = match.Snapshot(1, 0).Standings.First();
+                if (championAfterRecovery.Seat == shortSeat)
+                {
+                    Require(recovered == shortSeat, "The champion who recovered from 15% did not earn the comeback medal.");
+                    comeback = true;
+                }
+                else
+                    Require(recovered == -1, "Comeback went to a player who was never short or did not win.");
+            }
+            Require(comeback, "No seeded comeback scenario completed.");
+        }
+        finally
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, true);
+        }
+    }
+
     private static PartyProfile TestProfile(int index) => new PartyProfile
     {
         PlayerId = Guid.NewGuid().ToString("N"), Nickname = "P" + index, PublicStats = index % 2 == 1,

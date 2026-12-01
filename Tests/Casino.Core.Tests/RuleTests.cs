@@ -28,6 +28,9 @@ internal static partial class RuleTests
             ("TournamentBlindIncreaseShortBlindAndElimination", TestTournament),
             ("EightPlayerSidePotsZeroRakeAndOddChip", TestEightPlayerPots),
             ("RecipientPrivacyTimeoutAndDisconnect", TestPartyPrivacy),
+            ("PartySocialSynchronization", TestPartySocial),
+            ("PartyExtensionAndRoomReset", TestPartyExtension),
+            ("PartyHonorsAndProfileIsolation", TestPartyHonors),
             ("LoopbackTwoThroughEightPlayerMatches", TestLoopbackMatches),
             ("PersistentProfilesAndRecentThirtyHands", TestPartyProfiles)
         };
@@ -487,14 +490,15 @@ internal static partial class RuleTests
                 !typeof(AchievementTracker).Assembly.GetReferencedAssemblies().Any(a => a.Name.StartsWith("UnityEngine", StringComparison.Ordinal)),
             "AchievementTracker and FloorBlueprint must remain in Casino.Core with zero UnityEngine references.");
 
-        var catalog = AchievementTracker.Catalog;
-        Require(catalog.Count == 32 &&
+        var catalog = AchievementTracker.Catalog.Where(definition => definition.Category != AchievementCategory.LanParty).ToArray();
+        Require(catalog.Length == 32 &&
                 catalog.Select(a => a.Id).Distinct().Count() == 32 &&
                 catalog.Select(a => a.Emblem).Distinct().Count() == 32,
             "Expected 32 unique achievements with 32 distinct vector emblems.");
 
         foreach (AchievementCategory cat in Enum.GetValues(typeof(AchievementCategory)))
-            Require(catalog.Count(a => a.Category == cat) == 8, $"Category {cat} should contain 8 achievements.");
+            if (cat != AchievementCategory.LanParty)
+                Require(catalog.Count(a => a.Category == cat) == 8, $"Category {cat} should contain 8 achievements.");
 
         Require(catalog.Count(a => a.Tier == AchievementTier.BronzeJade) == 8 &&
                 catalog.Count(a => a.Tier == AchievementTier.SilverScholar) == 10 &&

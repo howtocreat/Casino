@@ -2,11 +2,11 @@
 
 Casino is a 2D, Chinese-language Unity simulation of a Macau-style casino floor. Play the full casino offline or host a 2–8 player Texas Hold'em match on your local network. Casino uses virtual QM chips, and the in-game shop simulates purchases at USD 0.00.
 
-**Current version** 2.1.0 · **Unity** 6000.6.9f1 · **Desktop build** Windows x64
+**Current version** 2.2.0 · **Unity** 6000.6.9f1 · **Desktop build** Windows x64
 
 ## Download and play
 
-Open the project-root **Casino-Portable.exe** to start the local 2.1.0 build. The main menu opens single-player, LAN multiplayer, player profiles, achievements, and settings. Single-player starts with 10,000 virtual QM chips and can restore an existing checkpoint from the casino lobby.
+Open the project-root **Casino-Portable.exe** to start the local 2.2.0 build. The main menu opens single-player, LAN multiplayer, player profiles, achievements, and settings. Single-player starts with 10,000 virtual QM chips and can restore an existing checkpoint from the casino lobby.
 
 The previous public portable build is available from the [2.0.2 GitHub release](https://github.com/howtocreat/Casino/releases/tag/v2.0.2).
 
@@ -32,7 +32,7 @@ Windows executables, Android test APKs, and local archive ZIPs are stored outsid
 - Explore **86 tables and machines with 346 seats** across four areas on a live, interactive floor map. The simulation starts with 30 AI patrons and supports up to 519.
 - Play baccarat, European roulette, blackjack, sic bo, fan-tan, craps, Caribbean stud, casino war, three-reel slots, and no-limit Texas Hold'em. The game includes optional odds and strategy hints.
 - Follow staged reveals, animated chips, procedural audio, and Macau baccarat roadmaps. Enable reduced animations to reveal results immediately.
-- Browse 32 achievements, monitor the floor's wealth rankings, and adjust the patron population. New sessions start with 10,000 QM. A saved checkpoint can restore the previous session, and achievement progress is stored separately.
+- Browse 32 single-player honors and nine LAN honors, monitor the floor's wealth rankings, and adjust the patron population. New solo sessions start with 10,000 QM and can restore a saved checkpoint.
 
 Version 2.0.2 restores proportional UI scaling and native borderless fullscreen on Windows. Use **Alt + Enter** or the in-game fullscreen toggle. See the [2.0.2 release notes](Versions/2.0.2/README.md), [version index](Versions/README.md), and [gameplay rules in Chinese](Docs/GAMEPLAY.md).
 
@@ -40,18 +40,29 @@ On Windows, preferences, checkpoints, achievement progress, and exported records
 
 ## LAN Texas Hold'em
 
-1. On the host, select **多人联机 → 创建德州房间**, configure the buy-in, blinds, optional blind increases, planned hands, and action timer, then apply the settings.
-2. Players on the same IPv4 network can join from **附近的德州扑克房间**. If discovery is unavailable, enter the host's IPv4 address and the TCP port shown in the room. The default port is **27777/TCP**, and room discovery uses **27778/UDP**.
-3. Each player selects **我已准备**. The host starts the hand and deals the next hand after each result. A match ends at the planned hand count or when one player holds every chip. A busted player keeps their seat and can watch the rest of the match.
+1. Run 2.2.0 on all PCs. On the host, select **多人联机 → 创建德州房间**, configure the buy-in, blinds, optional blind increases, planned hands, and action timer, then apply the settings.
+2. Players on the same IPv4 network can join from **附近的德州扑克房间**. If discovery is unavailable, enter the host's IPv4 address and the TCP port shown in the room. The default port is **27777/TCP**, with **27778/UDP** for discovery.
+3. Everyone selects **我已准备**. The host starts the match and deals each subsequent hand. Click an avatar for that player's name card and six free props. Eight quick phrases are available at the table, including from spectator seats. Props and phrases share a two-second cooldown. **屏蔽整蛊动效** in settings keeps egg, ice-water, and fan interactions as silent text.
+4. When the planned hands end or only one eligible stack remains, the standings show each player's final stack and net result. **发起加赛 +3 局** opens a 15-second vote. Every seated, connected player with chips must agree, and at least two must remain eligible. A player who declines can select **离座观战** and keep their existing stack frozen for the match. The next hand carries forward the stack values, dealer rotation, and blind schedule. **返回房间准备厅** recalls everyone to the same room and lets the host set up a fresh match. When one player holds every chip, the room can start a fresh match.
 
-Use **个人名片** to switch among four slots and customize a nickname, badge, frame, and unlocked achievement title. For multiple windows on one Windows PC, launch each with a different slot:
+At the table, hover over a physical chip column for denomination and count. When raising is legal, a chip click adds its denomination to the current raise target. The pot presets calculate the increment from the pot after calling. The slider and amount field fine-tune the target, and **加注到** submits it.
+
+### Two windows on one Windows PC
+
+From the project root, run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\LaunchDualLanTest.ps1
+```
+
+The script uses the root portable executable, or builds and packages it when the file is missing. It places profile **1** on the left and profile **2** on the right. Create a room on the left and join it on the right through discovery or **127.0.0.1:27777**. Use the port displayed by the host if it differs. Use **个人名片** to change your nickname, badge, frame, title, and career visibility. For other slots, launch the executable with a distinct slot in each process:
 
 ```powershell
 .\Casino-Portable.exe -profile 1
 .\Casino-Portable.exe -profile 2
 ```
 
-The launcher accepts slots **1–8**. The solo save path is shared as before, and each multiplayer slot has a separate file under **Multiplayer/**. Multiplayer statistics are hidden by default. When enabled, other players in the room can view career totals and rates. The last 30 hand records remain available to their owner.
+The launcher accepts slots **1–8**. Each slot has its own career, last 30 hands, and **联机雅局** medals under **Multiplayer/**. Career stats are hidden by default. A public name card displays career totals, rates, and the equipped medal. Recent hand records stay local to their owner. Existing 2.1.0 profiles load directly. Use 2.2.0 for both the host and guests because the LAN protocol changed.
 
 ## Tests
 
@@ -62,7 +73,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestCore.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestFloor.ps1
 ```
 
-The core suites include physical chip allocation, change-making, tournament levels, short blinds, eight-player side pots, visibility, profile persistence, and complete LoopbackTransport matches for every table size. The floor smoke test writes to **Logs/floor-smoke.log** and exercises the casino, table settlement, animations, achievements, and display settings. Run `Play-Casino.cmd -casino-smoke solo` to verify startup and main-menu navigation with an isolated test save.
+The core suites cover chip conservation, eight-player side pots, privacy, spectator interactions and cooldown, vote expiry and repeated extensions, blind continuity, room reset, and per-profile medals. The floor smoke test writes to **Logs/floor-smoke.log**. Run `Play-Casino.cmd -casino-smoke solo` to verify Unity Play Mode. Run `Tools/LaunchDualLanTest.ps1 -Smoke` for an automated two-process match with discovery, and add `-Direct` to exercise TCP direct join. Automated launch checks use isolated saves under **Logs/**.
 
 ## Project layout
 

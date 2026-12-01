@@ -24,6 +24,8 @@ namespace Casino
 
         internal PartySettings Copy() => (PartySettings)MemberwiseClone();
 
+        internal int BlindLevel(int hand) => BlindInterval == 0 ? 1 : (Math.Max(1, hand) - 1) / BlindInterval + 1;
+
         internal static (int Small, int Big) RecommendBlinds(int startingChips)
         {
             int limit = startingChips / 200;
@@ -39,7 +41,7 @@ namespace Casino
 
         internal (int Small, int Big) Blinds(int hand)
         {
-            int index = BlindInterval == 0 ? 0 : (hand - 1) / BlindInterval;
+            int index = BlindLevel(hand) - 1;
             long factor = Levels[index % Levels.Length];
             int cycle = index / Levels.Length;
             for (int i = 0; i < cycle && factor < int.MaxValue * 2L; i++)
@@ -112,7 +114,7 @@ namespace Casino
         internal PartyProfile Card() => new PartyProfile
         {
             PlayerId = PlayerId, Nickname = Nickname, Title = Title, Avatar = Avatar, Frame = Frame,
-            PublicStats = PublicStats, Career = PublicStats ? Career.Copy() : null
+            PublicStats = PublicStats, Career = PublicStats ? Career?.Copy() : null
         };
 
         internal static PartyProfile Sanitize(PartyProfile supplied)
@@ -156,6 +158,9 @@ namespace Casino
         private readonly string directory;
 
         internal PartyProfileStore(string directory) => this.directory = directory;
+
+        internal AchievementTracker Honors(int slot) =>
+            new AchievementTracker(Path.Combine(directory, "honors-" + slot));
 
         internal static int SlotFromArguments(string[] args)
         {
@@ -249,6 +254,48 @@ namespace Casino
 
     public enum PartyPhase { Waiting, Playing, BetweenHands, Finished }
 
+    public enum PartyProp { Flowers, Coffee, Champagne, Egg, IceWater, Fan }
+    public enum PartyVote { Pending, Yes, No }
+
+    public sealed class PartySocialEvent
+    {
+        public bool Phrase;
+        public int Value;
+        public int From;
+        public int Target;
+    }
+
+    internal static class PartySocial
+    {
+        internal const double Cooldown = 2;
+        internal static readonly string[] Props = { "送鲜花", "送热咖啡", "敬香槟", "扔鸡蛋", "泼冰水桶", "折扇拍打" };
+        internal static readonly string[] Phrases =
+        {
+            "快点吧，花儿都谢了", "全押！生死看淡", "好牌，佩服佩服", "承让承让",
+            "这手我想想", "险些中了你的计", "好久不见，牌桌见", "再来三手！"
+        };
+    }
+
+    public sealed class PartyStanding
+    {
+        public int Seat;
+        public int Rank;
+        public long Stack;
+        public long Net;
+        public string[] Honors;
+    }
+
+    public enum PartyHonor
+    {
+        FirstMatch, FullTableChampion, Comeback, Sweep, TournamentChampion, Extension, Flowers, Eggs, FirstPot
+    }
+
+    public sealed class PartyHonorProgress
+    {
+        public PartyHonor Honor;
+        public int Value;
+    }
+
     public sealed class PartySeatView
     {
         public int Seat;
@@ -269,6 +316,8 @@ namespace Casino
         public string HandName;
         public long Award;
         public long Net;
+        public PartyVote Vote;
+        public bool CanExtend;
     }
 
     public sealed class PartyPotView
@@ -283,6 +332,12 @@ namespace Casino
         public PartyPhase Phase;
         public int Me;
         public int Hand;
+        public int Match;
+        public int PlannedHands;
+        public int BlindLevel;
+        public int HandsToBlind;
+        public int NextSmallBlind;
+        public int NextBigBlind;
         public int Revision;
         public int Button;
         public int Turn;
@@ -301,6 +356,9 @@ namespace Casino
         public long MaximumRaiseTo;
         public bool MayRaise;
         public double SecondsLeft;
+        public double VoteSeconds;
+        public bool VoteExpired;
+        public PartyStanding[] Standings;
     }
 
     public sealed class LanRoomSummary

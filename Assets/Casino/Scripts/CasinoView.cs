@@ -156,11 +156,15 @@ namespace Casino
         private VisualElement oddsPanelHost;
         private VisualElement oddsLinesHost;
 
-        public CasinoView(VisualElement root, CasinoController controller, Action returnToMenu = null)
+        private readonly Func<AchievementTracker> partyHonors;
+
+        public CasinoView(VisualElement root, CasinoController controller, Action returnToMenu = null,
+            Func<AchievementTracker> partyHonors = null)
         {
             this.root = root;
             this.controller = controller;
             this.returnToMenu = returnToMenu;
+            this.partyHonors = partyHonors;
             heroArt = Resources.Load<Texture2D>("Art/Lobby");
             covers = Resources.Load<Texture2D>("Art/TableCovers");
             if (heroArt != null)

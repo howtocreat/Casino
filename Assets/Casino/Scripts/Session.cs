@@ -56,6 +56,7 @@ namespace Casino
             public float sfxVolume = 0.85f;
             public float ambienceVolume = 0.40f;
             public bool fullscreen;
+            public bool blockPranks;
         }
 
         [Serializable]
@@ -96,6 +97,7 @@ namespace Casino
         internal float SfxVolume => Mathf.Clamp01(preferences.sfxVolume);
         internal float AmbienceVolume => Mathf.Clamp01(preferences.ambienceVolume);
         internal bool Fullscreen => preferences.fullscreen;
+        internal bool BlockPranks => preferences.blockPranks;
         internal IReadOnlyList<RoundRecord> Rounds => rounds;
         internal decimal NetProfit { get; private set; }
         internal decimal TotalWagered { get; private set; }
@@ -135,6 +137,12 @@ namespace Casino
         internal void SetAnimations(bool compact)
         {
             preferences.compactAnimations = compact;
+            SavePreferences();
+        }
+
+        internal void SetBlockPranks(bool block)
+        {
+            preferences.blockPranks = block;
             SavePreferences();
         }
 

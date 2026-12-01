@@ -3979,3 +3979,103 @@
 .party-phone .party-seat { width: 44%; }
 .casino.party-phone .party-avatar-option { width: 30%; }
 .party-phone .party-board-cards .party-card { width: 38px; height: 54px; font-size: 16px; }
+
+.party-page.party-game-page { max-width: 1400px; padding: 22px 24px 40px; }
+.party-table-heading {
+    position: relative; align-items: center; justify-content: center; min-height: 76px;
+    padding: 6px 16px 25px; border-bottom-width: 1px; border-color: #584d34;
+}
+.party-table-heading .party-board-heading { font-size: 19px; }
+.party-table-heading .party-muted { font-size: 15px; }
+.party-blind-banner {
+    position: absolute; bottom: 0; height: 25px; color: #fff0be; padding: 1px 20px; font-size: 15px;
+    -unity-text-align: middle-center; -unity-font-style: bold;
+}
+.party-blind-active { background-color: #77501d; border-radius: 6px; }
+.party-ring { height: 570px; position: relative; flex-shrink: 0; margin: 8px 0 0; }
+.party-felt-art, .party-effects, .party-card-scrim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+.party-ring-seat {
+    position: absolute; width: 198px; max-width: 19%; min-height: 34px; flex-grow: 0;
+    margin: 0; padding: 6px 8px; translate: -50% -50%; border-radius: 10px;
+    background-color: rgba(10, 33, 25, 0.96); border-color: #7f7650;
+}
+.party-ring-seat.party-turn { background-color: #2b4734; border-color: #f3cf81; border-width: 2px; }
+.party-ring-self { border-color: #d4af73; }
+.party-ring-empty { width: 105px; min-height: 27px; align-items: center; border-color: #6d704e; }
+.party-ring-seat .party-seat-profile { margin-bottom: 0; }
+.party-ring-seat .party-avatar { width: 38px; height: 38px; }
+.party-ring-seat .party-name { font-size: 16px; }
+.party-ring-seat .party-muted, .party-ring-seat .party-changed { font-size: 14px; }
+.party-ring-seat .party-card-small { width: 35px; height: 34px; font-size: 17px; }
+.party-amount { color: #f4d49a; font-size: 14px; white-space: normal; }
+.party-seat-stack { margin-top: 1px; }
+.party-chip-column { width: 22px; height: 24px; flex-shrink: 0; }
+.party-seat-stack .party-chip-column { width: 19px; height: 18px; }
+.party-bet-chip .party-chip-column { align-self: center; }
+.party-compact .party-ring-seat, .party-phone .party-ring-seat { width: 148px; }
+.party-phone .party-ring-seat { padding: 4px; }
+.party-phone .party-ring-seat .party-avatar { width: 25px; height: 25px; margin-right: 3px; }
+.party-phone .party-seat-stack .party-chip-column { width: 16px; }
+.party-ring-board { position: absolute; left: 50%; top: 49%; translate: -50% -50%; min-height: 0; }
+.party-table-street { color: #d7c298; font-size: 16px; letter-spacing: 2px; }
+.party-ring-board .party-card { width: 64px; height: 79px; font-size: 26px; }
+.party-phone .party-ring-board .party-card { width: 42px; height: 56px; font-size: 18px; }
+.party-ring-board .party-pot { font-size: 17px; }
+.party-bet-controls, .party-bet-rack, .party-phrases, .party-pot-ledger { align-items: center; margin-top: 7px; }
+.casino .party-bet-controls .party-button, .casino .party-phrases .party-button, .casino .party-card-props .party-button {
+    min-height: 32px; font-size: 15px; padding: 3px 8px;
+}
+.casino .party-bet-rack .party-bet-chip { min-width: 56px; min-height: 47px; padding: 1px 6px 3px; }
+.party-bet-chip-face { font-size: 14px; -unity-text-align: middle-center; margin: 0; }
+.party-raise-slider { min-width: 115px; max-width: 340px; margin: 0 10px 0 5px; flex-grow: 1; }
+.party-phrases .party-name { margin-right: 8px; }
+.party-pot-ledger .party-muted { margin-right: 14px; }
+
+.party-card-scrim { background-color: rgba(4, 13, 9, 0.76); align-items: center; justify-content: center; }
+.party-name-card {
+    width: 570px; max-width: 92%; background-color: #132e24; border-radius: 14px;
+    border-width: 2px; border-color: #b89960; padding: 18px 22px 22px;
+}
+.party-card-heading { justify-content: space-between; align-items: center; }
+.party-card-heading .party-section-title { margin-top: 0; }
+.party-name-card-identity { align-items: center; margin: 8px 0 12px; }
+.party-name-card-identity .party-avatar { width: 74px; height: 74px; margin-right: 14px; }
+.party-name-card-copy { flex-shrink: 1; }
+.party-name-card-copy .party-name { font-size: 21px; }
+.party-card-stats { color: #e7d1ab; padding: 7px 0; font-size: 16px; }
+.party-card-props { margin-top: 9px; padding-top: 7px; border-top-width: 1px; border-color: #6b5c3e; }
+.party-effect-bubble {
+    position: absolute; translate: -50% -50%; max-width: 212px; white-space: normal;
+    padding: 4px 10px; color: #fff1cf; background-color: #1a3429; border-width: 1px;
+    border-color: #bd9c5d; border-radius: 7px; font-size: 15px; -unity-text-align: middle-center;
+}
+.party-effect-chip { color: #f9d287; background-color: #3f3121; }
+.party-chip-hint { background-color: #101f19; }
+.party-honor-banner { top: 12px; right: auto; left: 50%; translate: -50% 0; }
+
+.party-ledger {
+    padding: 15px 20px; margin: 10px 0 2px;
+    background-color: #2b291f; border-width: 1px; border-color: #ad8d55; border-radius: 9px;
+}
+.party-ledger .party-section-title { margin-top: 0; font-size: 22px; }
+.party-ledger-row {
+    align-items: center; min-height: 32px; padding: 3px 8px; margin-top: 4px;
+    background-color: #323126; border-left-width: 3px; border-color: #625947;
+}
+.party-ledger-columns { background-color: #27251c; border-color: #27251c; }
+.party-rank-1 { border-color: #efbc58; background-color: #554227; }
+.party-rank-2 { border-color: #c0ccd2; background-color: #3a423e; }
+.party-rank-3 { border-color: #d79566; background-color: #4c352a; }
+.party-ledger-rank { min-width: 56px; color: #f3d59a; -unity-font-style: bold; }
+.party-ledger-name { min-width: 90px; width: 25%; align-items: center; }
+.party-ledger-name .party-avatar { width: 24px; height: 24px; margin-right: 6px; }
+.party-ledger-name .party-name { flex-shrink: 1; }
+.party-ledger-total { color: #f6e5be; min-width: 100px; -unity-font-style: bold; }
+.party-ledger-net { color: #f6e5be; min-width: 100px; }
+.party-net-up { color: #c3eac0; }
+.party-net-down { color: #fac4aa; }
+.party-ledger-honors { color: #dcccab; flex-shrink: 1; }
+.party-vote-clock { color: #e9c78a; margin-top: 10px; -unity-font-style: bold; font-size: 17px; }
+.party-voter { padding: 3px 8px; margin: 4px 5px 0 0; color: #dfcfaf; background-color: #443e2f; border-radius: 5px; font-size: 14px; }
+.party-voter-yes { color: #dbedbe; background-color: #335033; }
+.party-vote-choices { margin-top: 9px; }
