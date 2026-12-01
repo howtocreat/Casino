@@ -1,4 +1,4 @@
-# Casino · 澳门雅局
+# Casino
 
 Casino is a 2D, Chinese-language Unity simulation of a Macau-style casino floor. Play the full casino offline or host a 2–8 player Texas Hold'em match on your local network. Casino uses virtual QM chips, and the in-game shop simulates purchases at USD 0.00.
 
@@ -6,9 +6,11 @@ Casino is a 2D, Chinese-language Unity simulation of a Macau-style casino floor.
 
 ## Download and play
 
-Open the project-root **Casino-Portable.exe** to start the local 2.2.1 build. The main menu opens single-player, LAN multiplayer, player profiles, achievements, and settings. Single-player starts with 10,000 virtual QM chips and can restore an existing checkpoint from the casino lobby.
+[**Download Casino 2.2.1 for Windows x64**](https://github.com/howtocreat/Casino/releases/download/v2.2.1/Casino-2.2.1-Windows-x64.exe) · [Release notes](https://github.com/howtocreat/Casino/releases/tag/v2.2.1)
 
-The previous public portable build is available from the [2.0.2 GitHub release](https://github.com/howtocreat/Casino/releases/tag/v2.0.2).
+Double-click the downloaded EXE. The portable package includes the game runtime and prepares it automatically on first launch. To join a friend, run the same version, connect to their local network, and select **多人联机**. The room appears under **附近的德州扑克房间**. You can also use **手动直连** with your friend's LAN IPv4 address and the port displayed in their room.
+
+If you already have a local build, open the project-root **Casino-Portable.exe**. Single-player starts with 10,000 virtual QM chips and can restore an existing checkpoint from the casino lobby.
 
 ![Macau Table Club lobby artwork from Casino](Assets/Casino/Resources/Art/Lobby.png)
 

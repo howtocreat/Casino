@@ -2,7 +2,7 @@
 
 Release notes are listed newest first. Archive filenames refer to local files. The available Git tags provide versioned source.
 
-The project-root portable executable is the current local build. The previous published Windows build is available from the [2.0.2 GitHub release](https://github.com/howtocreat/Casino/releases/tag/v2.0.2).
+The project-root portable executable is the current local build. The public Windows package is available from the [2.2.1 GitHub release](https://github.com/howtocreat/Casino/releases/tag/v2.2.1).
 
 - [2.2.1](2.2.1/README.md) hardens LAN shuffling, private replies, session boundaries, and solo presentation. Local archive `2.2.1/Casino-2.2.1-Windows-x64.exe`.
 - [2.2.0](2.2.0/README.md) adds the eight-seat felt table, physical chip controls, name cards, synchronized props and phrases, match standings, consecutive +3-hand votes, ready-room return, and nine LAN honors. Local archive `2.2.0/Casino-2.2.0-Windows-x64.exe`.
