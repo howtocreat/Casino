@@ -1,0 +1,434 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Sockets;
+using System.Runtime.Serialization;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Casino
+{
+    internal sealed partial class CasinoMenu : IDisposable
+    {
+        private readonly VisualElement root;
+        private readonly VisualElement soloRoot = new VisualElement();
+        private readonly VisualElement menuRoot = new VisualElement();
+        private readonly CasinoView solo;
+        private readonly CasinoController controller;
+        private readonly PartyProfileStore profiles;
+        private readonly bool backgroundByDefault;
+        private PartyProfile profile;
+        private int slot;
+        private double now;
+        private VisualElement content;
+        private Label status;
+        private LanDiscovery discovery;
+        private LanDiscovery beacon;
+        private PartyHost host;
+        private PartyClient client;
+        private VisualElement roomList;
+        private string endpoint = "127.0.0.1:" + LanSocketTransport.DefaultPort;
+        private string localAddress;
+        private string discoveryNotice;
+        private string recordError;
+        private readonly Queue<PartyHandRecord> pendingRecords = new Queue<PartyHandRecord>();
+        private double nextRecordRetry;
+
+        internal CasinoMenu(VisualElement root, CasinoController controller, string savePath, string[] arguments)
+        {
+            this.root = root;
+            this.controller = controller;
+            backgroundByDefault = Application.runInBackground;
+            profiles = new PartyProfileStore(Path.Combine(savePath, "Multiplayer"));
+            slot = PartyProfileStore.SlotFromArguments(arguments);
+            root.Add(soloRoot);
+            root.Add(menuRoot);
+            solo = new CasinoView(soloRoot, controller, ShowMenu);
+            menuRoot.styleSheets.Add(Resources.Load<StyleSheet>("Casino"));
+            menuRoot.AddToClassList("casino");
+            menuRoot.AddToClassList("party-shell");
+            menuRoot.RegisterCallback<GeometryChangedEvent>(Resize);
+            ShowMenu();
+        }
+
+        private void Resize(GeometryChangedEvent evt)
+        {
+            menuRoot.EnableInClassList("party-compact", evt.newRect.width < 880);
+            menuRoot.EnableInClassList("party-phone", evt.newRect.width < 575);
+        }
+
+        private void ShowMenu()
+        {
+            if (controller.ActivePage != CasinoPage.Lobby)
+                controller.Navigate(CasinoPage.Lobby);
+            ShowShell("main-menu");
+            var menu = Box("party-menu");
+            var artwork = Resources.Load<Texture2D>("Art/Lobby");
+            if (artwork != null)
+            {
+                var photo = Box("party-menu-photo");
+                photo.style.backgroundImage = new StyleBackground(artwork);
+                menu.Add(photo);
+            }
+            var face = Box("party-menu-face");
+            face.Add(Label("MACAU TABLE CLUB", "party-kicker"));
+            face.Add(Label("澳门雅局", "party-brand"));
+            var play = Box("party-menu-play");
+            play.Add(Button("单人畅玩", () => OpenSolo(CasinoPage.Lobby), "main-solo", primary: true));
+            play.Add(Button("多人联机", OpenLobby, "main-multiplayer"));
+            face.Add(play);
+            var utilities = Box("party-menu-utilities party-row");
+            utilities.Add(Button("个人名片", OpenProfile, "main-profile"));
+            utilities.Add(Button("成就馆", () => OpenSolo(CasinoPage.Achievements), "main-achievements"));
+            utilities.Add(Button("设置", () => OpenSolo(CasinoPage.Settings), "main-settings"));
+            utilities.Add(Button("退出游戏", Exit, "main-quit"));
+            face.Add(utilities);
+            face.Add(Label("v" + CasinoController.Version, "party-muted party-menu-version"));
+            menu.Add(face);
+            menuRoot.Add(menu);
+        }
+
+        private void OpenSolo(CasinoPage page)
+        {
+            menuRoot.style.display = DisplayStyle.None;
+            soloRoot.style.display = DisplayStyle.Flex;
+            soloRoot.name = "single-player";
+            controller.Navigate(page);
+            solo.Render();
+            if (page == CasinoPage.Lobby)
+                Debug.Log($"Casino {CasinoController.Version} floor ready: {controller.Floor.Tables.Count} tables, {controller.Floor.Patrons.Count} guests.");
+        }
+
+        private void ShowShell(string name)
+        {
+            soloRoot.style.display = DisplayStyle.None;
+            menuRoot.style.display = DisplayStyle.Flex;
+            menuRoot.name = name;
+            menuRoot.Clear();
+        }
+
+        private void ShowPage(string name, string title, string backText, Action back)
+        {
+            ShowShell(name);
+            var scroll = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+            scroll.AddToClassList("party-scroll");
+            content = Box("party-page");
+            scroll.Add(content);
+            menuRoot.Add(scroll);
+            var header = Box("party-page-header");
+            header.Add(Label(title, "party-page-title"));
+            header.Add(Button(backText, back, "party-back"));
+            content.Add(header);
+            status = Label(string.Empty, "party-message");
+            status.style.display = DisplayStyle.None;
+            content.Add(status);
+        }
+
+        private void SetStatus(string message)
+        {
+            if (status == null)
+                return;
+            status.text = message ?? string.Empty;
+            status.style.display = string.IsNullOrEmpty(message) ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+
+        private bool LoadProfile()
+        {
+            if (profile != null)
+                return true;
+            try
+            {
+                profile = profiles.Load(slot);
+                return true;
+            }
+            catch (Exception error) when (IsSaveError(error))
+            {
+                SetStatus("无法读取联机档案 · " + error.Message);
+                return false;
+            }
+        }
+
+        private static bool IsSaveError(Exception error) =>
+            error is IOException || error is UnauthorizedAccessException || error is SerializationException;
+
+        private void OpenLobby()
+        {
+            OpenLobby(null);
+        }
+
+        private void OpenLobby(string notice)
+        {
+            StopNetwork();
+            Application.runInBackground = true;
+            ShowPage("lan-lobby", "局域网大厅", "返回主菜单", () => { StopNetwork(); ShowMenu(); });
+            SetStatus(notice);
+            bool available = LoadProfile();
+            if (available)
+            {
+                try { discovery = new LanDiscovery(advertise: false); }
+                catch (Exception error) when (error is SocketException || error is NotSupportedException)
+                {
+                    discoveryNotice = "自动搜索不可用，可以使用 IP:端口直连。";
+                }
+            }
+
+            var bar = Box("party-panel party-row party-lan-actions");
+            var identity = Box("party-row party-lan-identity");
+            if (available)
+            {
+                identity.Add(Avatar(profile));
+                identity.Add(Label(profile.Nickname, "party-name"));
+            }
+            bar.Add(identity);
+            Button create = Button("创建德州房间", CreateRoom, "lan-host", primary: true);
+            create.SetEnabled(available);
+            bar.Add(create);
+            content.Add(bar);
+
+            var manual = Box("party-panel party-row party-lan-actions");
+            var field = new TextField("手动直连") { name = "lan-endpoint", value = endpoint, maxLength = 32 };
+            Classes(field, "party-field party-endpoint");
+            field.RegisterValueChangedCallback(evt => endpoint = evt.newValue);
+            manual.Add(field);
+            Button connect = Button("加入房间", () =>
+            {
+                if (LanDiscovery.TryEndpoint(endpoint, out string address, out int port))
+                    Connect(address, port);
+                else
+                    SetStatus("请输入 IPv4 地址和端口，例如 127.0.0.1:27777。");
+            }, "lan-join");
+            connect.SetEnabled(available);
+            manual.Add(connect);
+            content.Add(manual);
+            content.Add(Label("附近的德州扑克房间", "party-section-title"));
+            roomList = Box("party-room-list");
+            content.Add(roomList);
+            RefreshRooms();
+        }
+
+        private void RefreshRooms()
+        {
+            roomList.Clear();
+            IReadOnlyList<LanDiscovery.Room> rooms = discovery?.Rooms;
+            if (rooms == null || rooms.Count == 0)
+            {
+                roomList.Add(Label(discoveryNotice ?? "正在搜索同网段内的房间…", "party-empty"));
+                return;
+            }
+            foreach (LanDiscovery.Room room in rooms)
+            {
+                LanRoomSummary summary = room.Summary;
+                var row = Box("party-panel party-row party-list-item");
+                row.Add(Avatar(summary.Avatar, summary.Frame));
+                var description = Box("party-room-description");
+                description.Add(Label(summary.Name + "的房间", "party-name"));
+                description.Add(Label(SettingsLine(summary.Settings), "party-muted party-wrap"));
+                row.Add(description);
+                string state = summary.Phase switch
+                {
+                    PartyPhase.Waiting => "等待准备",
+                    PartyPhase.Finished => "已结束",
+                    _ => "牌局中"
+                };
+                row.Add(Label(summary.Players + "/8 · " + state, "party-muted"));
+                Button join = Button("加入", () => Connect(room.Address, summary.Port), "lan-discovered-" + summary.Id);
+                join.SetEnabled(summary.Phase == PartyPhase.Waiting && summary.Players < HoldemPartyServer.MaxPlayers);
+                row.Add(join);
+                roomList.Add(row);
+            }
+        }
+
+        private void CreateRoom()
+        {
+            discovery?.Dispose();
+            discovery = null;
+            LanSocketTransport transport = new LanSocketTransport();
+            try
+            {
+                try { host = new PartyHost(transport, LanSocketTransport.DefaultPort); }
+                catch (SocketException error) when (error.SocketErrorCode == SocketError.AddressAlreadyInUse ||
+                    error.SocketErrorCode == SocketError.AccessDenied)
+                {
+                    transport.Dispose();
+                    transport = new LanSocketTransport();
+                    host = new PartyHost(transport, 0);
+                }
+
+                try
+                {
+                    beacon = new LanDiscovery(advertise: true);
+                    localAddress = LanDiscovery.LocalAddresses();
+                }
+                catch (Exception error) when (error is SocketException || error is NotSupportedException ||
+                    error is System.Net.NetworkInformation.NetworkInformationException)
+                {
+                    discoveryNotice = "无法广播房间，请使用手动直连。";
+                }
+                Connect("127.0.0.1", host.Port);
+            }
+            catch (SocketException error)
+            {
+                transport.Dispose();
+                OpenLobby("无法创建房间 · " + error.Message);
+            }
+        }
+
+        private void Connect(string address, int port)
+        {
+            discovery?.Dispose();
+            discovery = null;
+            roomList = null;
+            client = new PartyClient(new LanSocketTransport(), profile, host?.OwnerKey);
+            client.Result += SaveRecord;
+            Application.runInBackground = true;
+            BuildConnecting(address, port);
+            client.Connect(address, port, now);
+        }
+
+        private void BuildConnecting(string address, int port)
+        {
+            ShowPage("lan-connecting", "正在连接", "取消", OpenLobby);
+            SetStatus(address + ":" + port);
+        }
+
+        internal void Tick(double time)
+        {
+            now = time;
+            if (pendingRecords.Count > 0 && now >= nextRecordRetry)
+                SavePendingRecords();
+
+            if (discovery != null && discovery.Poll(now) && roomList != null)
+                RefreshRooms();
+
+            if (client == null)
+                return;
+
+            host?.Pump(now);
+            if (host != null)
+                beacon?.Advertise(host.Summary, now);
+            bool changed = client.Pump(now);
+            if (client.Closed || host?.Error != null)
+            {
+                OpenLobby(host?.Error ?? client.Error);
+                return;
+            }
+
+            if (changed)
+            {
+                if (client.Snapshot != null && displayed != client.Snapshot)
+                    RenderRoom(client.Snapshot);
+                SetStatus(recordError ?? client.Error);
+            }
+            UpdateClock();
+        }
+
+        private void SaveRecord(PartyHandRecord record)
+        {
+            pendingRecords.Enqueue(record);
+            SavePendingRecords();
+        }
+
+        private void SavePendingRecords()
+        {
+            try
+            {
+                while (pendingRecords.Count > 0)
+                {
+                    profiles.Record(slot, profile, pendingRecords.Peek());
+                    pendingRecords.Dequeue();
+                }
+                recordError = null;
+            }
+            catch (Exception error) when (IsSaveError(error))
+            {
+                recordError = "战绩保存失败，正在重试 · " + error.Message;
+                nextRecordRetry = now + 3;
+            }
+        }
+
+        private void StopNetwork()
+        {
+            client?.Dispose();
+            host?.Dispose();
+            beacon?.Dispose();
+            discovery?.Dispose();
+            client = null;
+            host = null;
+            beacon = null;
+            discovery = null;
+            discoveryNotice = null;
+            localAddress = null;
+            roomList = null;
+            ResetRoom();
+            Application.runInBackground = backgroundByDefault;
+        }
+
+        private static void Exit()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
+        public void Dispose()
+        {
+            StopNetwork();
+            solo.Dispose();
+            menuRoot.UnregisterCallback<GeometryChangedEvent>(Resize);
+            root.Clear();
+        }
+
+        private static VisualElement Box(string classes)
+        {
+            var element = new VisualElement();
+            Classes(element, classes);
+            return element;
+        }
+
+        private static Label Label(string text, string classes)
+        {
+            var label = new Label(text) { pickingMode = PickingMode.Ignore, enableRichText = false };
+            Classes(label, classes);
+            return label;
+        }
+
+        private static Button Button(string text, Action press, string name = null, bool primary = false)
+        {
+            var button = new Button(press) { text = text, name = name };
+            button.AddToClassList("party-button");
+            if (primary)
+                button.AddToClassList("party-primary");
+            return button;
+        }
+
+        private static void Classes(VisualElement element, string classes)
+        {
+            foreach (string item in classes.Split(' '))
+                element.AddToClassList(item);
+        }
+
+        private static CasinoAvatar Avatar(PartyProfile profile) => Avatar(profile.Avatar, profile.Frame);
+
+        private static CasinoAvatar Avatar(int emblem, int frame) => new CasinoAvatar(emblem, frame);
+
+        private static string SettingsLine(PartySettings settings) =>
+            $"每人 {settings.StartingChips:N0} · {settings.Hands} 手 · 盲注 {settings.SmallBlind:N0}/{settings.BigBlind:N0} · " +
+            (settings.BlindInterval == 0 ? "固定盲注" : $"每 {settings.BlindInterval} 手涨盲");
+
+        private static string Signed(long value) => value > 0 ? "+" + value.ToString("N0") : value.ToString("N0");
+
+        private static string CardsText(int[] cards)
+        {
+            if (cards == null || cards.Length == 0)
+                return "—";
+            return string.Join("  ", cards.Select(code =>
+            {
+                Card card = HoldemPartyServer.Unpack(code);
+                return card.RankText + card.SuitSymbol;
+            }));
+        }
+    }
+}

@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -22,14 +23,11 @@ internal static class PortableLauncher
                     throw new InvalidDataException("内置游戏文件缺失。");
 
                 string gameDirectory = PrepareGame(payload);
-                string playerArguments = args.Length == 2 && args[0] == "-logFile"
-                    ? "-logFile \"" + Path.GetFullPath(args[1]) + "\""
-                    : string.Empty;
                 using (Process player = Process.Start(new ProcessStartInfo
                 {
                     FileName = Path.Combine(gameDirectory, "Casino.exe"),
                     WorkingDirectory = gameDirectory,
-                    Arguments = playerArguments,
+                    Arguments = PlayerArguments(args),
                     UseShellExecute = false
                 }))
                 {
@@ -43,6 +41,26 @@ internal static class PortableLauncher
             MessageBox.Show("无法启动澳门雅局。\n\n" + error.Message, "澳门雅局",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    private static string PlayerArguments(string[] args)
+    {
+        var forwarded = new StringBuilder();
+        for (int i = 0; i + 1 < args.Length; i++)
+        {
+            string value = args[i + 1];
+            int slot;
+            if (args[i] == "-profile" && int.TryParse(value, out slot) && slot >= 1 && slot <= 8)
+                forwarded.Append(" -profile ").Append(slot);
+            else if (args[i] == "-logFile" && value.IndexOf('"') < 0)
+                forwarded.Append(" -logFile \"").Append(Path.GetFullPath(value)).Append("\"");
+            else if (args[i] == "-casino-smoke" && (value == "solo" || value == "lan-host" || value == "lan-guest" || value == "lan-direct"))
+                forwarded.Append(" -casino-smoke ").Append(value);
+            else
+                continue;
+            i++;
+        }
+        return forwarded.ToString();
     }
 
     private static string PrepareGame(Stream payload)

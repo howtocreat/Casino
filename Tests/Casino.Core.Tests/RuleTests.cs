@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Casino;
 
-internal static class RuleTests
+internal static partial class RuleTests
 {
     private static int passed;
 
@@ -23,7 +23,13 @@ internal static class RuleTests
             ("MacauRoadmapsBeadBigRoadAndHotCold", TestMacauRoadmaps),
             ("ChipRackFeltRefundAndLiveFloorRoadmaps", TestChipRackAndLiveFloorRoadmaps),
             ("HallOfHonorsCatalogProgressAndJsonPersistence", TestHallOfHonorsAndPersistence),
-            ("ClubFloorBlueprintPersonasAndWealthStanding", TestBlueprintPersonasAndWealth)
+            ("ClubFloorBlueprintPersonasAndWealthStanding", TestBlueprintPersonasAndWealth),
+            ("PhysicalChipStacksAndAutomaticChange", TestPhysicalChips),
+            ("TournamentBlindIncreaseShortBlindAndElimination", TestTournament),
+            ("EightPlayerSidePotsZeroRakeAndOddChip", TestEightPlayerPots),
+            ("RecipientPrivacyTimeoutAndDisconnect", TestPartyPrivacy),
+            ("LoopbackTwoThroughEightPlayerMatches", TestLoopbackMatches),
+            ("PersistentProfilesAndRecentThirtyHands", TestPartyProfiles)
         };
 
         foreach (var (name, run) in suites)

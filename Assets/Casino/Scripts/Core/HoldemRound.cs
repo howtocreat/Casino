@@ -40,6 +40,8 @@ namespace Casino
             internal long TotalBet { get; set; }
             internal long StreetBet { get; set; }
             internal long LastActedAt { get; set; } = -1;
+            internal long Payout { get; set; }
+            internal long Award { get; set; }
             internal bool Folded { get; set; }
             internal string HandName { get; set; } = string.Empty;
             internal string Status { get; set; } = string.Empty;
@@ -54,16 +56,19 @@ namespace Casino
 
         private readonly Func<Card> draw;
         private readonly bool chargeRake;
+        private readonly Action<int, long> collectChips;
         private readonly Seat[] seats;
         private readonly List<Card> board = new List<Card>(5);
         private readonly List<HoldemMove> moves = new List<HoldemMove>();
         private long tableBet;
         private long lastFullRaise;
         private long awardedPot;
+        private readonly List<(long Amount, int[] WinningSeats)> pots = new List<(long, int[])>();
 
         internal IReadOnlyList<Seat> Seats => seats;
         internal IReadOnlyList<Card> Board => board;
         internal IReadOnlyList<HoldemMove> Moves => moves;
+        internal IReadOnlyList<(long Amount, int[] WinningSeats)> Pots => pots;
         internal int SmallBlindAmount { get; }
         internal int BigBlindAmount { get; }
         internal int Button { get; }
@@ -84,13 +89,15 @@ namespace Casino
             (seats[Turn].LastActedAt < 0 || tableBet - seats[Turn].LastActedAt >= lastFullRaise);
 
         internal HoldemRound(Random random, IReadOnlyList<(string Name, long Chips)> players, int button,
-            int smallBlind = SmallBlind, int bigBlind = BigBlind, bool chargeRake = false)
+            int smallBlind = SmallBlind, int bigBlind = BigBlind, bool chargeRake = false,
+            Action<int, long> collectChips = null, Func<int, bool> sittingOut = null)
         {
-            if (players.Count < 2 || players.Count > MaxOpponents + 1 || players.Any(player => player.Chips <= 0))
-                throw new ArgumentException("Seat two to six players with chips.", nameof(players));
+            if (players.Count < 2 || players.Count > 8 || players.Any(player => player.Chips <= 0))
+                throw new ArgumentException("Seat two to eight players with chips.", nameof(players));
 
             seats = players.Select(player => new Seat(player.Name, player.Chips)).ToArray();
             this.chargeRake = chargeRake;
+            this.collectChips = collectChips;
             SmallBlindAmount = smallBlind;
             BigBlindAmount = bigBlind;
             tableBet = lastFullRaise = bigBlind;
@@ -105,7 +112,25 @@ namespace Casino
                 seats[(Button + offset) % seats.Length].Hole[card] = draw();
             Pay(SmallBlindSeat, smallBlind, "小盲");
             Pay(BigBlindSeat, bigBlind, "大盲");
+            if (sittingOut != null)
+                for (int seat = 0; seat < seats.Length; seat++)
+                    if (sittingOut(seat))
+                    {
+                        seats[seat].Folded = true;
+                        seats[seat].Status = "离线弃牌";
+                    }
             Advance(Next(BigBlindSeat));
+        }
+
+        internal bool FoldAway(int seat)
+        {
+            if (Result != null || !seats[seat].CanAct)
+                return false;
+            seats[seat].Folded = true;
+            seats[seat].Status = "离线弃牌";
+            Revision++;
+            Advance(Turn == seat ? Next(seat) : Turn);
+            return true;
         }
 
         internal bool Act(int seat, HoldemAction action, long raiseTo = 0, double seconds = -1)
@@ -193,10 +218,11 @@ namespace Casino
         {
             Seat player = seats[seat];
             long paid = Math.Min(chips, player.Chips);
+            collectChips?.Invoke(seat, paid);
             player.Chips -= paid;
             player.StreetBet += paid;
             player.TotalBet += paid;
-            player.Status = (player.Chips == 0 ? "全押" : status) + " " + (paid * WagerLimits.ChipSize);
+            player.Status = (player.Chips == 0 ? "全押" : status) + " " + (paid * (collectChips == null ? WagerLimits.ChipSize : 1));
         }
 
         private long Due(int seat)
@@ -297,8 +323,18 @@ namespace Casino
                     continue;
                 }
                 int[] eligible = contributors.Where(index => !seats[index].Folded).ToArray();
+                if (eligible.Length == 0)
+                {
+                    // Dead contributions belong to the highest remaining contested layer.
+                    eligible = Enumerable.Range(1, seats.Length).Select(offset => (Button + offset) % seats.Length)
+                        .Where(index => !seats[index].Folded).ToArray();
+                    long highest = eligible.Max(index => seats[index].TotalBet);
+                    eligible = eligible.Where(index => seats[index].TotalBet == highest).ToArray();
+                }
                 int best = eligible.Max(index => strengths[index].Strength);
                 int[] winners = eligible.Where(index => strengths[index].Strength == best).ToArray();
+                if (collectChips != null)
+                    pots.Add((amount, winners));
                 long share = amount / winners.Length;
                 long remainder = amount % winners.Length;
                 for (int index = 0; index < winners.Length; index++)
@@ -315,6 +351,8 @@ namespace Casino
                 long rake = chargeRake ? CalculateRake(net, BigBlindAmount) : 0;
                 Rake += rake;
                 payouts[index] -= rake;
+                seats[index].Payout = payouts[index];
+                seats[index].Award = awards[index];
                 seats[index].Chips += payouts[index];
             }
 

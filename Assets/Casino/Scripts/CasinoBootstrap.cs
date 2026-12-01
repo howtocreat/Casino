@@ -12,7 +12,7 @@ namespace Casino
         private PanelSettings panel;
         private FontAsset font;
         private CasinoController controller;
-        private CasinoView view;
+        private CasinoMenu menu;
 
         internal static void ConfigurePanel(PanelSettings target)
         {
@@ -49,19 +49,25 @@ namespace Casino
             }
 
             // The document is rendered above the camera, with UI Toolkit's built-in input system.
-            controller = new CasinoController(this, Application.persistentDataPath);
+            string[] arguments = System.Environment.GetCommandLineArgs();
+            string smoke = CasinoMenu.SmokeMode(arguments);
+            string savePath = smoke == null ? Application.persistentDataPath : CasinoMenu.SmokeSavePath(arguments);
+            controller = new CasinoController(this, savePath);
             controller.ApplyDisplayPreferences();
-            view = new CasinoView(document.rootVisualElement, controller);
-            view.Render();
+            menu = new CasinoMenu(document.rootVisualElement, controller, savePath, arguments);
             controller.StartFloor();
-            Debug.Log($"Casino {CasinoController.Version} floor ready: {controller.Floor.Tables.Count} tables, {controller.Floor.Patrons.Count} guests.");
+            Debug.Log($"Casino {CasinoController.Version} main menu ready.");
+            if (smoke != null)
+                StartCoroutine(menu.RunLaunchSmoke(smoke));
         }
+
+        private void Update() => menu?.Tick(Time.realtimeSinceStartupAsDouble);
 
         private void LateUpdate() => controller?.SyncFullscreenState();
 
         private void OnDestroy()
         {
-            view?.Dispose();
+            menu?.Dispose();
             controller?.Dispose();
             if (panel != null)
                 Destroy(panel);

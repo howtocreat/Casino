@@ -3830,3 +3830,152 @@
 .phone-width .roulette-zero-cell { min-width: 21px; }
 .phone-width .roulette-num-cell { margin: 0 0 1px; padding: 1px 0; }
 .phone-width .felt-sicbo-total, .phone-width .felt-sicbo-face { padding-left: 1px; padding-right: 1px; }
+
+.party-shell {
+    background-color: #0b1613;
+    --party-brass: #bd985a;
+    --party-ink: #f2e5cd;
+    --party-dim: #a9b8ae;
+    --party-line: #3e5144;
+}
+.party-menu { flex-grow: 1; justify-content: center; padding: 36px 60px; }
+.party-menu-photo {
+    position: absolute; top: 0; bottom: 0; right: 0; width: 76%;
+    -unity-background-image-tint-color: #68776b;
+    background-size: cover; background-position: center;
+}
+.party-menu-face {
+    width: 610px; max-width: 100%; padding: 48px 58px; align-self: flex-start;
+    margin-left: 5%; background-color: rgba(11, 22, 19, 0.96);
+    border-width: 1px; border-color: var(--party-brass); border-radius: 10px;
+}
+.party-kicker { color: #c7aa75; font-size: 14px; letter-spacing: 3px; }
+.party-brand { color: var(--party-ink); font-size: 60px; -unity-font-style: bold; letter-spacing: 4px; margin: 6px 0 28px; }
+.casino .party-menu-play .party-button {
+    height: 64px; margin-bottom: 11px; margin-right: 0; -unity-text-align: middle-left;
+    font-size: 22px; padding-left: 24px;
+}
+.party-menu-utilities { margin-top: 12px; }
+.casino .party-menu-utilities .party-button { flex-grow: 1; margin-right: 6px; }
+.party-menu-version { margin-top: 24px; }
+.party-scroll { flex-grow: 1; }
+.party-page { width: 100%; max-width: 1256px; margin-left: auto; margin-right: auto; padding: 30px 34px 46px; }
+.party-page-header {
+    flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    padding-bottom: 14px; margin-bottom: 14px; border-bottom-width: 1px; border-bottom-color: var(--party-brass);
+}
+.party-page-title { font-size: 30px; color: var(--party-ink); -unity-font-style: bold; }
+.party-section-title { font-size: 17px; color: #ead2a4; -unity-font-style: bold; margin: 5px 0 9px; }
+.party-name { color: var(--party-ink); -unity-font-style: bold; }
+.party-muted { color: var(--party-dim); font-size: 13px; }
+.party-wrap { white-space: normal; }
+.party-row { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.party-panel {
+    background-color: #11241d; border-width: 1px; border-color: var(--party-line);
+    border-radius: 7px; padding: 15px 18px; margin: 8px 0;
+}
+.party-empty { color: var(--party-dim); padding: 24px 4px; white-space: normal; }
+.party-message {
+    padding: 9px 12px; margin: 0 0 7px; background-color: #342b1b; color: #f3d6a4;
+    border-radius: 5px; white-space: normal;
+}
+.casino .party-button {
+    min-height: 34px; padding: 4px 13px; margin: 3px 7px 3px 0; color: var(--party-ink);
+    background-color: #1a3027; border-color: #5e674e; border-width: 1px; border-radius: 5px;
+}
+.casino .party-button:hover { background-color: #294538; border-color: #c4a56d; }
+.casino .party-button:focus { border-color: #ffe2a6; }
+.casino .party-primary { background-color: #bd985a; color: #17221a; border-color: #e3c48c; -unity-font-style: bold; }
+.casino .party-primary:hover { background-color: #d5b275; border-color: #ffe1a1; }
+.party-field { margin: 3px 7px 3px 0; min-height: 33px; }
+.party-field > .unity-base-field__label { min-width: 0; margin-right: 7px; color: var(--party-ink); }
+.casino .party-field .unity-base-field__input,
+.casino .party-bet-amount .unity-base-field__input {
+    background-color: #0b1714; color: #f3e5cc; border-width: 1px;
+    border-color: #526758; border-radius: 4px; padding: 4px 8px;
+}
+.casino .party-field .unity-base-field__input:focus,
+.casino .party-bet-amount .unity-base-field__input:focus {
+    border-color: #d6ae6e;
+}
+.casino .party-field .unity-text-element,
+.casino .party-bet-amount .unity-text-element { color: #f3e5cc; }
+.casino .party-field .unity-popup-field__arrow { -unity-background-image-tint-color: #dab37a; }
+.casino .party-field .unity-toggle__input { border-width: 0; padding: 0; background-color: transparent; }
+.party-endpoint { flex-grow: 1; }
+.party-lan-identity, .party-room-description { flex-grow: 1; flex-shrink: 1; }
+.party-lan-actions .party-name, .party-room-description { margin-left: 8px; }
+.party-list-item { margin: 3px 0; }
+.party-list-item > .party-button { margin-left: 10px; }
+.party-tabs { margin-bottom: 8px; }
+.party-avatar { width: 49px; height: 49px; flex-shrink: 0; }
+.party-profile-avatar { width: 147px; height: 147px; margin-right: 26px; }
+.party-profile-top { align-items: center; }
+.party-profile-fields { flex-grow: 1; max-width: 610px; min-width: 230px; }
+.party-profile-fields .party-muted { margin: 4px 0; }
+.party-avatar-options { align-items: stretch; margin-bottom: 6px; }
+.casino .party-avatar-option { width: 15.5%; flex-direction: column; align-items: center; padding: 6px 2px; }
+.party-avatar-option .party-avatar { width: 64px; height: 64px; }
+.party-avatar-name { font-size: 12px; margin-top: 4px; }
+.casino .party-picked { border-color: #dabe83; background-color: #2a3b29; }
+.party-record { margin-top: 7px; padding-top: 7px; border-top-width: 1px; border-color: var(--party-line); }
+.party-leave-confirm { margin-bottom: 8px; padding: 5px 9px; background-color: #463226; }
+.party-leave-confirm .party-wrap { flex-grow: 1; margin-right: 9px; }
+.party-option-fields { align-items: stretch; }
+.party-option-group { flex-grow: 1; flex-basis: 0; min-width: 240px; margin-right: 10px; }
+.party-blind-inputs .party-field { flex-grow: 1; flex-basis: 0; min-width: 112px; }
+.party-presets .party-button { min-height: 27px; font-size: 12px; padding: 2px 9px; }
+.party-config-actions { margin-top: 4px; }
+.party-stack { margin: 6px 0; }
+.party-stack .party-name, .party-stack .party-muted { margin-right: 8px; }
+.party-chip {
+    margin: 2px 4px 2px 0; padding: 3px 7px; background-color: #293b33;
+    border-width: 1px; border-color: #647769; border-radius: 12px; color: var(--party-ink);
+}
+.party-plaque { border-radius: 3px; border-color: #c19c61; color: #f2d49c; }
+.party-seat-row { align-items: stretch; }
+.party-seat {
+    width: 24%; flex-grow: 1; margin: 3px; padding: 8px; min-height: 58px;
+    background-color: #10251e; border-width: 1px; border-radius: 6px; border-color: #4b6756;
+}
+.party-turn { border-color: #edc783; background-color: #2c422e; }
+.casino .party-seat-profile {
+    flex-direction: row; align-items: center; justify-content: flex-start; min-width: 0;
+    padding: 0; margin: 0 0 4px; border-color: transparent; background-color: transparent;
+}
+.party-seat-profile .party-avatar { width: 38px; height: 38px; margin-right: 5px; }
+.party-seat-identity { flex-shrink: 1; }
+.party-seat .party-button { min-height: 26px; }
+.party-seat .party-card { margin-right: 3px; }
+.party-changed { color: #e6c184; font-size: 12px; }
+.party-ready-row, .party-action-row { margin-top: 6px; align-items: center; }
+.party-ready-row .party-muted, .party-action-row .party-name, .party-action-row .party-muted { margin-right: 11px; }
+.party-felt {
+    padding: 14px 20px; margin-top: 10px; background-color: #16392e;
+    border-width: 2px; border-color: #8b744b; border-radius: 22px;
+}
+.party-board { align-items: center; min-height: 150px; justify-content: center; padding: 7px 0; }
+.party-board-heading, .party-pot { color: #f3d7a3; -unity-font-style: bold; margin: 3px 0; }
+.party-board-cards { justify-content: center; margin: 8px 0; }
+.party-card {
+    width: 53px; height: 66px; margin: 0 4px; color: #162520; background-color: #f6ecda;
+    border-radius: 5px; -unity-text-align: middle-center; font-size: 22px; -unity-font-style: bold;
+}
+.party-card-red { color: #a53f3d; }
+.party-card-empty { background-color: #214036; border-width: 1px; border-color: #547063; color: #759487; }
+.party-card-small { width: 34px; height: 39px; font-size: 15px; margin: 3px 5px 0 0; }
+.party-card-back { color: #be9a63; background-color: #334a38; border-width: 1px; border-color: #7d7757; }
+.party-bet-amount { width: 100px; margin-right: 6px; }
+.party-details { min-height: 45px; }
+.party-compact .party-page { padding: 20px; }
+.party-compact .party-menu { padding: 24px; }
+.party-compact .party-menu-face { margin-left: 0; padding: 34px; }
+.party-compact .party-seat { width: 22%; }
+.casino.party-compact .party-avatar-option { width: 23%; }
+.party-phone .party-page { padding: 12px; }
+.party-phone .party-page-title { font-size: 22px; }
+.party-phone .party-brand { font-size: 43px; }
+.party-phone .party-menu-face { padding: 20px; }
+.party-phone .party-seat { width: 44%; }
+.casino.party-phone .party-avatar-option { width: 30%; }
+.party-phone .party-board-cards .party-card { width: 38px; height: 54px; font-size: 16px; }

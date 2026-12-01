@@ -1,0 +1,318 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization.Json;
+
+namespace Casino
+{
+    public sealed class PartySettings
+    {
+        public int StartingChips = 5000;
+        public int SmallBlind = 25;
+        public int BigBlind = 50;
+        public int BlindInterval;
+        public int Hands = 10;
+        public int TurnSeconds = 25;
+
+        private static readonly int[] Levels =
+            { 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 30, 40, 50, 60, 80, 100 };
+
+        internal bool IsValid => StartingChips > 0 && SmallBlind > 0 && BigBlind > SmallBlind &&
+            Hands > 0 && (TurnSeconds == 0 || TurnSeconds == 15 || TurnSeconds == 25) &&
+            (BlindInterval == 0 || BlindInterval == 2 || BlindInterval == 3 || BlindInterval == 5);
+
+        internal PartySettings Copy() => (PartySettings)MemberwiseClone();
+
+        internal static (int Small, int Big) RecommendBlinds(int startingChips)
+        {
+            int limit = startingChips / 200;
+            int scale = 1;
+            while (limit / scale >= 10)
+                scale *= 10;
+            int digit = limit / scale;
+            int small = (digit >= 5 ? 5 : digit >= 2 ? 2 : 1) * scale;
+            if (digit >= 2 && digit < 5 && startingChips / 200.0 >= 2.5 * scale)
+                small = Math.Max(small, 5 * scale / 2);
+            return (small, small * 2);
+        }
+
+        internal (int Small, int Big) Blinds(int hand)
+        {
+            int index = BlindInterval == 0 ? 0 : (hand - 1) / BlindInterval;
+            long factor = Levels[index % Levels.Length];
+            int cycle = index / Levels.Length;
+            for (int i = 0; i < cycle && factor < int.MaxValue * 2L; i++)
+                factor *= 60;
+            int small = ScaleBlind(SmallBlind, factor, int.MaxValue - 1);
+            int big = ScaleBlind(BigBlind, factor, int.MaxValue);
+            return (small, big);
+        }
+
+        private static int ScaleBlind(int blind, long factor, int maximum) =>
+            factor >= 2L * maximum / blind + 1 ? maximum :
+                (int)Math.Min(maximum, (blind * factor + 1) / 2);
+    }
+
+    public sealed class PartyCareer
+    {
+        public long Hands;
+        public long Wins;
+        public long Voluntary;
+        public long LargestWin;
+        public int BestStrength;
+        public string BestHand;
+
+        internal double WinRate => Hands == 0 ? 0 : (double)Wins / Hands;
+        internal double Vpip => Hands == 0 ? 0 : (double)Voluntary / Hands;
+
+        internal PartyCareer Copy() => (PartyCareer)MemberwiseClone();
+
+        internal void Apply(PartyHandRecord record)
+        {
+            if (Hands < long.MaxValue)
+                Hands++;
+            if (record.Won > 0 && Wins < Hands)
+                Wins++;
+            if (record.Voluntary && Voluntary < Hands)
+                Voluntary++;
+            LargestWin = Math.Max(LargestWin, record.Won);
+            if (record.Strength > BestStrength)
+            {
+                BestStrength = record.Strength;
+                BestHand = record.HandName;
+            }
+        }
+    }
+
+    public sealed class PartyHandRecord
+    {
+        public string Id;
+        public string TimeUtc;
+        public int[] Hole;
+        public int[] Board;
+        public long Net;
+        public long Won;
+        public bool Voluntary;
+        public int Strength;
+        public string HandName;
+    }
+
+    public sealed class PartyProfile
+    {
+        public string PlayerId;
+        public string Nickname;
+        public string Title;
+        public int Avatar;
+        public int Frame;
+        public bool PublicStats;
+        public PartyCareer Career;
+        public PartyHandRecord[] Recent;
+
+        internal PartyProfile Card() => new PartyProfile
+        {
+            PlayerId = PlayerId, Nickname = Nickname, Title = Title, Avatar = Avatar, Frame = Frame,
+            PublicStats = PublicStats, Career = PublicStats ? Career.Copy() : null
+        };
+
+        internal static PartyProfile Sanitize(PartyProfile supplied)
+        {
+            if (supplied == null || !Guid.TryParse(supplied.PlayerId, out Guid id) || id == Guid.Empty)
+                return null;
+
+            string nickname = Clean(supplied.Nickname, 20);
+            PartyCareer stats = supplied.Career;
+            long hands = Math.Max(0, stats?.Hands ?? 0);
+            var career = supplied.PublicStats ? new PartyCareer
+            {
+                Hands = hands, Wins = Math.Clamp(stats?.Wins ?? 0, 0, hands),
+                Voluntary = Math.Clamp(stats?.Voluntary ?? 0, 0, hands),
+                LargestWin = Math.Clamp(stats?.LargestWin ?? 0, 0, 8L * int.MaxValue),
+                BestStrength = Math.Clamp(stats?.BestStrength ?? 0, 0, 10 << 24),
+                BestHand = Clean(stats?.BestHand, 18)
+            } : null;
+            string title = AchievementTracker.Catalog.FirstOrDefault(definition => definition.Id == supplied.Title)?.Id;
+            return new PartyProfile
+            {
+                PlayerId = id.ToString("N"), Nickname = nickname.Length == 0 ? "雅局玩家" : nickname,
+                Title = title, Avatar = Math.Clamp(supplied.Avatar, 0, 11),
+                Frame = Math.Clamp(supplied.Frame, 0, 3), PublicStats = supplied.PublicStats, Career = career
+            };
+        }
+
+        internal static string Clean(string value, int maximum)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return string.Empty;
+            string clean = new string(value.Where(c => !char.IsControl(c) &&
+                char.GetUnicodeCategory(c) != UnicodeCategory.Format).Take(maximum).ToArray()).Trim();
+            return clean.Length > 0 && char.IsHighSurrogate(clean[clean.Length - 1])
+                ? clean.Substring(0, clean.Length - 1) : clean;
+        }
+    }
+
+    internal sealed class PartyProfileStore
+    {
+        private readonly string directory;
+
+        internal PartyProfileStore(string directory) => this.directory = directory;
+
+        internal static int SlotFromArguments(string[] args)
+        {
+            int index = Array.IndexOf(args, "-profile");
+            return index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], out int slot) &&
+                slot >= 1 && slot <= 8 ? slot : 1;
+        }
+
+        internal PartyProfile Load(int slot)
+        {
+            string path = PathFor(slot);
+            if (File.Exists(path))
+            {
+                PartyProfile profile = PartyJson.Decode<PartyProfile>(File.ReadAllBytes(path));
+                if (PartyProfile.Sanitize(profile) == null)
+                    throw new IOException("联机档案的玩家 ID 无效。");
+                profile.Career ??= new PartyCareer();
+                profile.Recent ??= Array.Empty<PartyHandRecord>();
+                return profile;
+            }
+            var created = new PartyProfile
+            {
+                PlayerId = Guid.NewGuid().ToString("N"), Nickname = "雅局玩家 " + slot, Avatar = (slot - 1) % 12,
+                Career = new PartyCareer(), Recent = Array.Empty<PartyHandRecord>()
+            };
+            Save(slot, created);
+            return created;
+        }
+
+        internal void Save(int slot, PartyProfile profile)
+        {
+            string path = PathFor(slot);
+            Directory.CreateDirectory(directory);
+            string staging = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllBytes(staging, PartyJson.Encode(profile));
+                if (File.Exists(path))
+                    File.Replace(staging, path, null);
+                else
+                    File.Move(staging, path);
+            }
+            finally
+            {
+                if (File.Exists(staging))
+                    File.Delete(staging);
+            }
+        }
+
+        internal void Record(int slot, PartyProfile profile, PartyHandRecord record)
+        {
+            if (profile.Recent.Any(hand => hand.Id == record.Id))
+                return;
+
+            var career = profile.Career.Copy();
+            career.Apply(record);
+            PartyHandRecord[] recent = new[] { record }.Concat(profile.Recent).Take(30).ToArray();
+            var updated = new PartyProfile
+            {
+                PlayerId = profile.PlayerId, Nickname = profile.Nickname, Title = profile.Title, Avatar = profile.Avatar,
+                Frame = profile.Frame, PublicStats = profile.PublicStats, Career = career, Recent = recent
+            };
+            Save(slot, updated);
+            profile.Career = career;
+            profile.Recent = recent;
+        }
+
+        private string PathFor(int slot)
+        {
+            if (slot < 1 || slot > 8)
+                throw new ArgumentOutOfRangeException(nameof(slot));
+            return Path.Combine(directory, "profile-" + slot + ".json");
+        }
+    }
+
+    internal static class PartyJson
+    {
+        internal static byte[] Encode<T>(T value)
+        {
+            using var stream = new MemoryStream();
+            new DataContractJsonSerializer(typeof(T)).WriteObject(stream, value);
+            return stream.ToArray();
+        }
+
+        internal static T Decode<T>(byte[] data)
+        {
+            using var stream = new MemoryStream(data, false);
+            return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
+        }
+    }
+
+    public enum PartyPhase { Waiting, Playing, BetweenHands, Finished }
+
+    public sealed class PartySeatView
+    {
+        public int Seat;
+        public PartyProfile Profile;
+        public bool Ready;
+        public bool Connected;
+        public bool Host;
+        public bool Folded;
+        public bool AllIn;
+        public bool Watching;
+        public bool ChangedChips;
+        public long[] Chips;
+        public long Stack;
+        public long StreetBet;
+        public long Paid;
+        public string Status;
+        public int[] Hole;
+        public string HandName;
+        public long Award;
+        public long Net;
+    }
+
+    public sealed class PartyPotView
+    {
+        public long Amount;
+        public int[] Winners;
+    }
+
+    public sealed class PartySnapshot
+    {
+        public PartySettings Settings;
+        public PartyPhase Phase;
+        public int Me;
+        public int Hand;
+        public int Revision;
+        public int Button;
+        public int Turn;
+        public int SmallBlindSeat;
+        public int BigBlindSeat;
+        public int SmallBlind;
+        public int BigBlind;
+        public int Street;
+        public int[] Board;
+        public PartySeatView[] Seats;
+        public PartyPotView[] Pots;
+        public long Pot;
+        public bool Showdown;
+        public long ToCall;
+        public long MinimumRaiseTo;
+        public long MaximumRaiseTo;
+        public bool MayRaise;
+        public double SecondsLeft;
+    }
+
+    public sealed class LanRoomSummary
+    {
+        public int Protocol;
+        public string Id;
+        public string Name;
+        public int Avatar;
+        public int Frame;
+        public int Players;
+        public int Port;
+        public PartySettings Settings;
+        public PartyPhase Phase;
+    }
+}

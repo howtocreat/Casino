@@ -71,6 +71,7 @@ namespace Casino
 
         private readonly VisualElement root;
         private readonly CasinoController controller;
+        private readonly Action returnToMenu;
         private readonly Texture2D heroArt;
         private readonly Texture2D covers;
         private readonly Texture2D heroShade;
@@ -155,10 +156,11 @@ namespace Casino
         private VisualElement oddsPanelHost;
         private VisualElement oddsLinesHost;
 
-        public CasinoView(VisualElement root, CasinoController controller)
+        public CasinoView(VisualElement root, CasinoController controller, Action returnToMenu = null)
         {
             this.root = root;
             this.controller = controller;
+            this.returnToMenu = returnToMenu;
             heroArt = Resources.Load<Texture2D>("Art/Lobby");
             covers = Resources.Load<Texture2D>("Art/TableCovers");
             if (heroArt != null)
@@ -458,6 +460,8 @@ namespace Casino
             AddNav(nav, "商店", CasinoPage.Store, "nav-store");
             AddNav(nav, "记录", CasinoPage.Records, "nav-records");
             AddNav(nav, "设置", CasinoPage.Settings, "nav-settings");
+            if (returnToMenu != null)
+                nav.Add(Btn("返回主菜单", returnToMenu, "nav-button", "nav-main-menu"));
             inner.Add(nav);
 
             var wallet = Box("wallet");

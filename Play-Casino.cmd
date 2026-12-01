@@ -16,6 +16,8 @@ if defined UNITY_EDITOR_PATH (
     set "casino_editor=%ProgramFiles%\Unity\Hub\Editor\%casino_version%\Editor\Unity.exe"
 )
 if not exist "%casino_editor%" goto missing_editor
+set "casino_options="
+if "%~1"=="-casino-smoke" if "%~2"=="solo" set "casino_options=-casino-smoke solo"
 
 rem Unity independently enforces its project lock if another editor starts at the same time.
 if not exist "%casino_project%\Temp\UnityLockfile" goto launch
@@ -24,7 +26,7 @@ if errorlevel 11 if not errorlevel 12 goto already_open
 
 :launch
 if not exist "%casino_project%\Logs" mkdir "%casino_project%\Logs"
-start "" /WAIT /D "%casino_project%" "%casino_editor%" -projectPath "%casino_project%" -executeMethod Casino.CasinoPlay.StartLobby -logFile "%casino_project%\Logs\play-casino.log"
+start "" /WAIT /D "%casino_project%" "%casino_editor%" -projectPath "%casino_project%" -executeMethod Casino.CasinoPlay.StartLobby -logFile "%casino_project%\Logs\play-casino.log" %casino_options%
 if errorlevel 198 if not errorlevel 199 goto license_required
 if errorlevel 1 goto launch_failed
 popd

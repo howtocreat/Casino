@@ -35,7 +35,7 @@ namespace Casino
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.resizableWindow = true;
             PlayerSettings.allowFullscreenSwitch = true;
-            PlayerSettings.forceSingleInstance = true;
+            PlayerSettings.forceSingleInstance = false;
             AnalyticsSettings.initializeOnStartup = false;
             AnalyticsSettings.enabled = false;
             AssetDatabase.SaveAssets();
