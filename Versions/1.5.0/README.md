@@ -9,7 +9,7 @@
 
 从根目录运行 `Casino-Portable.exe`，或用 `Play-Casino.cmd` 打开 Unity 大厅并进入 Play Mode。待领金额、赌客资金和对局记录随本次游戏结束清空。显示偏好和 JSON 导出继续沿用现有位置及格式。完整桌规见[玩法说明](../../Docs/GAMEPLAY.md)。
 
-[Windows 单文件版](Casino-1.5.0-Windows-x64.exe) · [Unity 源码快照](Casino-1.5.0-source.zip)
+Local archive: `Casino-1.5.0-Windows-x64.exe` · Local archive: `Casino-1.5.0-source.zip`
 
 ## 验证
 

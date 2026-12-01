@@ -7,4 +7,4 @@
 - `Play-Casino.cmd` 会检查 Unity 项目是否已打开，并在启动失败时区分许可证读取失败和 Hub 协议不兼容。
 - 本次目录整理为 1.2.0 补齐 Windows 单文件发行版，根目录的两个启动入口使用同一版本。
 
-[下载源码快照](Casino-1.2.0-source.zip)。使用根目录的 `Play-Casino.cmd` 在 Unity `6000.6.9f1` 中调试，或单独双击根目录的 `Casino-Portable.exe` 游玩。原始快照中的运行说明记录了归档时的便携版状态。
+Local archive: `Casino-1.2.0-source.zip`。使用根目录的 `Play-Casino.cmd` 在 Unity `6000.6.9f1` 中调试，或单独双击根目录的 `Casino-Portable.exe` 游玩。原始快照中的运行说明记录了归档时的便携版状态。

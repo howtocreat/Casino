@@ -37,3 +37,19 @@
 *.tmp
 sysinfo.txt
 crashlytics-build.properties
+
+# Local packages, signing material, environment files and player data
+*.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+preferences.json
+checkpoint.json
+achievements.json

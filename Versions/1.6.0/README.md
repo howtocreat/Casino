@@ -11,7 +11,7 @@
 
 从根目录运行 `Casino-Portable.exe`，或用 `Play-Casino.cmd` 打开 Unity 大厅并进入 Play Mode。默认每次启动从 10,000 QM 和空白记录开始；若存在上次游玩检查点（`%USERPROFILE%\AppData\LocalLow\MacauTableLab\Casino\checkpoint.json`），可在大厅点击「继续上次记录」恢复余额与历史。显示偏好 `preferences.json` 和 JSON 导出目录保持兼容。完整桌规见[玩法说明](../../Docs/GAMEPLAY.md)。
 
-[Windows 单文件版](Casino-1.6.0-Windows-x64.exe) · [Unity 源码快照](Casino-1.6.0-source.zip)
+Local archive: `Casino-1.6.0-Windows-x64.exe` · Local archive: `Casino-1.6.0-source.zip`
 
 ## 验证
 

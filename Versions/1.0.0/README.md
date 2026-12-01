@@ -6,4 +6,4 @@
 - 新练习从 1,000 枚虚拟筹码开始，赠码 `777` 可在本次练习兑换一次。记录页显示押注、净盈亏、净回报率和对局明细。
 - 提供 Windows x64 构建菜单和单文件便携打包工具。
 
-[下载源码快照](Casino-1.0.0-source.zip)。该快照的 Unity 内部版本号写作 `1.0`。用 Unity `6000.6.9f1` 打开解压目录后，打开 `Assets/Casino/Scenes/Lobby.unity` 并点击 Play。可用快照自带的 `Tools/BuildPortable.ps1` 将该版本的 Windows 构建打包成单文件。
+Local archive: `Casino-1.0.0-source.zip`。该快照的 Unity 内部版本号写作 `1.0`。用 Unity `6000.6.9f1` 打开解压目录后，打开 `Assets/Casino/Scenes/Lobby.unity` 并点击 Play。可用快照自带的 `Tools/BuildPortable.ps1` 将该版本的 Windows 构建打包成单文件。

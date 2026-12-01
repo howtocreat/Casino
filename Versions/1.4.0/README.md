@@ -8,7 +8,7 @@
 
 ## 运行
 
-根目录的 `Play-Casino.cmd` 用于 Unity 调试，`Casino-Portable.exe` 可直接游玩。[1.4.0 Windows 单文件版](Casino-1.4.0-Windows-x64.exe) · [1.4.0 源码](Casino-1.4.0-source.zip)
+根目录的 `Play-Casino.cmd` 用于 Unity 调试，`Casino-Portable.exe` 可直接游玩。Local archive: `Casino-1.4.0-Windows-x64.exe` · Local archive: `Casino-1.4.0-source.zip`
 
 [五档盲注、入座、公告和电脑策略](../../Docs/GAMEPLAY.md)
 

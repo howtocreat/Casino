@@ -12,7 +12,7 @@
 
 从根目录运行 `Casino-Portable.exe`，或用 `Play-Casino.cmd` 打开 Unity 大厅并进入 Play Mode。存档与检查点格式（`preferences.json`、`checkpoint.json` 和导出 JSON）与 1.6.1 完全兼容。完整桌规见[玩法说明](../../Docs/GAMEPLAY.md)。
 
-[Windows 单文件版](Casino-1.6.2-Windows-x64.exe) · [Unity 源码快照](Casino-1.6.2-source.zip)
+Local archive: `Casino-1.6.2-Windows-x64.exe` · Local archive: `Casino-1.6.2-source.zip`
 
 ## 验证
 

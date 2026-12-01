@@ -9,4 +9,4 @@
 
 ## 运行
 
-双击根目录的 `Play-Casino.cmd` 调试，或单独运行 `Casino-Portable.exe` 游玩。源码快照可用 Unity `6000.6.9f1` 打开。[下载源码快照](Casino-1.3.1-source.zip)
+双击根目录的 `Play-Casino.cmd` 调试，或单独运行 `Casino-Portable.exe` 游玩。源码快照可用 Unity `6000.6.9f1` 打开。Local archive: `Casino-1.3.1-source.zip`

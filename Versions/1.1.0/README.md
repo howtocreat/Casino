@@ -7,4 +7,4 @@
 - 记录页可导出 JSON 快照，也可在确认后单独清空对局记录与统计，保留现有余额。
 - 工程加入 `Play-Casino.cmd`，可双击打开 Unity 并进入大厅的 Play Mode。
 
-[下载源码快照](Casino-1.1.0-source.zip)。解压后双击其中的 `Play-Casino.cmd`，或用 Unity `6000.6.9f1` 打开工程，再从菜单选择 **Casino → Play Lobby**。如需本版便携 EXE，可在解压工程中构建 Windows x64 再运行其打包脚本。
+Local archive: `Casino-1.1.0-source.zip`。解压后双击其中的 `Play-Casino.cmd`，或用 Unity `6000.6.9f1` 打开工程，再从菜单选择 **Casino → Play Lobby**。如需本版便携 EXE，可在解压工程中构建 Windows x64 再运行其打包脚本。

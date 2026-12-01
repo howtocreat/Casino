@@ -20,7 +20,7 @@
 
 从根目录运行 `Casino-Portable.exe`，或用 `Play-Casino.cmd` 打开 Unity 大厅并进入 Play Mode。每次启动默认从 10,000 QM 币与空白对局记录开始（支持可选恢复 `checkpoint.json`），而 `preferences.json` 与 `achievements.json` 自动跨会话保留。完整桌规见[玩法说明](../../Docs/GAMEPLAY.md)。
 
-[Windows 单文件版](Casino-2.0.0-Windows-x64.exe) · [Unity 源码快照](Casino-2.0.0-source.zip)
+Local archive: `Casino-2.0.0-Windows-x64.exe` · Local archive: `Casino-2.0.0-source.zip`
 
 ## 验证
 

@@ -21,7 +21,7 @@
 
 从项目根目录运行 `Casino-Portable.exe` 游玩，或运行 `Play-Casino.cmd` 打开 Unity `6000.6.9f1` 并进入大厅 Play Mode。`preferences.json`、`achievements.json` 与 `checkpoint.json` 与 2.0.1 完全兼容。完整说明见[根目录 README](../../README.md)与[玩法说明](../../Docs/GAMEPLAY.md)。
 
-[Windows 单文件版](Casino-2.0.2-Windows-x64.exe) · [Unity 源码快照](Casino-2.0.2-source.zip)
+Local archive: `Casino-2.0.2-Windows-x64.exe` · Local archive: `Casino-2.0.2-source.zip`
 
 ## 验证 · 2026-11-29
 
@@ -34,3 +34,8 @@
 - **`Play-Casino.cmd` 实测通过**：自动打开 `Lobby.unity` 并进入 Unity `6000.6.9f1` Play Mode（日志输出 `Casino 2.0.2 floor ready: 86 tables, 30 guests.`）。
 
 Windows 单文件 SHA-256 为 `00E009E4E4737569296E4162557F4D3ABCC760D979940C727DE7FE6BE66CF078`。
+
+## Android package and public source
+
+- The local Android test APK uses ARM64, landscape orientation, and Android API 26 or later. The APK signature and embedded lobby were verified. Device launch remains untested.
+- The public source repository uses Git tags for the available release history. Installer and source archive filenames above refer to local copies.
