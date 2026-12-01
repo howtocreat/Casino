@@ -29,7 +29,7 @@ namespace Casino
         int Listen(int port);
         void Connect(string address, int port);
         void Send(int peer, byte[] data);
-        void Close(int peer);
+        void Close(int peer, bool flush = false);
         bool Receive(out TransportEvent received);
     }
 
@@ -86,7 +86,7 @@ namespace Casino
                     other.events.Enqueue(new TransportEvent(TransportEventKind.Data, peer, (byte[])data.Clone()));
         }
 
-        public void Close(int peer)
+        public void Close(int peer, bool flush = false)
         {
             lock (network)
             {

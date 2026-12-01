@@ -48,17 +48,22 @@ New-Item -Path $run -ItemType Directory -Force | Out-Null
 $ownerLog = Join-Path $run 'host.log'
 $guestLog = Join-Path $run 'guest.log'
 $guestMode = if ($Direct) { 'lan-direct' } else { 'lan-guest' }
-Start-Process -FilePath $portable -ArgumentList ('-profile 7 -casino-window {0} -casino-smoke lan-host -logFile "{1}"' -f $left, $ownerLog)
+Start-Process -FilePath $portable -ArgumentList ('-profile 1 -casino-window {0} -casino-smoke lan-host -logFile "{1}"' -f $left, $ownerLog)
 $started = [Diagnostics.Stopwatch]::StartNew()
+$boundPort = $null
 while ($started.Elapsed.TotalSeconds -lt 20) {
-    if ((Test-Path -LiteralPath $ownerLog) -and (Select-String -LiteralPath $ownerLog -SimpleMatch 'CASINO_LAUNCH_SMOKE listening' -Quiet)) { break }
+    if (Test-Path -LiteralPath $ownerLog) {
+        $boundPort = Select-String -LiteralPath $ownerLog -Pattern 'CASINO_LAUNCH_SMOKE listening at TCP ([0-9]+)' | Select-Object -First 1
+        if ($boundPort) { break }
+    }
     Start-Sleep -Milliseconds 200
 }
-if ($started.Elapsed.TotalSeconds -ge 20) { throw "LAN host did not open its room. See $ownerLog" }
-Start-Process -FilePath $portable -ArgumentList ('-profile 8 -casino-window {0} -casino-smoke {1} -logFile "{2}"' -f $right, $guestMode, $guestLog)
+if (!$boundPort) { throw "LAN host did not open its room. See $ownerLog" }
+$port = $boundPort.Matches[0].Groups[1].Value
+Start-Process -FilePath $portable -ArgumentList ('-profile 2 -casino-window {0} -casino-smoke {1} -logFile "{2}" -casino-lan-port {3}' -f $right, $guestMode, $guestLog, $port)
 
 $started.Restart()
-while ($started.Elapsed.TotalSeconds -lt 65) {
+while ($started.Elapsed.TotalSeconds -lt 85) {
     $outcomes = @(foreach ($log in $ownerLog, $guestLog) {
         if (Test-Path -LiteralPath $log) { Select-String -LiteralPath $log -Pattern 'CASINO_LAUNCH_SMOKE (?:PASS|FAIL):' }
     })

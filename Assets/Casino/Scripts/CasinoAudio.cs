@@ -46,6 +46,7 @@ namespace Casino
         private AudioClip ambienceClip;
         private Coroutine slotStopRoutine;
         private bool audioReady;
+        private bool soloEffects = true;
         private float masterVolume = 0.80f;
         private float sfxVolume = 0.85f;
         private float ambienceVolume = 0.40f;
@@ -157,6 +158,33 @@ namespace Casino
         }
 
         public void Play(CasinoSoundCue cue, float volumeScale = 1f, float pitch = 1f)
+        {
+            if (soloEffects)
+                PlayEffect(cue, volumeScale, pitch);
+        }
+
+        internal void PlayParty(CasinoSoundCue cue, float volumeScale = 1f)
+        {
+            if (!soloEffects)
+                PlayEffect(cue, volumeScale, 1f);
+        }
+
+        internal void SetSoloEffects(bool enabled)
+        {
+            if (soloEffects == enabled)
+                return;
+            StopEffects();
+            soloEffects = enabled;
+        }
+
+        internal void StopEffects()
+        {
+            CancelSlotSequence();
+            sfxSource?.Stop();
+            secondarySfxSource?.Stop();
+        }
+
+        private void PlayEffect(CasinoSoundCue cue, float volumeScale, float pitch)
         {
             if (cue == CasinoSoundCue.None)
                 return;

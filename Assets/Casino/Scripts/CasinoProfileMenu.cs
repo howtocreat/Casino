@@ -91,7 +91,7 @@ namespace Casino
                     SetStatus(recordError);
                     return;
                 }
-                string name = PartyProfile.Clean(nickname.value, 20);
+                string name = PartyCard.Clean(nickname.value, 20);
                 if (name.Length == 0)
                 {
                     SetStatus("请输入昵称。");
@@ -154,7 +154,7 @@ namespace Casino
             $"{career.Hands:N0} 手 · 获胜 {career.Wins:N0} 手 · 胜率 {career.WinRate:P1} · 入池率 {career.Vpip:P1}\n" +
             $"单手最大赢池 {career.LargestWin:N0} · 最佳成牌 {career.BestHand ?? "—"}";
 
-        private static string TitleFor(PartyProfile card) =>
+        private static string TitleFor(PartyCard card) =>
             AchievementTracker.Catalog.FirstOrDefault(definition => definition.Id == card.Title)?.Title;
     }
 }

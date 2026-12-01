@@ -58,46 +58,95 @@ namespace Casino
                 Click("nav-main-menu");
                 Click("main-achievements");
                 RequireSmoke(controller.ActivePage == CasinoPage.Achievements, "The hall of honors failed to open from the main menu.");
-                ReportSmoke("solo menu, profiles, 10 games, 86 tables, settings and honors");
+                Click("nav-main-menu");
+                int audioSources = UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None).Length;
+                long memoryBefore = GC.GetTotalMemory(forceFullCollection: true);
+                for (int i = 0; i < 12; i++)
+                {
+                    Click("main-solo");
+                    Click("nav-main-menu");
+                    Click("main-multiplayer");
+                    Click("party-back");
+                    yield return null;
+                    RequireSmoke(root.childCount == 2 && client == null && host == null && beacon == null && discovery == null &&
+                        displayed == null && pendingSocial.Count == 0 &&
+                        UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None).Length == audioSources,
+                        "Repeated mode changes retained a network endpoint, room view, or additional audio source.");
+                }
+                long memoryAfter = GC.GetTotalMemory(forceFullCollection: true);
+                Debug.Log($"CASINO_LAUNCH_SMOKE 12 mode cycles: managed heap {memoryBefore:N0} → {memoryAfter:N0} bytes.");
+                ReportSmoke("solo menu, profiles, 10 games, 86 tables, settings, honors and 12 mode cycles");
                 yield return null;
                 FinishSmoke();
                 yield break;
             }
 
             bool owner = mode == "lan-host";
-            RequireSmoke(slot == (owner ? 7 : 8), "The launcher did not forward the requested profile slot.");
+            RequireSmoke(slot == (owner ? 1 : 2), "The launcher did not forward the requested profile slot.");
+            Debug.Log("CASINO_LAUNCH_SMOKE player PID " + System.Diagnostics.Process.GetCurrentProcess().Id + " profile " + slot);
+            Click("main-solo");
+            var floor = controller.Floor;
+            decimal soloBalance = controller.Balance;
+            int soloHands = controller.RoundsPlayed;
+            long soloHonors = controller.Achievements.TotalSettledRounds;
+            Click("nav-main-menu");
             Click("main-multiplayer");
+            int soloCues = controller.Audio.CueCount;
+            controller.Audio.Play(CasinoSoundCue.HonorUnlock);
+            RequireSmoke(controller.Audio.CueCount == soloCues, "A hidden solo achievement played audio in the LAN lobby.");
+            int port = 0;
             if (owner)
             {
                 Click("lan-host");
-                Debug.Log("CASINO_LAUNCH_SMOKE listening at TCP " + host?.Port);
+                port = host?.Port ?? 0;
+                RequireSmoke(port > 0, "The host did not bind a TCP port.");
+                Debug.Log("CASINO_LAUNCH_SMOKE listening at TCP " + port);
             }
-            else if (mode == "lan-direct")
-                Click("lan-join");
             else
             {
-                yield return Until(() => discovery?.Rooms.Any(room => room.Summary.Name == "雅局玩家 7" &&
-                    room.Summary.Phase == PartyPhase.Waiting) == true, "No UDP announcement received from the host.");
-                LanDiscovery.Room room = discovery.Rooms.First(item => item.Summary.Name == "雅局玩家 7");
-                Click("lan-discovered-" + room.Summary.Id);
-                Debug.Log("CASINO_LAUNCH_SMOKE received UDP announcement and selected the discovered room.");
+                string[] args = Environment.GetCommandLineArgs();
+                int index = Array.IndexOf(args, "-casino-lan-port");
+                RequireSmoke(index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], out port) &&
+                    port > 0 && port <= 65535, "The launcher did not forward the host's test port.");
+                if (mode == "lan-direct")
+                {
+                    root.Q<TextField>("lan-endpoint").value = "127.0.0.1:" + port;
+                    Click("lan-join");
+                    Debug.Log("CASINO_LAUNCH_SMOKE selected direct IPv4 loopback join.");
+                }
+                else
+                {
+                    bool IsHostRoom(LanDiscovery.Room room) => room.Summary.Name == "雅局玩家 1" &&
+                        room.Summary.Port == port && room.Summary.Phase == PartyPhase.Waiting;
+                    yield return Until(() => discovery?.Rooms.Any(IsHostRoom) == true, "No UDP announcement received from the host.");
+                    LanDiscovery.Room room = discovery.Rooms.First(IsHostRoom);
+                    Click("lan-discovered-" + room.Summary.Id);
+                    Debug.Log("CASINO_LAUNCH_SMOKE received UDP announcement and selected the discovered room.");
+                }
             }
 
             yield return Until(() => client?.Snapshot?.Seats.Count(seat => seat.Profile != null) == 2, "Two TCP clients did not seat.");
             if (owner)
             {
+                var chips = root.Q<TextField>("party-starting-chips");
+                chips.value = "1,000,000";
+                RequireSmoke(root.Q<Button>("party-configure").enabledInHierarchy, "Grouped million-chip input was rejected.");
+                chips.value = "1375";
                 root.Q<TextField>("party-planned-hands").value = "2";
                 root.Q<DropdownField>("party-blind-interval").index = 1;
                 Click("party-configure");
             }
 
-            yield return Until(() => client?.Snapshot?.Settings.Hands == 2 && client.Snapshot.Settings.BlindInterval == 2,
+            yield return Until(() => client?.Snapshot?.Settings.Hands == 2 && client.Snapshot.Settings.BlindInterval == 2 &&
+                client.Snapshot.Settings.StartingChips == 1375,
                 "The host's settings did not reach both clients.");
             bool flowers = false;
+            bool egg = false;
             bool phrase = false;
             client.Social += evt =>
             {
                 flowers |= !evt.Phrase && evt.Value == (int)PartyProp.Flowers && evt.From == 0 && evt.Target == 1;
+                egg |= !evt.Phrase && evt.Value == (int)PartyProp.Egg && evt.From == 1 && evt.Target == 0;
                 phrase |= evt.Phrase && evt.Value == 2 && evt.From == 1;
             };
             Click("party-ready");
@@ -111,6 +160,14 @@ namespace Casino
             RequireSmoke(root.Query<VisualElement>(className: "party-ring-seat").ToList().Count == 8 &&
                 root.Q(className: "party-table-heading") != null,
                 "The eight-seat ring or blind header was not present.");
+            yield return new WaitForEndOfFrame();
+            if (Screen.width >= 720 && Screen.width < 1000)
+            {
+                double scale = Screen.width / menuRoot.worldBound.width;
+                RequireSmoke(menuRoot.ClassListContains("party-compact") && scale >= .8,
+                    "The compact table was scaled down to fit the desktop-width layout.");
+                Debug.Log($"CASINO_LAUNCH_SMOKE compact table UI scale {scale:F3} at {Screen.width} x {Screen.height}.");
+            }
 
             if (owner)
             {
@@ -135,6 +192,18 @@ namespace Casino
                 "Both clients did not receive and mount the synchronized prop and phrase.");
             if (owner)
                 yield return CaptureSmoke("lan-social");
+            else
+            {
+                yield return Until(() => now >= nextSocialAt + .15, "The guest's prop cooldown did not expire.");
+                Click("party-seat-0");
+                Click("party-prop-3");
+            }
+            yield return Until(() => egg, "The egg prop from the guest was not delivered to both players.");
+            if (owner)
+            {
+                root.Q<TextField>("party-raise-amount").value = (client.Snapshot.MinimumRaiseTo + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                Click("party-raise");
+            }
 
             for (int hand = 1; hand <= 5; hand++)
             {
@@ -145,8 +214,8 @@ namespace Casino
                 {
                     PartySnapshot continued = client.Snapshot;
                     RequireSmoke(continued.PlannedHands == 5 && continued.Button == 0 &&
-                        continued.BlindLevel == 2 && continued.SmallBlind == 38 && continued.BigBlind == 75 &&
-                        continued.Seats.Sum(seat => seat.Stack) + continued.Pot == 10_000 &&
+                        continued.BlindLevel == 2 && continued.SmallBlind == 8 && continued.BigBlind == 15 &&
+                        continued.Seats.Sum(seat => seat.Stack) + continued.Pot == 2_750 &&
                         blink?.text.StartsWith("涨盲", StringComparison.Ordinal) == true,
                         "The extra game did not preserve the dealer, chips, and automatic blind counter.");
                     if (owner)
@@ -170,7 +239,7 @@ namespace Casino
 
                 PartySnapshot settled = client.Snapshot;
                 RequireSmoke(settled.Phase != PartyPhase.Playing && settled.Showdown && settled.Board.Length == 5 &&
-                    settled.Seats.Sum(seat => seat.Stack) == 10_000 && settled.Pot == settled.Pots.Sum(pot => pot.Amount) &&
+                    settled.Seats.Sum(seat => seat.Stack) == 2_750 && settled.Pot == settled.Pots.Sum(pot => pot.Amount) &&
                     profile.Recent.Any(record => record.Id.EndsWith("-" + expectedHand, StringComparison.Ordinal) && record.Board.Length == 5),
                     "The TCP hand did not reach a zero-rake showdown with a saved hand record.");
 
@@ -210,9 +279,39 @@ namespace Casino
             yield return Until(() => client.Snapshot.Phase == PartyPhase.Waiting && client.Snapshot.Hand == 0 &&
                 client.Snapshot.Seats.Count(seat => seat.Profile != null && seat.Connected && !seat.Ready) == 2,
                 "Clients did not return to the same ready room.");
-            ReportSmoke(mode + ", 2 TCP clients, social effects, +3 vote, blind rise, achievements, room return and 10,000 conserved chips");
-            // Give the other executable time to consume its final snapshot before the host closes.
-            yield return new WaitForSecondsRealtime(1);
+            Click("party-ready");
+            if (owner)
+            {
+                yield return Until(() => root.Q<Button>("party-start")?.enabledInHierarchy == true, "The new match could not ready.");
+                Click("party-start");
+                yield return Until(() => client.Snapshot.Phase == PartyPhase.Playing, "The new match could not deal.");
+                Click("party-call");
+                yield return Until(() => client.Snapshot.Phase == PartyPhase.Finished && !client.Snapshot.Seats[1].Connected,
+                    "Closing the guest on their turn did not settle the hand and match.");
+                RequireSmoke(client.Snapshot.Seats[1].Folded && !client.Snapshot.Showdown && client.Snapshot.Seats[1].Hole == null &&
+                    client.Snapshot.Seats.Sum(seat => seat.Stack) == 2_750, "Disconnect folded incorrectly or lost chips.");
+                Click("party-back");
+                Click("lan-host");
+                yield return Until(() => client?.Snapshot?.Phase == PartyPhase.Waiting, "The host could not reopen a room.");
+                RequireSmoke(host.Port == port, "The closed room's TCP port could not be reused.");
+                Click("party-back");
+                Click("party-back");
+                Click("main-solo");
+                RequireSmoke(controller.Floor == floor && controller.Floor.Patrons.Count == 30 &&
+                    controller.Balance == soloBalance && controller.RoundsPlayed == soloHands &&
+                    controller.Achievements.TotalSettledRounds == soloHonors && controller.SeatedTable == null,
+                    "The LAN matches changed the solo wallet, floor instance, or round history.");
+                soloCues = controller.Audio.CueCount;
+                controller.Audio.PlayParty(CasinoSoundCue.PartyEgg);
+                controller.Audio.Play(CasinoSoundCue.CardDeal);
+                RequireSmoke(controller.Audio.CueCount == soloCues + 1 && controller.Audio.LastCue == CasinoSoundCue.CardDeal,
+                    "The solo presentation did not resume or accepted LAN effects.");
+            }
+            else
+                yield return Until(() => client.Snapshot.Phase == PartyPhase.Playing && client.Snapshot.Turn == client.Snapshot.Me,
+                    "The guest could not close on their own turn.");
+            ReportSmoke(mode + ", profiles 1/2, raise and calls, flowers and egg, +3 vote, blind rise, history and honors, 2,750 conserved chips" +
+                (owner ? ", guest disconnect, TCP port reuse and solo return" : ", closed on the guest's turn"));
             FinishSmoke();
         }
 

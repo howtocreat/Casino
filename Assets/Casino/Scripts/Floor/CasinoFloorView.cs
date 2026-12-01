@@ -629,6 +629,8 @@ namespace Casino
 
         private void UpdateLive()
         {
+            if (root.style.display.value == DisplayStyle.None)
+                return;
             RefreshHeader();
             if (lastPage == CasinoPage.Floor)
                 RefreshFloorPage();

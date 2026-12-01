@@ -13,6 +13,7 @@ namespace Casino
         internal const int DefaultPort = 27777;
         private const int MaxFrame = 32768;
         private const int MaxWaitingFrames = 128;
+        private const int MaxUnreadFramesPerPeer = 32;
         private const int MaxEvents = 1024;
 
         private readonly ConcurrentQueue<TransportEvent> events = new ConcurrentQueue<TransportEvent>();
@@ -50,10 +51,14 @@ namespace Casino
                 link.Send(data);
         }
 
-        public void Close(int peer)
+        public void Close(int peer, bool flush = false)
         {
-            if (links.TryGetValue(peer, out Link link))
+            if (!links.TryGetValue(peer, out Link link))
+                return;
+            if (flush)
                 link.FinishSending();
+            else
+                link.Stop();
         }
 
         public bool Receive(out TransportEvent received)
@@ -61,6 +66,8 @@ namespace Casino
             if (!events.TryDequeue(out received))
                 return false;
             Interlocked.Decrement(ref queuedEvents);
+            if (received.Kind == TransportEventKind.Data && links.TryGetValue(received.Peer, out Link link))
+                link.FrameDequeued();
             return true;
         }
 
@@ -130,7 +137,7 @@ namespace Casino
         {
             lock (gate)
             {
-                if (disposed || links.Count >= 16)
+                if (disposed || links.Count >= 16 || Volatile.Read(ref queuedEvents) >= MaxEvents)
                 {
                     client.Close();
                     return;
@@ -161,6 +168,7 @@ namespace Casino
             private int waiting;
             private int ending;
             private int closed;
+            private int unread;
 
             internal Link(LanSocketTransport owner, int peer, TcpClient client)
             {
@@ -193,8 +201,13 @@ namespace Casino
             internal void FinishSending()
             {
                 if (Interlocked.Exchange(ref ending, 1) == 0)
+                {
+                    stop.CancelAfter(1000);
                     wake.Release();
+                }
             }
+
+            internal void FrameDequeued() => Interlocked.Decrement(ref unread);
 
             internal void Stop()
             {
@@ -220,6 +233,8 @@ namespace Casino
 
                         var frame = new byte[size];
                         if (!await ReadExact(frame).ConfigureAwait(false))
+                            break;
+                        if (Interlocked.Increment(ref unread) > MaxUnreadFramesPerPeer)
                             break;
                         owner.Enqueue(new TransportEvent(TransportEventKind.Data, peer, frame));
                     }

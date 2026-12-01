@@ -36,6 +36,8 @@ namespace Casino
         private readonly Queue<PartyHandRecord> pendingRecords = new Queue<PartyHandRecord>();
         private double nextRecordRetry;
 
+        internal bool UsesLanLayout => menuRoot.name.StartsWith("lan-", StringComparison.Ordinal);
+
         internal CasinoMenu(VisualElement root, CasinoController controller, string savePath, string[] arguments)
         {
             this.root = root;
@@ -55,12 +57,13 @@ namespace Casino
 
         private void Resize(GeometryChangedEvent evt)
         {
-            menuRoot.EnableInClassList("party-compact", evt.newRect.width < 880);
+            menuRoot.EnableInClassList("party-compact", evt.newRect.width < 1000);
             menuRoot.EnableInClassList("party-phone", evt.newRect.width < 575);
         }
 
         private void ShowMenu()
         {
+            controller.SetSoloPresentation(false);
             if (controller.ActivePage != CasinoPage.Lobby)
                 controller.Navigate(CasinoPage.Lobby);
             ShowShell("main-menu");
@@ -92,6 +95,7 @@ namespace Casino
 
         private void OpenSolo(CasinoPage page)
         {
+            controller.SetSoloPresentation(true);
             menuRoot.style.display = DisplayStyle.None;
             soloRoot.style.display = DisplayStyle.Flex;
             soloRoot.name = "single-player";
@@ -356,6 +360,8 @@ namespace Casino
 
         private void StopNetwork()
         {
+            if (client != null)
+                controller.Audio.StopEffects();
             client?.Dispose();
             host?.Dispose();
             beacon?.Dispose();
@@ -419,6 +425,8 @@ namespace Casino
         }
 
         private static CasinoAvatar Avatar(PartyProfile profile) => Avatar(profile.Avatar, profile.Frame);
+
+        private static CasinoAvatar Avatar(PartyCard card) => Avatar(card.Avatar, card.Frame);
 
         private static CasinoAvatar Avatar(int emblem, int frame) => new CasinoAvatar(emblem, frame);
 

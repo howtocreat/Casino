@@ -10,6 +10,7 @@ namespace Casino
     internal sealed class LanDiscovery : IDisposable
     {
         internal const int DiscoveryPort = 27778;
+        private const int MaxRooms = 64;
 
         internal sealed class Room
         {
@@ -77,16 +78,22 @@ namespace Casino
                     !Enum.IsDefined(typeof(PartyPhase), summary.Phase))
                     continue;
 
-                summary.Name = PartyProfile.Clean(summary.Name, 20);
+                summary.Name = PartyCard.Clean(summary.Name, 20);
                 string address = source.Address.ToString();
                 if (!rooms.TryGetValue(summary.Id, out Room room))
                 {
+                    if (rooms.Count >= MaxRooms)
+                        continue;
                     room = new Room { Address = address };
                     rooms[summary.Id] = room;
                     changed = true;
                 }
                 else
+                {
+                    if (room.Address != address)
+                        continue;
                     changed |= !PartyJson.Encode(room.Summary).SequenceEqual(PartyJson.Encode(summary));
+                }
 
                 room.Summary = summary;
                 room.SeenAt = now;

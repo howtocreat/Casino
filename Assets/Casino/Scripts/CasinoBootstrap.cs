@@ -56,7 +56,9 @@ namespace Casino
             string[] arguments = System.Environment.GetCommandLineArgs();
             string smoke = CasinoMenu.SmokeMode(arguments);
             string savePath = smoke == null ? Application.persistentDataPath : CasinoMenu.SmokeSavePath(arguments);
-            controller = new CasinoController(this, savePath);
+            string soloSavePath = smoke?.StartsWith("lan-", StringComparison.Ordinal) == true
+                ? System.IO.Path.Combine(savePath, "Solo-" + PartyProfileStore.SlotFromArguments(arguments)) : savePath;
+            controller = new CasinoController(this, soloSavePath);
             testWindow = ReadTestWindow(arguments, out RectInt window) && Application.platform == RuntimePlatform.WindowsPlayer;
             if (testWindow)
                 StartCoroutine(PlaceTestWindow(window));
@@ -73,6 +75,10 @@ namespace Casino
 
         private void LateUpdate()
         {
+            int width = menu?.UsesLanLayout == true
+                ? Mathf.Clamp(Screen.width, 880, ReferenceResolution.x) : ReferenceResolution.x;
+            if (panel.referenceResolution.x != width)
+                panel.referenceResolution = new Vector2Int(width, ReferenceResolution.y);
             if (!testWindow)
                 controller?.SyncFullscreenState();
         }

@@ -33,6 +33,7 @@ namespace Casino
         private CardAdvice blackjackAdvice;
         private BlackjackOdds blackjackOdds;
         private CardAdvice advice;
+        private bool soloPresentation = true;
 
         public event Action Changed;
         internal event Action HonorToastChanged;
@@ -970,6 +971,12 @@ namespace Casino
             };
         }
 
+        internal void SetSoloPresentation(bool visible)
+        {
+            soloPresentation = visible;
+            Audio.SetSoloEffects(visible);
+        }
+
         internal void PumpHonorToast(double now)
         {
             if (ActiveHonorToast != null && now >= HonorToastEndsAt)
@@ -977,7 +984,7 @@ namespace Casino
                 ActiveHonorToast = null;
                 HonorToastChanged?.Invoke();
             }
-            if (ActiveHonorToast == null && Achievements != null && Achievements.PendingToastCount > 0)
+            if (soloPresentation && ActiveHonorToast == null && Achievements != null && Achievements.PendingToastCount > 0)
             {
                 ActiveHonorToast = Achievements.DequeueNewlyUnlocked();
                 HonorToastEndsAt = now + 3.6;

@@ -150,7 +150,10 @@ namespace Casino
             roomBody.Add(scroll);
 
             void SendSettlement(PartyMessageKind kind, bool ready = false) =>
-                client.Send(new PartyMessage { Kind = kind, Match = state.Match, Hand = state.Hand, Ready = ready });
+                client.Send(new PartyMessage
+                {
+                    Kind = kind, Match = state.Match, Hand = state.Hand, VoteRound = state.VoteRound, Ready = ready
+                });
         }
 
         private void SendInteraction(bool phrase, int value, int target)
@@ -185,7 +188,7 @@ namespace Casino
             if (sameMatch && state.BlindLevel > previous.BlindLevel && (state.SmallBlind > previous.SmallBlind || state.BigBlind > previous.BigBlind))
             {
                 blinkUntil = now + 3.4;
-                controller.Audio.Play(CasinoSoundCue.BlindsUp);
+                controller.Audio.PlayParty(CasinoSoundCue.BlindsUp);
             }
             bool settled = state.Phase != PartyPhase.Playing &&
                 (!sameMatch || previous.Phase == PartyPhase.Playing || state.Hand != previous.Hand);
@@ -205,7 +208,7 @@ namespace Casino
                 }
             }
             if (chipSound)
-                controller.Audio.Play(CasinoSoundCue.ChipClink, .9f);
+                controller.Audio.PlayParty(CasinoSoundCue.ChipClink, .9f);
         }
 
         private void ShowChipEffect(int seat, bool payout, string message)
@@ -270,7 +273,7 @@ namespace Casino
             honorBanner.Add(text);
             partyEffects.Add(honorBanner);
             honorUntil = now + 3.2;
-            controller.Audio.Play(CasinoSoundCue.HonorUnlock, .7f);
+            controller.Audio.PlayParty(CasinoSoundCue.HonorUnlock, .7f);
         }
 
         private void ShowInteraction(PartySocialEvent social)
@@ -297,9 +300,9 @@ namespace Casino
             {
                 var cue = (CasinoSoundCue)((int)CasinoSoundCue.PartyFlowers + social.Value);
                 if (animate)
-                    partyEffects.schedule.Execute(() => controller.Audio.Play(cue, .8f)).StartingIn(480);
+                    partyEffects.schedule.Execute(() => controller.Audio.PlayParty(cue, .8f)).StartingIn(480);
                 else
-                    controller.Audio.Play(cue, .8f);
+                    controller.Audio.PlayParty(cue, .8f);
             }
             FloatLabel(Label(sender.Profile.Nickname + " · " + PartySocial.Props[social.Value], "party-effect-bubble"), target, 2.5f);
         }

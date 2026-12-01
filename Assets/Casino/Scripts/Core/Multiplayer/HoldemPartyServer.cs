@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
 
 namespace Casino
 {
@@ -11,7 +12,7 @@ namespace Casino
         private sealed class Player
         {
             internal int Peer;
-            internal PartyProfile Profile;
+            internal PartyCard Profile;
             internal bool Ready;
             internal bool Connected = true;
             internal bool ChangedChips;
@@ -36,6 +37,7 @@ namespace Casino
         private int hostPeer;
         private double deadline;
         private double voteDeadline;
+        private int voteRound;
         private bool voteExpired;
         private int match;
         private int plannedHands;
@@ -54,13 +56,18 @@ namespace Casino
 
         internal HoldemPartyServer(Random random = null, Func<DateTimeOffset> utcNow = null)
         {
-            this.random = random ?? new Random(Guid.NewGuid().GetHashCode());
+            this.random = random ?? new ShuffleRandom();
             this.utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
         }
 
-        internal bool Join(int peer, PartyProfile supplied, bool host)
+        private sealed class ShuffleRandom : Random
         {
-            PartyProfile profile = PartyProfile.Sanitize(supplied);
+            public override int Next(int maxValue) => RandomNumberGenerator.GetInt32(maxValue);
+        }
+
+        internal bool Join(int peer, PartyCard supplied, bool host)
+        {
+            PartyCard profile = PartyCard.Sanitize(supplied);
             if (Phase != PartyPhase.Waiting || profile == null || peer <= 0 || host != (players[0] == null) ||
                 players.Any(player => player != null && (player.Peer == peer || player.Profile.PlayerId == profile.PlayerId)))
                 return false;
@@ -119,7 +126,8 @@ namespace Casino
                 if (Phase == PartyPhase.Playing && index >= 0)
                 {
                     int oldTurn = round.Turn;
-                    if (round.FoldAway(index) && (round.Result != null || oldTurn != round.Turn))
+                    HoldemStreet oldStreet = round.Street;
+                    if (round.FoldAway(index) && (round.Result != null || oldTurn != round.Turn || oldStreet != round.Street))
                         Advance(now);
                 }
                 else if (Phase == PartyPhase.BetweenHands && EligibleCount() < 2)
@@ -152,17 +160,17 @@ namespace Casino
             return true;
         }
 
-        internal bool NextHand(int peer, int hand, double now)
+        internal bool NextHand(int peer, int currentMatch, int hand, double now)
         {
-            if (peer != hostPeer || Phase != PartyPhase.BetweenHands || hand != Hand)
+            if (peer != hostPeer || Phase != PartyPhase.BetweenHands || currentMatch != match || hand != Hand)
                 return false;
             Deal(now);
             return true;
         }
 
-        internal bool Act(int peer, int hand, int revision, HoldemAction action, long raiseTo, double now)
+        internal bool Act(int peer, int currentMatch, int hand, int revision, HoldemAction action, long raiseTo, double now)
         {
-            if (Phase != PartyPhase.Playing || hand != Hand || revision != round.Revision ||
+            if (Phase != PartyPhase.Playing || currentMatch != match || hand != Hand || revision != round.Revision ||
                 atTable[round.Turn] != SeatFor(peer) || now >= deadline)
                 return false;
 
@@ -180,12 +188,8 @@ namespace Casino
 
         internal bool Tick(double now)
         {
-            if (Phase == PartyPhase.Finished && voteDeadline > 0 && now >= voteDeadline)
-            {
-                voteDeadline = 0;
-                voteExpired = true;
+            if (ExpireVote(now))
                 return true;
-            }
             if (Phase != PartyPhase.Playing || now < deadline)
                 return false;
 
@@ -219,13 +223,14 @@ namespace Casino
             return true;
         }
 
-        internal bool Vote(int peer, int currentMatch, int hand, bool yes, double now)
+        internal bool Vote(int peer, int currentMatch, int hand, int currentVote, bool yes, double now)
         {
+            ExpireVote(now);
             int seat = SeatFor(peer);
-            if (!IsSettlement(currentMatch, hand) || seat < 0 || !Eligible(players[seat]) ||
+            if (!IsSettlement(currentMatch, hand) || currentVote != voteRound || seat < 0 || !Eligible(players[seat]) ||
                 EligibleCount() < 2 || plannedHands > int.MaxValue - 3)
                 return false;
-            if (voteDeadline <= now)
+            if (voteDeadline == 0)
             {
                 if (!yes)
                     return false;
@@ -237,10 +242,10 @@ namespace Casino
             return true;
         }
 
-        internal bool StepAway(int peer, int currentMatch, int hand, double now)
+        internal bool StepAway(int peer, int currentMatch, int hand, int currentVote, double now)
         {
             int seat = SeatFor(peer);
-            if (!IsSettlement(currentMatch, hand) || seat < 0 || voteDeadline <= now ||
+            if (!IsSettlement(currentMatch, hand) || currentVote != voteRound || seat < 0 || voteDeadline <= now ||
                 !Eligible(players[seat]) || players[seat].Vote != PartyVote.No)
                 return false;
             players[seat].WatchingOnly = true;
@@ -301,11 +306,21 @@ namespace Casino
 
         private void ClearVotes()
         {
+            voteRound++;
             voteDeadline = 0;
             voteExpired = false;
             foreach (Player player in players)
                 if (player != null)
                     player.Vote = PartyVote.Pending;
+        }
+
+        private bool ExpireVote(double now)
+        {
+            if (Phase != PartyPhase.Finished || voteDeadline == 0 || now < voteDeadline)
+                return false;
+            ClearVotes();
+            voteExpired = true;
+            return true;
         }
 
         private static bool Eligible(Player player) => player?.Connected == true && !player.WatchingOnly &&
@@ -344,7 +359,7 @@ namespace Casino
                 Pot = round?.Pot ?? 0, ToCall = acting ? round.ToCall : 0, MayRaise = acting && round.CanRaise,
                 MinimumRaiseTo = acting ? round.MinimumRaiseTo : 0, MaximumRaiseTo = acting ? round.MaximumRaiseTo : 0,
                 SecondsLeft = live && Settings.TurnSeconds > 0 ? Math.Max(0, deadline - now) : -1,
-                VoteSeconds = voteDeadline > now ? voteDeadline - now : -1, VoteExpired = voteExpired,
+                VoteSeconds = voteDeadline > now ? voteDeadline - now : -1, VoteExpired = voteExpired, VoteRound = voteRound,
                 Standings = standings
             };
         }
@@ -378,12 +393,9 @@ namespace Casino
             HoldemRound.Seat current = index < 0 ? null : round.Seats[index];
             bool revealed = current != null && (seat == viewer || (round.Showdown && !current.Folded));
             long stack = player.Chips == null ? Settings.StartingChips : ChipStackAllocator.Value(player.Chips);
-            PartyProfile profile = player.Profile.Card();
-            if (seat != viewer)
-                profile.PlayerId = null;
             return new PartySeatView
             {
-                Seat = seat, Profile = profile, Ready = player.Ready, Connected = player.Connected,
+                Seat = seat, Profile = player.Profile.ForViewer(seat == viewer), Ready = player.Ready, Connected = player.Connected,
                 Host = player.Peer == hostPeer, Chips = player.Chips == null ? null : (long[])player.Chips.Clone(),
                 Stack = stack, StreetBet = current?.StreetBet ?? 0, Paid = current?.TotalBet ?? 0,
                 Folded = current?.Folded == true, AllIn = Phase == PartyPhase.Playing && current != null && stack == 0 && !current.Folded,

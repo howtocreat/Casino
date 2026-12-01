@@ -4013,6 +4013,7 @@
 .party-seat-stack .party-chip-column { width: 19px; height: 18px; }
 .party-bet-chip .party-chip-column { align-self: center; }
 .party-compact .party-ring-seat, .party-phone .party-ring-seat { width: 148px; }
+.party-compact .party-ring { height: 470px; }
 .party-phone .party-ring-seat { padding: 4px; }
 .party-phone .party-ring-seat .party-avatar { width: 25px; height: 25px; margin-right: 3px; }
 .party-phone .party-seat-stack .party-chip-column { width: 16px; }

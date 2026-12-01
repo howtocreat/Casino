@@ -2,11 +2,11 @@
 
 Casino is a 2D, Chinese-language Unity simulation of a Macau-style casino floor. Play the full casino offline or host a 2–8 player Texas Hold'em match on your local network. Casino uses virtual QM chips, and the in-game shop simulates purchases at USD 0.00.
 
-**Current version** 2.2.0 · **Unity** 6000.6.9f1 · **Desktop build** Windows x64
+**Current version** 2.2.1 · **Unity** 6000.6.9f1 · **Desktop build** Windows x64
 
 ## Download and play
 
-Open the project-root **Casino-Portable.exe** to start the local 2.2.0 build. The main menu opens single-player, LAN multiplayer, player profiles, achievements, and settings. Single-player starts with 10,000 virtual QM chips and can restore an existing checkpoint from the casino lobby.
+Open the project-root **Casino-Portable.exe** to start the local 2.2.1 build. The main menu opens single-player, LAN multiplayer, player profiles, achievements, and settings. Single-player starts with 10,000 virtual QM chips and can restore an existing checkpoint from the casino lobby.
 
 The previous public portable build is available from the [2.0.2 GitHub release](https://github.com/howtocreat/Casino/releases/tag/v2.0.2).
 
@@ -40,7 +40,7 @@ On Windows, preferences, checkpoints, achievement progress, and exported records
 
 ## LAN Texas Hold'em
 
-1. Run 2.2.0 on all PCs. On the host, select **多人联机 → 创建德州房间**, configure the buy-in, blinds, optional blind increases, planned hands, and action timer, then apply the settings.
+1. Run 2.2.1 on all PCs. On the host, select **多人联机 → 创建德州房间**, configure the buy-in, blinds, optional blind increases, planned hands, and action timer, then apply the settings. Chip inputs accept positive integers such as `1375` and `1,000,000`.
 2. Players on the same IPv4 network can join from **附近的德州扑克房间**. If discovery is unavailable, enter the host's IPv4 address and the TCP port shown in the room. The default port is **27777/TCP**, with **27778/UDP** for discovery.
 3. Everyone selects **我已准备**. The host starts the match and deals each subsequent hand. Click an avatar for that player's name card and six free props. Eight quick phrases are available at the table, including from spectator seats. Props and phrases share a two-second cooldown. **屏蔽整蛊动效** in settings keeps egg, ice-water, and fan interactions as silent text.
 4. When the planned hands end or only one eligible stack remains, the standings show each player's final stack and net result. **发起加赛 +3 局** opens a 15-second vote. Every seated, connected player with chips must agree, and at least two must remain eligible. A player who declines can select **离座观战** and keep their existing stack frozen for the match. The next hand carries forward the stack values, dealer rotation, and blind schedule. **返回房间准备厅** recalls everyone to the same room and lets the host set up a fresh match. When one player holds every chip, the room can start a fresh match.
@@ -62,7 +62,7 @@ The script uses the root portable executable, or builds and packages it when the
 .\Casino-Portable.exe -profile 2
 ```
 
-The launcher accepts slots **1–8**. Each slot has its own career, last 30 hands, and **联机雅局** medals under **Multiplayer/**. Career stats are hidden by default. A public name card displays career totals, rates, and the equipped medal. Recent hand records stay local to their owner. Existing 2.1.0 profiles load directly. Use 2.2.0 for both the host and guests because the LAN protocol changed.
+The launcher accepts slots **1–8**. Each slot has its own career, last 30 hands, and **联机雅局** medals under **Multiplayer/**. Career stats are hidden by default. A public name card displays career totals, rates, and the equipped medal. Recent hand records go only to the player who played the hand. The host deals and settles each hand and sends each seat its own view. LAN play uses plain TCP and UDP discovery and assumes a trusted private network and host. Existing 2.1.0 and 2.2.0 profiles load directly. Use 2.2.1 for both the host and guests because the LAN protocol changed.
 
 ## Tests
 
@@ -73,7 +73,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestCore.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestFloor.ps1
 ```
 
-The core suites cover chip conservation, eight-player side pots, privacy, spectator interactions and cooldown, vote expiry and repeated extensions, blind continuity, room reset, and per-profile medals. The floor smoke test writes to **Logs/floor-smoke.log**. Run `Play-Casino.cmd -casino-smoke solo` to verify Unity Play Mode. Run `Tools/LaunchDualLanTest.ps1 -Smoke` for an automated two-process match with discovery, and add `-Direct` to exercise TCP direct join. Automated launch checks use isolated saves under **Logs/**.
+The core suites cover chip conservation, eight-player side pots, per-recipient wire privacy, transport deadlines, spectator interactions and cooldown, vote expiry and repeated extensions, blind continuity, room reset, and per-profile medals. The floor smoke test writes to **Logs/floor-smoke.log**. Run `Play-Casino.cmd -casino-smoke solo` to verify Unity Play Mode. Run `Tools/LaunchDualLanTest.ps1 -Smoke` for an automated match between two Windows processes using profiles 1 and 2. Add `-Direct` to exercise IPv4 loopback instead of discovery. Both runs check closing a guest during their turn and reusing the room port. Automated launch checks use isolated saves under **Logs/**.
 
 ## Project layout
 

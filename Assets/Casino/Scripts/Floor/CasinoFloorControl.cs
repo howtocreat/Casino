@@ -246,7 +246,8 @@ namespace Casino
             StepSolo(now);
             SettleHoldem(now);
             Sequencer.Tick(now);
-            Achievements.ObserveBalanceAndFloor(Balance, Floor);
+            if (soloPresentation)
+                Achievements.ObserveBalanceAndFloor(Balance, Floor);
             PumpHonorToast(now);
             if (table?.Poker != null && !table.Poker.Running && !awaitingNextPokerHand && PokerHolding > 0 &&
                 (Floor.Patrons.Count == 0 || now >= recruitAt + 0.6))

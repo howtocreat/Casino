@@ -24,6 +24,14 @@ namespace Casino
 
         internal PartySettings Copy() => (PartySettings)MemberwiseClone();
 
+        internal static bool TryReadAmount(string input, out long value)
+        {
+            string text = input?.Trim() ?? string.Empty;
+            CultureInfo culture = CultureInfo.InvariantCulture;
+            return long.TryParse(text, NumberStyles.AllowThousands, culture, out value) && value > 0 &&
+                (!text.Contains(",") || text == value.ToString("N0", culture));
+        }
+
         internal int BlindLevel(int hand) => BlindInterval == 0 ? 1 : (Math.Max(1, hand) - 1) / BlindInterval + 1;
 
         internal static (int Small, int Big) RecommendBlinds(int startingChips)
@@ -111,13 +119,33 @@ namespace Casino
         public PartyCareer Career;
         public PartyHandRecord[] Recent;
 
-        internal PartyProfile Card() => new PartyProfile
+        internal PartyCard Card() => new PartyCard
         {
             PlayerId = PlayerId, Nickname = Nickname, Title = Title, Avatar = Avatar, Frame = Frame,
             PublicStats = PublicStats, Career = PublicStats ? Career?.Copy() : null
         };
+    }
 
-        internal static PartyProfile Sanitize(PartyProfile supplied)
+    public sealed class PartyCard
+    {
+        public string PlayerId;
+        public string Nickname;
+        public string Title;
+        public int Avatar;
+        public int Frame;
+        public bool PublicStats;
+        public PartyCareer Career;
+
+        internal PartyCard ForViewer(bool owner)
+        {
+            var card = (PartyCard)MemberwiseClone();
+            if (!owner)
+                card.PlayerId = null;
+            card.Career = PublicStats ? Career?.Copy() : null;
+            return card;
+        }
+
+        internal static PartyCard Sanitize(PartyCard supplied)
         {
             if (supplied == null || !Guid.TryParse(supplied.PlayerId, out Guid id) || id == Guid.Empty)
                 return null;
@@ -134,7 +162,7 @@ namespace Casino
                 BestHand = Clean(stats?.BestHand, 18)
             } : null;
             string title = AchievementTracker.Catalog.FirstOrDefault(definition => definition.Id == supplied.Title)?.Id;
-            return new PartyProfile
+            return new PartyCard
             {
                 PlayerId = id.ToString("N"), Nickname = nickname.Length == 0 ? "雅局玩家" : nickname,
                 Title = title, Avatar = Math.Clamp(supplied.Avatar, 0, 11),
@@ -175,7 +203,7 @@ namespace Casino
             if (File.Exists(path))
             {
                 PartyProfile profile = PartyJson.Decode<PartyProfile>(File.ReadAllBytes(path));
-                if (PartyProfile.Sanitize(profile) == null)
+                if (!Guid.TryParse(profile?.PlayerId, out Guid id) || id == Guid.Empty)
                     throw new IOException("联机档案的玩家 ID 无效。");
                 profile.Career ??= new PartyCareer();
                 profile.Recent ??= Array.Empty<PartyHandRecord>();
@@ -299,7 +327,7 @@ namespace Casino
     public sealed class PartySeatView
     {
         public int Seat;
-        public PartyProfile Profile;
+        public PartyCard Profile;
         public bool Ready;
         public bool Connected;
         public bool Host;
@@ -358,7 +386,42 @@ namespace Casino
         public double SecondsLeft;
         public double VoteSeconds;
         public bool VoteExpired;
+        public int VoteRound;
         public PartyStanding[] Standings;
+
+        internal bool IsValidFor(string playerId)
+        {
+            if (Settings?.IsValid != true || !Enum.IsDefined(typeof(PartyPhase), Phase) ||
+                Street < (int)HoldemStreet.Preflop || Street > (int)HoldemStreet.River ||
+                !PartyWire.ValidCards(Board, 0, 5) || Seats?.Length != HoldemPartyServer.MaxPlayers ||
+                Pots == null || Pots.Length >= HoldemPartyServer.MaxPlayers ||
+                Standings == null || Standings.Length > HoldemPartyServer.MaxPlayers ||
+                !PartyWire.Finite(SecondsLeft) || !PartyWire.Finite(VoteSeconds))
+                return false;
+
+            for (int index = 0; index < Seats.Length; index++)
+            {
+                PartySeatView seat = Seats[index];
+                if (seat == null || seat.Seat != index || seat.Stack < 0 ||
+                    (seat.Profile != null && string.IsNullOrEmpty(seat.Profile.Nickname)) ||
+                    (seat.Hole != null && (!PartyWire.ValidCards(seat.Hole, 2, 2) ||
+                        (index != Me && (!Showdown || seat.Folded)))) ||
+                    (seat.Chips != null && (seat.Chips.Length != ChipStackAllocator.Denominations.Count ||
+                        seat.Chips.Any(count => count < 0))) ||
+                    (seat.Profile?.PublicStats == false && seat.Profile.Career != null))
+                    return false;
+            }
+
+            return IsOccupied(Me) && Guid.TryParse(Seats[Me].Profile.PlayerId, out Guid actual) &&
+                Guid.TryParse(playerId, out Guid expected) && actual == expected &&
+                (Phase != PartyPhase.Playing || (IsOccupied(Turn) && IsOccupied(Button) &&
+                    IsOccupied(SmallBlindSeat) && IsOccupied(BigBlindSeat))) &&
+                Pots.All(pot => pot != null && pot.Amount > 0 && pot.Winners != null &&
+                    pot.Winners.Length > 0 && pot.Winners.Length <= Seats.Length && pot.Winners.All(IsOccupied)) &&
+                Standings.All(row => row?.Honors != null && IsOccupied(row.Seat));
+
+            bool IsOccupied(int seat) => seat >= 0 && seat < Seats.Length && Seats[seat].Profile != null;
+        }
     }
 
     public sealed class LanRoomSummary

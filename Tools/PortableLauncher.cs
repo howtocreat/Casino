@@ -52,12 +52,15 @@ internal static class PortableLauncher
             int slot;
             int width;
             int height;
+            int port;
             if (args[i] == "-profile" && int.TryParse(value, out slot) && slot >= 1 && slot <= 8)
                 forwarded.Append(" -profile ").Append(slot);
             else if (args[i] == "-logFile" && value.IndexOf('"') < 0)
                 forwarded.Append(" -logFile \"").Append(Path.GetFullPath(value)).Append("\"");
             else if (args[i] == "-casino-smoke" && (value == "solo" || value == "lan-host" || value == "lan-guest" || value == "lan-direct"))
                 forwarded.Append(" -casino-smoke ").Append(value);
+            else if (args[i] == "-casino-lan-port" && int.TryParse(value, out port) && port > 0 && port <= 65535)
+                forwarded.Append(" -casino-lan-port ").Append(port);
             else if (args[i] == "-casino-window" && TryWindow(value, out width, out height))
                 forwarded.Append(" -casino-window ").Append(value)
                     .Append(" -screen-fullscreen 0 -screen-width ").Append(width).Append(" -screen-height ").Append(height);

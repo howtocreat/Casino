@@ -124,6 +124,7 @@ namespace Casino
             roomOptions.Add(Label("房主设置", "party-section-title"));
             var fields = Box("party-row party-option-fields");
             var chips = NumberField("每人初始筹码", settings.StartingChips);
+            chips.name = "party-starting-chips";
             var small = NumberField("小盲", settings.SmallBlind);
             var big = NumberField("大盲", settings.BigBlind);
             var hands = NumberField("计划局数", settings.Hands);
@@ -230,13 +231,17 @@ namespace Casino
 
         private static TextField NumberField(string title, int value)
         {
-            var input = new TextField(title) { value = value.ToString(CultureInfo.InvariantCulture), maxLength = 10 };
+            var input = new TextField(title) { value = value.ToString(CultureInfo.InvariantCulture), maxLength = 13 };
             input.AddToClassList("party-field");
             return input;
         }
 
-        private static bool TryNumber(TextField field, out int value) =>
-            int.TryParse(field.value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out value) && value > 0;
+        private static bool TryNumber(TextField field, out int value)
+        {
+            bool valid = PartySettings.TryReadAmount(field.value, out long amount) && amount <= int.MaxValue;
+            value = valid ? (int)amount : 0;
+            return valid;
+        }
 
         private static VisualElement Presets(TextField target, params int[] values)
         {
@@ -306,7 +311,8 @@ namespace Casino
                 string result = state.Showdown ? "摊牌结算" : "弃牌结算";
                 actions.Add(Label(result + " · 你本手 " + Signed(me.Net), "party-name"));
                 if (state.Phase == PartyPhase.BetweenHands && me.Host)
-                    actions.Add(Button("发下一手", () => client.Send(new PartyMessage { Kind = PartyMessageKind.Next, Hand = state.Hand }),
+                    actions.Add(Button("发下一手", () => client.Send(new PartyMessage
+                        { Kind = PartyMessageKind.Next, Match = state.Match, Hand = state.Hand }),
                         "party-next", primary: true));
                 if (state.Phase == PartyPhase.BetweenHands && !me.Host)
                     actions.Add(Label("等待房主发牌", "party-muted"));
@@ -346,14 +352,14 @@ namespace Casino
 
             var amount = new TextField
             {
-                name = "party-raise-amount", value = state.MinimumRaiseTo.ToString(CultureInfo.InvariantCulture), maxLength = 12
+                name = "party-raise-amount", value = state.MinimumRaiseTo.ToString(CultureInfo.InvariantCulture), maxLength = 14
             };
             amount.AddToClassList("party-bet-amount");
             amount.tooltip = $"本轮总下注范围 {state.MinimumRaiseTo:N0}–{state.MaximumRaiseTo:N0}";
             row.Add(amount);
             row.Add(Button("加注到", () =>
             {
-                if (!long.TryParse(amount.value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long total) ||
+                if (!PartySettings.TryReadAmount(amount.value, out long total) ||
                     total < state.MinimumRaiseTo || total > state.MaximumRaiseTo)
                 {
                     SetStatus($"本轮总下注须为 {state.MinimumRaiseTo:N0}–{state.MaximumRaiseTo:N0}。");
@@ -381,7 +387,7 @@ namespace Casino
             var rack = Box("party-row party-bet-rack");
             rack.Add(Label("点筹码叠注", "party-muted"));
             FillRack(rack, state.Seats[state.Me].Chips, false, face =>
-                SetAmount((long.TryParse(amount.value, out long selected) ? Math.Clamp(selected, minimum, maximum) : minimum) + face));
+                SetAmount((PartySettings.TryReadAmount(amount.value, out long selected) ? Math.Clamp(selected, minimum, maximum) : minimum) + face));
             rail.Add(rack);
 
             void SetAmount(long selected)
@@ -392,7 +398,7 @@ namespace Casino
 
             void SyncSlider()
             {
-                if (maximum > minimum && long.TryParse(amount.value, out long selected))
+                if (maximum > minimum && PartySettings.TryReadAmount(amount.value, out long selected))
                     slider.SetValueWithoutNotify(Mathf.Clamp01((float)((selected - (double)minimum) / (maximum - minimum))));
             }
 
