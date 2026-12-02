@@ -6,7 +6,7 @@ Casino is a 2D, Chinese-language simulation of a Macau-style casino. **Play Texa
 
 ## Download and play
 
-[**Download Casino 2.2.1 for Windows x64**](https://github.com/howtocreat/Casino/releases/download/v2.2.1/Casino-2.2.1-Windows-x64.exe) · [Release notes](https://github.com/howtocreat/Casino/releases/tag/v2.2.1)
+[**Download Casino 2.2.1 for Windows x64**](https://github.com/howtocreat/Casino/releases/download/v2.2.1/Casino-2.2.1-Windows-x64.exe) · [Release notes](https://github.com/howtocreat/Casino/releases/tag/v2.2.1) · [Usage and rights](USAGE.md)
 
 Double-click the downloaded EXE. The portable package includes the game runtime and prepares it automatically on first launch. Select **单人畅玩** to enter the solo casino or follow the steps below to join a friend.
 
@@ -94,4 +94,4 @@ The core suites cover chip conservation, eight-player side pots, per-recipient w
 
 ## Licensing
 
-The repository has no project-wide license. The bundled Noto Sans CJK SC font carries its original [SIL Open Font License](Assets/Casino/Resources/Fonts/OFL.txt).
+The official Windows builds listed in [Usage and rights](USAGE.md) may be downloaded and run for personal, non-commercial use. The source is available for inspection and reference. The bundled Noto Sans CJK SC font follows the [SIL Open Font License 1.1](Assets/Casino/Resources/Fonts/OFL.txt).
