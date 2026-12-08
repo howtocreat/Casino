@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Text;
 
 namespace Casino
 {
@@ -14,12 +17,17 @@ namespace Casino
         public int BlindInterval;
         public int Hands = 10;
         public int TurnSeconds = 25;
+        public int NextHandSeconds = 5;
 
         private static readonly int[] Levels =
             { 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 30, 40, 50, 60, 80, 100 };
 
+        [OnDeserializing]
+        private void DefaultNextHandSeconds(StreamingContext context) => NextHandSeconds = 5;
+
         internal bool IsValid => StartingChips > 0 && SmallBlind > 0 && BigBlind > SmallBlind &&
             Hands > 0 && (TurnSeconds == 0 || TurnSeconds == 15 || TurnSeconds == 25) &&
+            (NextHandSeconds == 0 || NextHandSeconds == 5 || NextHandSeconds == 8) &&
             (BlindInterval == 0 || BlindInterval == 2 || BlindInterval == 3 || BlindInterval == 5);
 
         internal PartySettings Copy() => (PartySettings)MemberwiseClone();
@@ -115,26 +123,41 @@ namespace Casino
         public string Title;
         public int Avatar;
         public int Frame;
+        public bool CustomAvatar;
         public bool PublicStats;
         public PartyCareer Career;
         public PartyHandRecord[] Recent;
 
-        internal PartyCard Card() => new PartyCard
+        internal PartyCard Card(IReadOnlyDictionary<CosmeticCategory, string> equipped = null) => new PartyCard
         {
             PlayerId = PlayerId, Nickname = Nickname, Title = Title, Avatar = Avatar, Frame = Frame,
-            PublicStats = PublicStats, Career = PublicStats ? Career?.Copy() : null
+            PublicStats = PublicStats, Career = PublicStats ? Career?.Copy() : null,
+            CardBackId = Equipped(equipped, CosmeticCategory.CardBack),
+            TableThemeId = Equipped(equipped, CosmeticCategory.TableTheme),
+            AvatarFrameId = Equipped(equipped, CosmeticCategory.AvatarFrame),
+            PartyEffectId = Equipped(equipped, CosmeticCategory.PartyEffect)
         };
+
+        private static string Equipped(IReadOnlyDictionary<CosmeticCategory, string> equipped, CosmeticCategory category) =>
+            equipped != null && equipped.TryGetValue(category, out string id) ? id : null;
     }
 
     public sealed class PartyCard
     {
         public string PlayerId;
+        public string EffectIdentity;
         public string Nickname;
         public string Title;
         public int Avatar;
         public int Frame;
+        public bool CustomAvatar;
         public bool PublicStats;
         public PartyCareer Career;
+        public string AvatarHash;
+        public string CardBackId;
+        public string TableThemeId;
+        public string AvatarFrameId;
+        public string PartyEffectId;
 
         internal PartyCard ForViewer(bool owner)
         {
@@ -166,18 +189,38 @@ namespace Casino
             {
                 PlayerId = id.ToString("N"), Nickname = nickname.Length == 0 ? "雅局玩家" : nickname,
                 Title = title, Avatar = Math.Clamp(supplied.Avatar, 0, 11),
-                Frame = Math.Clamp(supplied.Frame, 0, 3), PublicStats = supplied.PublicStats, Career = career
+                Frame = Math.Clamp(supplied.Frame, 0, 3), PublicStats = supplied.PublicStats, Career = career,
+                AvatarHash = PartyAvatar.IsHash(supplied.AvatarHash) ? supplied.AvatarHash : null,
+                CardBackId = CosmeticId(supplied.CardBackId, CosmeticCategory.CardBack),
+                TableThemeId = CosmeticId(supplied.TableThemeId, CosmeticCategory.TableTheme),
+                AvatarFrameId = CosmeticId(supplied.AvatarFrameId, CosmeticCategory.AvatarFrame),
+                PartyEffectId = CosmeticId(supplied.PartyEffectId, CosmeticCategory.PartyEffect)
             };
         }
+
+        private static string CosmeticId(string id, CosmeticCategory category) =>
+            CosmeticCatalog.TryGet(id, out CosmeticItem item) && item.Category == category ? item.Id : null;
 
         internal static string Clean(string value, int maximum)
         {
             if (string.IsNullOrWhiteSpace(value))
                 return string.Empty;
-            string clean = new string(value.Where(c => !char.IsControl(c) &&
-                char.GetUnicodeCategory(c) != UnicodeCategory.Format).Take(maximum).ToArray()).Trim();
-            return clean.Length > 0 && char.IsHighSurrogate(clean[clean.Length - 1])
-                ? clean.Substring(0, clean.Length - 1) : clean;
+            var clean = new StringBuilder();
+            int characters = 0;
+            for (int index = 0; index < value.Length && characters < maximum;)
+            {
+                int length = char.IsSurrogatePair(value, index) ? 2 : 1;
+                UnicodeCategory category = CharUnicodeInfo.GetUnicodeCategory(value, index);
+                if (category != UnicodeCategory.Control && category != UnicodeCategory.Format &&
+                    category != UnicodeCategory.Surrogate && category != UnicodeCategory.LineSeparator &&
+                    category != UnicodeCategory.ParagraphSeparator && (characters != 0 || !char.IsWhiteSpace(value, index)))
+                {
+                    clean.Append(value, index, length);
+                    characters++;
+                }
+                index += length;
+            }
+            return clean.ToString().TrimEnd();
         }
     }
 
@@ -188,14 +231,46 @@ namespace Casino
         internal PartyProfileStore(string directory) => this.directory = directory;
 
         internal AchievementTracker Honors(int slot) =>
-            new AchievementTracker(Path.Combine(directory, "honors-" + slot));
+            new AchievementTracker(Path.Combine(directory, "honors-" + slot), new AccountLedger(Path.Combine(directory, "..")));
 
-        internal static int SlotFromArguments(string[] args)
+        internal void ResetAllHonors() => ResetAllHonorsInDirectory(directory);
+
+        internal static void ResetAllHonorsInDirectory(string multiplayerDirectory)
         {
-            int index = Array.IndexOf(args, "-profile");
-            return index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], out int slot) &&
-                slot >= 1 && slot <= 8 ? slot : 1;
+            if (string.IsNullOrWhiteSpace(multiplayerDirectory) || !Directory.Exists(multiplayerDirectory))
+                return;
+            for (int slot = 1; slot <= 8; slot++)
+            {
+                string dir = Path.Combine(multiplayerDirectory, "honors-" + slot);
+                if (Directory.Exists(dir))
+                    new AchievementTracker(dir, null).ResetAll();
+            }
         }
+
+        internal string AvatarPathFor(int slot)
+        {
+            if (slot < 1 || slot > 8)
+                throw new ArgumentOutOfRangeException(nameof(slot));
+            return Path.Combine(directory, "avatars", "profile-" + slot + ".png");
+        }
+
+        internal static bool TrySlotFromArguments(string[] args, out int slot)
+        {
+            slot = 1;
+            if (args == null)
+                return false;
+            int index = Array.IndexOf(args, "-profile");
+            if (index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], out int parsed) &&
+                parsed >= 1 && parsed <= 8)
+            {
+                slot = parsed;
+                return true;
+            }
+            return false;
+        }
+
+        internal static int SlotFromArguments(string[] args) =>
+            TrySlotFromArguments(args, out int slot) ? slot : 1;
 
         internal PartyProfile Load(int slot)
         {
@@ -249,7 +324,8 @@ namespace Casino
             var updated = new PartyProfile
             {
                 PlayerId = profile.PlayerId, Nickname = profile.Nickname, Title = profile.Title, Avatar = profile.Avatar,
-                Frame = profile.Frame, PublicStats = profile.PublicStats, Career = career, Recent = recent
+                Frame = profile.Frame, CustomAvatar = profile.CustomAvatar, PublicStats = profile.PublicStats,
+                Career = career, Recent = recent
             };
             Save(slot, updated);
             profile.Career = career;
@@ -293,6 +369,26 @@ namespace Casino
         public int Target;
     }
 
+    public sealed class PartyChatEvent
+    {
+        public int From;
+        public string Nickname;
+        public string TimeUtc;
+        public string Text;
+        public bool IsSystem;
+
+        internal const double Cooldown = 1.2;
+        internal const int MaxCharacters = 80;
+        internal const int MaxUtf8Bytes = 320;
+
+        internal bool IsValid =>
+            (IsSystem ? From == -1 : From >= 0 && From < HoldemPartyServer.MaxPlayers) &&
+            !string.IsNullOrEmpty(Nickname) && Nickname == PartyCard.Clean(Nickname, 20) &&
+            DateTimeOffset.TryParseExact(TimeUtc, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) &&
+            time.Offset == TimeSpan.Zero && !string.IsNullOrEmpty(Text) &&
+            Encoding.UTF8.GetByteCount(Text) <= MaxUtf8Bytes && Text == PartyCard.Clean(Text, MaxCharacters);
+    }
+
     internal static class PartySocial
     {
         internal const double Cooldown = 2;
@@ -330,6 +426,7 @@ namespace Casino
         public PartyCard Profile;
         public bool Ready;
         public bool Connected;
+        public bool NextReady;
         public bool Host;
         public bool Folded;
         public bool AllIn;
@@ -384,6 +481,7 @@ namespace Casino
         public long MaximumRaiseTo;
         public bool MayRaise;
         public double SecondsLeft;
+        public double NextHandCountdown;
         public double VoteSeconds;
         public bool VoteExpired;
         public int VoteRound;
@@ -396,7 +494,10 @@ namespace Casino
                 !PartyWire.ValidCards(Board, 0, 5) || Seats?.Length != HoldemPartyServer.MaxPlayers ||
                 Pots == null || Pots.Length >= HoldemPartyServer.MaxPlayers ||
                 Standings == null || Standings.Length > HoldemPartyServer.MaxPlayers ||
-                !PartyWire.Finite(SecondsLeft) || !PartyWire.Finite(VoteSeconds))
+                !PartyWire.Finite(SecondsLeft) || !PartyWire.Finite(VoteSeconds) ||
+                (Phase == PartyPhase.BetweenHands && Settings.NextHandSeconds > 0
+                    ? !PartyWire.Finite(NextHandCountdown) || NextHandCountdown < 0 || NextHandCountdown > Settings.NextHandSeconds
+                    : NextHandCountdown != -1))
                 return false;
 
             for (int index = 0; index < Seats.Length; index++)
@@ -404,6 +505,9 @@ namespace Casino
                 PartySeatView seat = Seats[index];
                 if (seat == null || seat.Seat != index || seat.Stack < 0 ||
                     (seat.Profile != null && string.IsNullOrEmpty(seat.Profile.Nickname)) ||
+                    (seat.Profile?.EffectIdentity != null && !Guid.TryParseExact(seat.Profile.EffectIdentity, "N", out _)) ||
+                    (seat.NextReady && (Phase != PartyPhase.BetweenHands || !seat.Connected || seat.Profile == null)) ||
+                    (seat.Profile?.AvatarHash != null && (!seat.Connected || !PartyAvatar.IsHash(seat.Profile.AvatarHash))) ||
                     (seat.Hole != null && (!PartyWire.ValidCards(seat.Hole, 2, 2) ||
                         (index != Me && (!Showdown || seat.Folded)))) ||
                     (seat.Chips != null && (seat.Chips.Length != ChipStackAllocator.Denominations.Count ||

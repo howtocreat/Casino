@@ -1,4 +1,7 @@
 using System;
+using System.IO;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -30,23 +33,102 @@ namespace Casino
         private static readonly Color[] RimLight = { new Color32(222, 175, 110, 255), new Color32(216, 228, 230, 255),
             new Color32(252, 218, 136, 255), new Color32(238, 193, 102, 255) };
 
-        private int badge;
-        private int frame;
+        private static string activeCosmeticFrameId = "frame-classic";
+        internal static event Action CosmeticFrameChanged;
 
-        internal CasinoAvatar(int badge, int frame)
+        internal static string ActiveCosmeticFrameId => activeCosmeticFrameId;
+
+        internal static void SetCosmeticFrame(string frameId)
         {
-            SetArt(badge, frame);
-            pickingMode = PickingMode.Ignore;
-            AddToClassList("party-avatar");
-            generateVisualContent += Draw;
+            string norm = NormalizeCosmeticFrame(frameId);
+            if (activeCosmeticFrameId == norm)
+                return;
+            activeCosmeticFrameId = norm;
+            CosmeticFrameChanged?.Invoke();
         }
 
-        internal void SetArt(int emblem, int tier)
+        internal static string NormalizeCosmeticFrame(string frameId) => frameId switch
+        {
+            "frame-lantern" => "frame-lantern",
+            "frame-pearl" => "frame-pearl",
+            _ => "frame-classic"
+        };
+
+        private readonly Image customPhoto;
+        private readonly VisualElement frameOverlay;
+        private int badge;
+        private int frame;
+        private Texture2D customTexture;
+        private string cosmeticFrameOverride;
+        private bool useGlobalCosmeticFrame = true;
+
+        private string EffectiveCosmeticFrame => !string.IsNullOrEmpty(cosmeticFrameOverride)
+            ? cosmeticFrameOverride
+            : (useGlobalCosmeticFrame ? activeCosmeticFrameId : "frame-classic");
+
+        internal CasinoAvatar(int badge, int frame, Texture2D customTexture = null, string cosmeticFrameOverride = null, bool followGlobalFrame = true)
+        {
+            this.cosmeticFrameOverride = string.IsNullOrEmpty(cosmeticFrameOverride) ? null : NormalizeCosmeticFrame(cosmeticFrameOverride);
+            useGlobalCosmeticFrame = followGlobalFrame;
+            pickingMode = PickingMode.Ignore;
+            AddToClassList("party-avatar");
+
+            customPhoto = new Image
+            {
+                scaleMode = ScaleMode.ScaleToFit,
+                pickingMode = PickingMode.Ignore
+            };
+            customPhoto.style.position = Position.Absolute;
+            customPhoto.style.left = 0;
+            customPhoto.style.top = 0;
+            customPhoto.style.right = 0;
+            customPhoto.style.bottom = 0;
+            customPhoto.style.display = DisplayStyle.None;
+            Add(customPhoto);
+
+            frameOverlay = new VisualElement { pickingMode = PickingMode.Ignore };
+            frameOverlay.style.position = Position.Absolute;
+            frameOverlay.style.left = 0;
+            frameOverlay.style.top = 0;
+            frameOverlay.style.right = 0;
+            frameOverlay.style.bottom = 0;
+            frameOverlay.style.display = DisplayStyle.None;
+            frameOverlay.generateVisualContent += DrawFrameOverlay;
+            Add(frameOverlay);
+
+            generateVisualContent += Draw;
+            RegisterCallback<AttachToPanelEvent>(_ => { CosmeticFrameChanged += OnCosmeticFrameChanged; MarkDirtyRepaint(); frameOverlay.MarkDirtyRepaint(); });
+            RegisterCallback<DetachFromPanelEvent>(_ => CosmeticFrameChanged -= OnCosmeticFrameChanged);
+            SetArt(badge, frame, customTexture);
+        }
+
+        internal void SetCosmeticFrameOverride(string frameId)
+        {
+            cosmeticFrameOverride = string.IsNullOrEmpty(frameId) ? null : NormalizeCosmeticFrame(frameId);
+            OnCosmeticFrameChanged();
+        }
+
+        private void OnCosmeticFrameChanged()
+        {
+            frameOverlay.style.display = (customTexture != null || EffectiveCosmeticFrame != "frame-classic") ? DisplayStyle.Flex : DisplayStyle.None;
+            MarkDirtyRepaint();
+            frameOverlay.MarkDirtyRepaint();
+        }
+
+        internal void SetArt(int emblem, int tier, Texture2D custom = null)
         {
             badge = Math.Clamp(emblem, 0, Names.Length - 1);
             frame = Math.Clamp(tier, 0, Frames.Length - 1);
+            customTexture = custom;
+            bool hasCustom = customTexture != null;
+            customPhoto.image = customTexture;
+            customPhoto.style.display = hasCustom ? DisplayStyle.Flex : DisplayStyle.None;
+            frameOverlay.style.display = (hasCustom || EffectiveCosmeticFrame != "frame-classic") ? DisplayStyle.Flex : DisplayStyle.None;
             MarkDirtyRepaint();
+            frameOverlay.MarkDirtyRepaint();
         }
+
+        internal void SetCustomTexture(Texture2D custom) => SetArt(badge, frame, custom);
 
         private void Draw(MeshGenerationContext context)
         {
@@ -58,6 +140,11 @@ namespace Casino
             Color trim = RimLight[frame];
 
             ink.Regular(0, 0, 48, 8, Rim[frame], trim);
+            if (customTexture != null)
+            {
+                ink.Regular(0, 0, 42, 8, new Color32(14, 24, 20, 255), Color.clear);
+                return;
+            }
             ink.Regular(0, 0, 42, 8, field, trim);
             ink.Circle(0, 0, 35, Color.clear, Color.Lerp(field, trim, 0.57f));
             ink.Circle(0, 0, 33, Color.clear, Color.Lerp(field, trim, 0.3f));
@@ -166,6 +253,57 @@ namespace Casino
             }
         }
 
+        private void DrawFrameOverlay(MeshGenerationContext context)
+        {
+            string cosFrame = EffectiveCosmeticFrame;
+            if (customTexture == null && cosFrame == "frame-classic")
+                return;
+            float size = Mathf.Min(contentRect.width, contentRect.height);
+            if (size < 16)
+                return;
+            var ink = new MedalPainter(context.painter2D, contentRect.center, size / 100f);
+            Color trim = RimLight[frame];
+            if (customTexture != null)
+            {
+                ink.Regular(0, 0, 42.2f, 8, Color.clear, trim);
+                ink.Regular(0, 0, 40.5f, 8, Color.clear, new Color(trim.r, trim.g, trim.b, 0.38f));
+                for (int i = 0; i < 8; i++)
+                {
+                    float angle = (45 * i + 22.5f) * Mathf.Deg2Rad;
+                    ink.Circle(44 * Mathf.Cos(angle), 44 * Mathf.Sin(angle), 1.4f, trim);
+                }
+            }
+
+            if (cosFrame == "frame-lantern")
+            {
+                // 限定流光·灯海: warm golden-vermilion lantern halo + 8 glowing lantern beads
+                Color glowOuter = new Color32(246, 152, 62, 115);
+                Color glowBright = new Color32(255, 218, 126, 250);
+                Color lanternCore = new Color32(238, 92, 64, 240);
+                ink.Regular(0, 0, 48.6f, 8, Color.clear, glowOuter);
+                ink.Regular(0, 0, 46.2f, 8, Color.clear, glowBright);
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = (45f * i) * Mathf.Deg2Rad;
+                    ink.Circle(46.5f * Mathf.Cos(a), 46.5f * Mathf.Sin(a), 2.5f, lanternCore, glowBright);
+                }
+            }
+            else if (cosFrame == "frame-pearl")
+            {
+                // 限定流光·月珠: cool moonlit silver-pearl luminous aura + 8 moon-pearl orbs
+                Color pearlOuter = new Color32(158, 214, 248, 120);
+                Color pearlBright = new Color32(236, 248, 255, 250);
+                Color pearlCore = new Color32(188, 232, 255, 245);
+                ink.Regular(0, 0, 48.6f, 8, Color.clear, pearlOuter);
+                ink.Regular(0, 0, 46.2f, 8, Color.clear, pearlBright);
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = (45f * i) * Mathf.Deg2Rad;
+                    ink.Circle(46.5f * Mathf.Cos(a), 46.5f * Mathf.Sin(a), 2.5f, pearlCore, pearlBright);
+                }
+            }
+        }
+
         private readonly struct MedalPainter
         {
             private readonly Painter2D painter;
@@ -240,5 +378,493 @@ namespace Casino
                 }
             }
         }
+    }
+
+    internal static class CasinoAvatarImage
+    {
+        internal const int TargetSize = 128;
+        private const long MaxFileBytes = 20L * 1024L * 1024L;
+
+        internal static string PickImageFile()
+        {
+            if (Application.isBatchMode)
+                return null;
+#if UNITY_EDITOR
+            string picked = UnityEditor.EditorUtility.OpenFilePanel("选择自定义头像图片", string.Empty, "png,jpg,jpeg");
+            return string.IsNullOrWhiteSpace(picked) ? null : picked;
+#elif UNITY_STANDALONE_WIN
+            return PickImageFileWindows();
+#else
+            return null;
+#endif
+        }
+
+        internal static bool ImportAndSave(string sourcePath, string destinationPngPath, out Texture2D maskedTexture, out string error)
+        {
+            maskedTexture = null;
+            error = null;
+            if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+            {
+                error = "未找到所选图片文件。";
+                return false;
+            }
+
+            try
+            {
+                var info = new FileInfo(sourcePath);
+                if (info.Length <= 0 || info.Length > MaxFileBytes)
+                {
+                    error = "图片大小超出限制（最大 20 MB）。";
+                    return false;
+                }
+
+                byte[] bytes = File.ReadAllBytes(sourcePath);
+                var source = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                try
+                {
+                    if (!source.LoadImage(bytes, markNonReadable: false) || source.width < 8 || source.height < 8)
+                    {
+                        error = "无法解析所选图片，请使用有效的 PNG 或 JPG 文件。";
+                        return false;
+                    }
+
+                    Color32[] squarePixels = CenterCropAndResize(source.GetPixels32(), source.width, source.height, TargetSize);
+                    var squareTex = new Texture2D(TargetSize, TargetSize, TextureFormat.RGBA32, false);
+                    try
+                    {
+                        squareTex.SetPixels32(squarePixels);
+                        squareTex.Apply(false, false);
+                        byte[] pngBytes = squareTex.EncodeToPNG();
+                        if (pngBytes == null || pngBytes.Length == 0)
+                        {
+                            error = "头像压缩编码失败。";
+                            return false;
+                        }
+
+                        string dir = Path.GetDirectoryName(destinationPngPath);
+                        if (!string.IsNullOrEmpty(dir))
+                            Directory.CreateDirectory(dir);
+                        string tmp = destinationPngPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                        try
+                        {
+                            File.WriteAllBytes(tmp, pngBytes);
+                            if (File.Exists(destinationPngPath))
+                                File.Replace(tmp, destinationPngPath, null);
+                            else
+                                File.Move(tmp, destinationPngPath);
+                        }
+                        finally
+                        {
+                            if (File.Exists(tmp))
+                                File.Delete(tmp);
+                        }
+                    }
+                    finally
+                    {
+                        DestroyTexture(squareTex);
+                    }
+
+                    maskedTexture = BuildOctagonMaskedTexture(squarePixels, TargetSize);
+                    return true;
+                }
+                finally
+                {
+                    DestroyTexture(source);
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+            {
+                error = "导入头像失败 · " + ex.Message;
+                return false;
+            }
+        }
+
+        internal static Texture2D LoadMaskedAvatar(string pngPath)
+        {
+            if (string.IsNullOrWhiteSpace(pngPath) || !File.Exists(pngPath))
+                return null;
+            try
+            {
+                return LoadMaskedAvatarFromBytes(File.ReadAllBytes(pngPath));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        internal static Texture2D LoadMaskedAvatarFromBytes(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0)
+                return null;
+            try
+            {
+                var raw = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                try
+                {
+                    if (!raw.LoadImage(bytes, markNonReadable: false) || raw.width < 8 || raw.height < 8)
+                        return null;
+                    Color32[] pixels = raw.width == TargetSize && raw.height == TargetSize
+                        ? raw.GetPixels32()
+                        : CenterCropAndResize(raw.GetPixels32(), raw.width, raw.height, TargetSize);
+                    return BuildOctagonMaskedTexture(pixels, TargetSize);
+                }
+                finally
+                {
+                    DestroyTexture(raw);
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Reads a local custom avatar file and produces a protocol-v4-compliant static 8-bit PNG
+        /// (<= 128x128, <= 12,288 bytes, strictly IHDR+IDAT+IEND) for LAN AvatarUpload.
+        /// </summary>
+        internal static byte[] LoadNetworkAvatarPng(string pngPath)
+        {
+            if (string.IsNullOrWhiteSpace(pngPath) || !File.Exists(pngPath))
+                return null;
+            try
+            {
+                byte[] rawBytes = File.ReadAllBytes(pngPath);
+                if (rawBytes.Length <= PartyAvatar.MaxBytes && PartyAvatar.Create(rawBytes) != null)
+                    return rawBytes;
+
+                var source = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                try
+                {
+                    if (!source.LoadImage(rawBytes, markNonReadable: false) || source.width < 8 || source.height < 8)
+                        return null;
+                    Color32[] sourcePixels = source.GetPixels32();
+                    int srcW = source.width;
+                    int srcH = source.height;
+                    int[] sizes = { 128, 96, 80, 64, 48, 32 };
+                    foreach (int dim in sizes)
+                    {
+                        Color32[] resized = srcW == dim && srcH == dim
+                            ? sourcePixels
+                            : CenterCropAndResize(sourcePixels, srcW, srcH, dim);
+                        byte[] encoded = EncodeStrictRgbPng(resized, dim, dim);
+                        if (encoded != null && encoded.Length <= PartyAvatar.MaxBytes && PartyAvatar.Create(encoded) != null)
+                            return encoded;
+                    }
+                    return null;
+                }
+                finally
+                {
+                    DestroyTexture(source);
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        internal static byte[] EncodeStrictRgbPng(Color32[] bottomUpPixels, int width, int height)
+        {
+            if (bottomUpPixels == null || width <= 0 || height <= 0 || bottomUpPixels.Length < width * height)
+                return null;
+            int stride = width * 3 + 1;
+            var raw = new byte[stride * height];
+            for (int y = 0; y < height; y++)
+            {
+                int srcRow = (height - 1 - y) * width;
+                int dstRow = y * stride;
+                // Sub filter (1) compresses photographic gradients substantially better than None (0).
+                raw[dstRow] = 1;
+                byte prevR = 0, prevG = 0, prevB = 0;
+                for (int x = 0; x < width; x++)
+                {
+                    Color32 px = bottomUpPixels[srcRow + x];
+                    int offset = dstRow + 1 + x * 3;
+                    raw[offset] = (byte)(px.r - prevR);
+                    raw[offset + 1] = (byte)(px.g - prevG);
+                    raw[offset + 2] = (byte)(px.b - prevB);
+                    prevR = px.r;
+                    prevG = px.g;
+                    prevB = px.b;
+                }
+            }
+
+            byte[] zlib;
+            using (var zlibStream = new MemoryStream())
+            {
+                zlibStream.WriteByte(0x78);
+                zlibStream.WriteByte(0x9C);
+                using (var deflate = new DeflateStream(zlibStream, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+                    deflate.Write(raw, 0, raw.Length);
+                uint a = 1;
+                uint b = 0;
+                for (int i = 0; i < raw.Length; i++)
+                {
+                    a = (a + raw[i]) % 65521;
+                    b = (b + a) % 65521;
+                }
+                WriteBigEndian(zlibStream, (b << 16) | a);
+                zlib = zlibStream.ToArray();
+            }
+
+            using var png = new MemoryStream(zlib.Length + 64);
+            png.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, 0, 8);
+            var ihdr = new byte[13];
+            WriteBigEndian(ihdr, 0, (uint)width);
+            WriteBigEndian(ihdr, 4, (uint)height);
+            ihdr[8] = 8; // 8-bit depth
+            ihdr[9] = 2; // RGB
+            ihdr[10] = 0;
+            ihdr[11] = 0;
+            ihdr[12] = 0;
+            WritePngChunk(png, 0x49484452u, ihdr);
+            WritePngChunk(png, 0x49444154u, zlib);
+            WritePngChunk(png, 0x49454E44u, Array.Empty<byte>());
+            return png.ToArray();
+        }
+
+        private static void WritePngChunk(Stream output, uint type, byte[] data)
+        {
+            WriteBigEndian(output, (uint)data.Length);
+            var typeBytes = new byte[4];
+            WriteBigEndian(typeBytes, 0, type);
+            output.Write(typeBytes, 0, 4);
+            if (data.Length > 0)
+                output.Write(data, 0, data.Length);
+            uint crc = UpdateCrc(uint.MaxValue, typeBytes);
+            crc = UpdateCrc(crc, data);
+            WriteBigEndian(output, ~crc);
+        }
+
+        private static uint UpdateCrc(uint crc, byte[] bytes)
+        {
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                crc ^= bytes[i];
+                for (int bit = 0; bit < 8; bit++)
+                    crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+            }
+            return crc;
+        }
+
+        private static void WriteBigEndian(Stream output, uint value)
+        {
+            output.WriteByte((byte)(value >> 24));
+            output.WriteByte((byte)(value >> 16));
+            output.WriteByte((byte)(value >> 8));
+            output.WriteByte((byte)value);
+        }
+
+        private static void WriteBigEndian(byte[] buffer, int offset, uint value)
+        {
+            buffer[offset] = (byte)(value >> 24);
+            buffer[offset + 1] = (byte)(value >> 16);
+            buffer[offset + 2] = (byte)(value >> 8);
+            buffer[offset + 3] = (byte)value;
+        }
+
+        internal static void DestroyTexture(Texture2D texture)
+        {
+            if (texture == null)
+                return;
+            if (Application.isPlaying)
+                UnityEngine.Object.Destroy(texture);
+            else
+                UnityEngine.Object.DestroyImmediate(texture);
+        }
+
+        private static Color32[] CenterCropAndResize(Color32[] src, int srcW, int srcH, int targetSize)
+        {
+            int side = Math.Min(srcW, srcH);
+            int ox = (srcW - side) / 2;
+            int oy = (srcH - side) / 2;
+            var dst = new Color32[targetSize * targetSize];
+            float scale = side / (float)targetSize;
+            int samplesPerAxis = scale >= 2.0f ? Math.Min(4, Mathf.CeilToInt(scale)) : 1;
+
+            for (int y = 0; y < targetSize; y++)
+            {
+                for (int x = 0; x < targetSize; x++)
+                {
+                    if (samplesPerAxis == 1)
+                    {
+                        float sx = ox + (x + 0.5f) * scale - 0.5f;
+                        float sy = oy + (y + 0.5f) * scale - 0.5f;
+                        dst[y * targetSize + x] = SampleBilinear(src, srcW, srcH, sx, sy);
+                    }
+                    else
+                    {
+                        float r = 0f, g = 0f, b = 0f, a = 0f;
+                        int total = samplesPerAxis * samplesPerAxis;
+                        float subStep = scale / samplesPerAxis;
+                        for (int syIdx = 0; syIdx < samplesPerAxis; syIdx++)
+                        {
+                            float sy = oy + y * scale + (syIdx + 0.5f) * subStep - 0.5f;
+                            for (int sxIdx = 0; sxIdx < samplesPerAxis; sxIdx++)
+                            {
+                                float sx = ox + x * scale + (sxIdx + 0.5f) * subStep - 0.5f;
+                                Color32 c = SampleBilinear(src, srcW, srcH, sx, sy);
+                                r += c.r;
+                                g += c.g;
+                                b += c.b;
+                                a += c.a;
+                            }
+                        }
+                        float inv = 1f / total;
+                        dst[y * targetSize + x] = new Color32(
+                            (byte)Mathf.Clamp(Mathf.RoundToInt(r * inv), 0, 255),
+                            (byte)Mathf.Clamp(Mathf.RoundToInt(g * inv), 0, 255),
+                            (byte)Mathf.Clamp(Mathf.RoundToInt(b * inv), 0, 255),
+                            (byte)Mathf.Clamp(Mathf.RoundToInt(a * inv), 0, 255));
+                    }
+                }
+            }
+            return dst;
+        }
+
+        private static Color32 SampleBilinear(Color32[] pixels, int w, int h, float fx, float fy)
+        {
+            fx = Mathf.Clamp(fx, 0f, w - 1.001f);
+            fy = Mathf.Clamp(fy, 0f, h - 1.001f);
+            int x0 = (int)fx;
+            int y0 = (int)fy;
+            int x1 = Math.Min(x0 + 1, w - 1);
+            int y1 = Math.Min(y0 + 1, h - 1);
+            float tx = fx - x0;
+            float ty = fy - y0;
+
+            Color32 c00 = pixels[y0 * w + x0];
+            Color32 c10 = pixels[y0 * w + x1];
+            Color32 c01 = pixels[y1 * w + x0];
+            Color32 c11 = pixels[y1 * w + x1];
+
+            float w00 = (1f - tx) * (1f - ty);
+            float w10 = tx * (1f - ty);
+            float w01 = (1f - tx) * ty;
+            float w11 = tx * ty;
+
+            return new Color32(
+                (byte)Mathf.Clamp(Mathf.RoundToInt(c00.r * w00 + c10.r * w10 + c01.r * w01 + c11.r * w11), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(c00.g * w00 + c10.g * w10 + c01.g * w01 + c11.g * w11), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(c00.b * w00 + c10.b * w10 + c01.b * w01 + c11.b * w11), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(c00.a * w00 + c10.a * w10 + c01.a * w01 + c11.a * w11), 0, 255));
+        }
+
+        private static Texture2D BuildOctagonMaskedTexture(Color32[] squarePixels, int size)
+        {
+            var masked = new Color32[size * size];
+            float center = (size - 1) * 0.5f;
+            float apothem = (size * 0.422f) * 0.92387953f;
+            float invSpan = 1f / (2f * apothem);
+
+            for (int y = 0; y < size; y++)
+            {
+                float dy = y - center;
+                float ady = Mathf.Abs(dy);
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - center;
+                    float adx = Mathf.Abs(dx);
+                    float d = Mathf.Max(Mathf.Max(adx, ady), (adx + ady) * 0.70710678f) - apothem;
+                    float coverage = Mathf.Clamp01(0.5f - d);
+                    if (coverage <= 0.001f)
+                    {
+                        masked[y * size + x] = new Color32(0, 0, 0, 0);
+                        continue;
+                    }
+
+                    float u = dx * invSpan + 0.5f;
+                    float v = dy * invSpan + 0.5f;
+                    Color32 c = SampleBilinear(squarePixels, size, size, u * (size - 1), v * (size - 1));
+                    byte alpha = (byte)Mathf.Clamp(Mathf.RoundToInt(c.a * coverage), 0, 255);
+                    masked[y * size + x] = new Color32(c.r, c.g, c.b, alpha);
+                }
+            }
+
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            texture.SetPixels32(masked);
+            texture.Apply(false, true);
+            return texture;
+        }
+
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct OpenFileName
+        {
+            public int lStructSize;
+            public IntPtr hwndOwner;
+            public IntPtr hInstance;
+            public string lpstrFilter;
+            public IntPtr lpstrCustomFilter;
+            public int nMaxCustFilter;
+            public int nFilterIndex;
+            public IntPtr lpstrFile;
+            public int nMaxFile;
+            public IntPtr lpstrFileTitle;
+            public int nMaxFileTitle;
+            public string lpstrInitialDir;
+            public string lpstrTitle;
+            public int Flags;
+            public short nFileOffset;
+            public short nFileExtension;
+            public string lpstrDefExt;
+            public IntPtr lCustData;
+            public IntPtr lpfnHook;
+            public string lpTemplateName;
+            public IntPtr pvReserved;
+            public int dwReserved;
+            public int FlagsEx;
+        }
+
+        [DllImport("comdlg32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool GetOpenFileNameW(ref OpenFileName ofn);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetActiveWindow();
+
+        private static string PickImageFileWindows()
+        {
+            const int MaxChars = 4096;
+            const int OfnPathMustExist = 0x00000800;
+            const int OfnFileMustExist = 0x00001000;
+            const int OfnNoChangeDir = 0x00000008;
+            const int OfnExplorer = 0x00080000;
+
+            IntPtr fileBuffer = Marshal.AllocHGlobal(MaxChars * sizeof(char));
+            try
+            {
+                Marshal.WriteInt16(fileBuffer, 0);
+                var ofn = new OpenFileName
+                {
+                    lStructSize = Marshal.SizeOf<OpenFileName>(),
+                    hwndOwner = GetActiveWindow(),
+                    lpstrFilter = "图片文件 (*.png;*.jpg;*.jpeg)\0*.png;*.jpg;*.jpeg\0PNG (*.png)\0*.png\0JPEG (*.jpg;*.jpeg)\0*.jpg;*.jpeg\0\0",
+                    nFilterIndex = 1,
+                    lpstrFile = fileBuffer,
+                    nMaxFile = MaxChars,
+                    lpstrTitle = "选择自定义头像图片",
+                    Flags = OfnPathMustExist | OfnFileMustExist | OfnNoChangeDir | OfnExplorer
+                };
+                if (!GetOpenFileNameW(ref ofn))
+                    return null;
+                string selected = Marshal.PtrToStringUni(fileBuffer);
+                return string.IsNullOrWhiteSpace(selected) ? null : selected;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(fileBuffer);
+            }
+        }
+#endif
     }
 }

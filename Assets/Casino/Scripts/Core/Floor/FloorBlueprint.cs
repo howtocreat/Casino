@@ -74,23 +74,40 @@ namespace Casino
     {
         internal static readonly IReadOnlyList<ClubZoneDescriptor> Zones = Array.AsReadOnly(new[]
         {
-            new ClubZoneDescriptor(ClubZone.MainConcourse, "中场大堂", "MAIN CONCOURSE",
-                "百家乐 · 单零轮盘 · 二十一点 · 骰宝（28 桌）", 28),
-            new ClubZoneDescriptor(ClubZone.PavilionSalon, "博雅轩", "PAVILION SALON",
-                "番摊 · 花旗骰 · 加勒比扑克 · 娱乐场之战（28 桌）", 28),
-            new ClubZoneDescriptor(ClubZone.GoldenReelArcade, "金轴长廊", "GOLDEN REEL ARCADE",
-                "三轴机械老虎机黄铜走廊（20 台）", 20),
-            new ClubZoneDescriptor(ClubZone.HoldemRooms, "德州扑克室", "HOLD'EM VIP ROOMS",
+            new ClubZoneDescriptor(ClubZone.MainConcourse, "主厅综合区", "MAIN CONCOURSE",
+                "百家乐 · 二十一点 · 加勒比扑克 · 娱乐场之战（28 桌）", 28),
+            new ClubZoneDescriptor(ClubZone.PavilionSalon, "传统骰轮厅", "DICE & WHEEL SALON",
+                "单零轮盘 · 骰宝 · 花旗骰 · 番摊（28 桌）", 28),
+            new ClubZoneDescriptor(ClubZone.GoldenReelArcade, "电子机台廊", "ELECTRONIC ARCADE",
+                "三轴经典老虎机黄铜长廊（20 台）", 20),
+            new ClubZoneDescriptor(ClubZone.HoldemRooms, "贵宾扑克厅", "VIP HOLD'EM HALL",
                 "练习 / 常规 / 进阶 / 高额 / 贵宾五档包厢（10 桌）", 10)
         });
 
+        internal static readonly ClubZone[] DisplayZoneOrder =
+        {
+            ClubZone.MainConcourse,
+            ClubZone.HoldemRooms,
+            ClubZone.PavilionSalon,
+            ClubZone.GoldenReelArcade
+        };
+
         internal static ClubZone ZoneFor(GameKind game) => game switch
         {
-            GameKind.Baccarat or GameKind.Roulette or GameKind.Blackjack or GameKind.SicBo => ClubZone.MainConcourse,
-            GameKind.FanTan or GameKind.Craps or GameKind.StudPoker or GameKind.CasinoWar => ClubZone.PavilionSalon,
+            GameKind.Baccarat or GameKind.Blackjack or GameKind.StudPoker or GameKind.CasinoWar => ClubZone.MainConcourse,
+            GameKind.Roulette or GameKind.SicBo or GameKind.Craps or GameKind.FanTan => ClubZone.PavilionSalon,
             GameKind.Slots => ClubZone.GoldenReelArcade,
             GameKind.Holdem => ClubZone.HoldemRooms,
             _ => ClubZone.MainConcourse
+        };
+
+        internal static GameKind[] GamesInZone(ClubZone zone) => zone switch
+        {
+            ClubZone.MainConcourse => new[] { GameKind.Baccarat, GameKind.Blackjack, GameKind.StudPoker, GameKind.CasinoWar },
+            ClubZone.PavilionSalon => new[] { GameKind.Roulette, GameKind.SicBo, GameKind.Craps, GameKind.FanTan },
+            ClubZone.GoldenReelArcade => new[] { GameKind.Slots },
+            ClubZone.HoldemRooms => new[] { GameKind.Holdem },
+            _ => Array.Empty<GameKind>()
         };
 
         internal static BlueprintTableShape ShapeFor(GameKind game) => game switch
@@ -115,7 +132,7 @@ namespace Casino
             var list = new List<BlueprintPlacement>(tables.Count);
 
             // 1. Main Concourse (4 rows x 7 tables = 28 tables) -> top-left quadrant [0.04..0.48, 0.06..0.48]
-            GameKind[] concourseOrder = { GameKind.Baccarat, GameKind.Roulette, GameKind.Blackjack, GameKind.SicBo };
+            GameKind[] concourseOrder = GamesInZone(ClubZone.MainConcourse);
             for (int row = 0; row < concourseOrder.Length; row++)
             {
                 GameKind kind = concourseOrder[row];
@@ -129,8 +146,8 @@ namespace Casino
                 }
             }
 
-            // 2. Pavilion Salon (4 rows x 7 tables = 28 tables) -> top-right quadrant [0.52..0.96, 0.06..0.48]
-            GameKind[] pavilionOrder = { GameKind.FanTan, GameKind.Craps, GameKind.StudPoker, GameKind.CasinoWar };
+            // 2. Dice & Wheel Salon (4 rows x 7 tables = 28 tables) -> top-right quadrant [0.52..0.96, 0.06..0.48]
+            GameKind[] pavilionOrder = GamesInZone(ClubZone.PavilionSalon);
             for (int row = 0; row < pavilionOrder.Length; row++)
             {
                 GameKind kind = pavilionOrder[row];
@@ -181,12 +198,27 @@ namespace Casino
             GameKind.SicBo => "骰",
             GameKind.Roulette => "轮",
             GameKind.Craps => "花",
-            GameKind.StudPoker => "梭",
+            GameKind.StudPoker => "加",
             GameKind.FanTan => "番",
             GameKind.CasinoWar => "战",
             GameKind.Slots => "机",
             GameKind.Holdem => "德",
             _ => "桌"
+        };
+
+        internal static string ShortGameLabel(GameKind kind) => kind switch
+        {
+            GameKind.Baccarat => "百家乐",
+            GameKind.Blackjack => "廿一点",
+            GameKind.SicBo => "骰宝",
+            GameKind.Roulette => "单零轮盘",
+            GameKind.Craps => "花旗骰",
+            GameKind.StudPoker => "加勒比",
+            GameKind.FanTan => "番摊",
+            GameKind.CasinoWar => "娱乐战",
+            GameKind.Slots => "老虎机",
+            GameKind.Holdem => "德州",
+            _ => "牌桌"
         };
     }
 }

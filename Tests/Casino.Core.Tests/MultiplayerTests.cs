@@ -1,8 +1,11 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using Casino;
 
@@ -82,10 +85,10 @@ internal static partial class RuleTests
             }
         }
         Require(shortBlind != null, "Could not produce a two-chip short stack.");
-        Require(shortBlind.NextHand(1, 1, 1, 0), "Failed to deal hand two.");
+        Require(ConfirmNextHand(shortBlind, 1, 1, 0), "Failed to deal hand two.");
         Move(shortBlind, HoldemAction.Fold);
         CallThrough(shortBlind);
-        Require(shortBlind.NextHand(1, 1, 2, 0), "Failed to deal the first raised-blind hand.");
+        Require(ConfirmNextHand(shortBlind, 1, 2, 0), "Failed to deal the first raised-blind hand.");
         PartySnapshot hand = shortBlind.Snapshot(1, 0);
         Require(hand.BigBlind == 3 && hand.BigBlindSeat == 1 && hand.Seats[1].AllIn && hand.Seats[1].Paid == 2 &&
             hand.Seats[1].Stack == 0, "A short big blind did not post its stack and go all in.");
@@ -131,7 +134,11 @@ internal static partial class RuleTests
                 break;
             }
         }
-        Require(threeHanded != null && threeHanded.NextHand(1, 1, 1, 0), "A bust-out wrongly ended a three-handed match.");
+        Require(threeHanded != null, "Could not produce an online eliminated player.");
+        int spectator = threeHanded.Snapshot(1, 0).Seats.Single(seat => seat.Watching).Seat + 1;
+        Require(threeHanded.ConnectedPeers.Where(peer => peer != spectator).All(peer => threeHanded.NextHand(peer, 1, 1, 0)) &&
+            threeHanded.Phase == PartyPhase.BetweenHands && threeHanded.NextHand(spectator, 1, 1, 0) &&
+            threeHanded.Hand == 2, "An online spectator was excluded from unanimous confirmation.");
         PartySnapshot next = threeHanded.Snapshot(1, 0);
         PartySeatView watching = next.Seats.Single(seat => seat.Watching);
         Require(watching.Profile != null && watching.Stack == 0 && watching.Hole == null && next.Turn != watching.Seat &&
@@ -211,7 +218,7 @@ internal static partial class RuleTests
         Require(showdown.Showdown && showdown.Seats[0].Hole == null &&
             showdown.Seats[1].Hole?.Length == 2 && showdown.Seats[2].Hole?.Length == 2, "Showdown exposed folded cards or withheld live hands.");
 
-        Require(table.NextHand(1, 1, 1, 31) && table.Disconnect(3, 31), "Failed to disconnect an active player.");
+        Require(ConfirmNextHand(table, 1, 1, 31) && table.Disconnect(3, 31), "Failed to disconnect an active player.");
         PartySnapshot disconnected = table.Snapshot(1, 31);
         Require(disconnected.Seats[2].Folded && !disconnected.Seats[2].Connected && disconnected.Seats[2].Hole == null,
             "A disconnected non-all-in seat was not immediately folded.");
@@ -227,6 +234,85 @@ internal static partial class RuleTests
         PartySnapshot allInResult = allIn.Snapshot(3, 1);
         Require(allInResult.Showdown && allInResult.Seats[1].Hole?.Length == 2 &&
             allInResult.Seats.Sum(seat => seat.Stack) == allIn.TotalStartingChips, "An offline all-in player lost showdown eligibility.");
+    }
+
+    private static void TestPartyNextHand()
+    {
+        Require(new PartySettings().NextHandSeconds == 5, "The default next-hand wait is not five seconds.");
+        Require(PartyJson.Decode<PartySettings>(Encoding.UTF8.GetBytes("{}")).NextHandSeconds == 5,
+            "An absent wire setting defaulted to manual mode.");
+        foreach (int seconds in new[] { 5, 8 })
+        {
+            var table = StartedTable(3, new PartySettings { NextHandSeconds = seconds }, 154);
+            SettleByFolding(table, 10);
+            Require(table.Snapshot(1, 10).NextHandCountdown == seconds &&
+                table.Summary(27777).Settings.NextHandSeconds == seconds, "The room did not advertise the next-hand timer.");
+            Require(table.NextHand(2, 1, 1, 11) && !table.Tick(10 + seconds - 0.25) &&
+                table.Snapshot(1, 10 + seconds - 0.25).NextHandCountdown == 0.25 &&
+                table.Tick(10 + seconds) && table.Hand == 2 && table.Phase == PartyPhase.Playing &&
+                table.Snapshot(1, 10 + seconds).NextHandCountdown == -1 &&
+                table.Snapshot(1, 10 + seconds).Seats.All(seat => !seat.NextReady),
+                "Timed dealing was early, late, or carried readiness into the new hand.");
+
+            SettleByFolding(table, 20);
+            Require(!table.NextHand(2, 1, 1, 20) && !table.NextHand(2, 0, 2, 20) &&
+                !table.NextHand(99, 1, 2, 20) && table.Snapshot(1, 20).Seats.All(seat => !seat.NextReady),
+                "A stale or unseated next-hand request altered readiness.");
+            Require(ConfirmNextHand(table, 1, 2, 21) && table.Phase == PartyPhase.Playing,
+                "Unanimous confirmation did not bypass a running timer.");
+        }
+
+        var manual = StartedTable(3, new PartySettings { NextHandSeconds = 0 }, 335);
+        SettleByFolding(manual, 10);
+        Require(manual.NextHand(2, 1, 1, 11) && !manual.NextHand(2, 1, 1, 12) && !manual.Tick(1000) &&
+            manual.Snapshot(1, 1000).Seats[1].NextReady && manual.Snapshot(1, 1000).NextHandCountdown == -1 &&
+            manual.NextHand(1, 1, 1, 1000) && manual.Hand == 1 &&
+            manual.NextHand(3, 1, 1, 1000) && manual.Hand == 2,
+            "Manual mode ignored guest readiness, auto-dealt, or failed to deal on unanimity.");
+
+        var disconnected = StartedTable(4, new PartySettings { NextHandSeconds = 8 }, 33);
+        SettleByFolding(disconnected, 10);
+        Require(disconnected.NextHand(1, 1, 1, 11) && disconnected.Disconnect(3, 12) &&
+            disconnected.Hand == 1 && !disconnected.NextHand(3, 1, 1, 12) &&
+            disconnected.NextHand(2, 1, 1, 12) && disconnected.Hand == 1 &&
+            disconnected.Disconnect(4, 13) && disconnected.Hand == 2 &&
+            disconnected.Snapshot(1, 13).Seats.Skip(2).All(seat => !seat.Connected && !seat.NextReady && seat.Hole == null),
+            "Disconnects failed to re-evaluate unanimity or dealt to offline players.");
+
+        var belowMinimum = StartedTable(2, new PartySettings(), 34);
+        SettleByFolding(belowMinimum, 10);
+        Require(belowMinimum.NextHand(1, 1, 1, 11) && belowMinimum.Disconnect(2, 12) &&
+            belowMinimum.Hand == 1 && belowMinimum.Phase == PartyPhase.Finished && !belowMinimum.Tick(20),
+            "A disconnect created a one-player hand.");
+
+        var room = new HoldemPartyServer();
+        Require(room.Join(1, TestProfile(0).Card(), true) && !room.Configure(1, new PartySettings { NextHandSeconds = 7 }) &&
+            room.Settings.NextHandSeconds == 5, "An unsupported room timer was accepted.");
+
+        PartyCard guest = TestProfile(1).Card();
+        PartyCard lookalike = TestProfile(2).Card();
+        lookalike.Nickname = guest.Nickname;
+        lookalike.Avatar = guest.Avatar;
+        lookalike.Frame = guest.Frame;
+        Require(room.Join(2, guest, false), "The identity test guest could not join.");
+        PartyCard publicGuest = room.Snapshot(1, 0).Seats[1].Profile;
+        Require(publicGuest.PlayerId == null && Guid.TryParseExact(publicGuest.EffectIdentity, "N", out _) &&
+            publicGuest.EffectIdentity != guest.PlayerId && room.Disconnect(2, 0) && room.Join(3, lookalike, false) &&
+            room.Snapshot(1, 0).Seats[1].Profile.EffectIdentity != publicGuest.EffectIdentity &&
+            room.Disconnect(3, 0) && room.Join(4, guest, false) &&
+            room.Snapshot(1, 0).Seats[1].Profile.EffectIdentity == publicGuest.EffectIdentity,
+            "The mute identity exposed the profile ID, followed the seat, or changed when the same player returned.");
+        var otherRoom = new HoldemPartyServer();
+        Require(otherRoom.Join(1, TestProfile(0).Card(), true) && otherRoom.Join(2, guest, false) &&
+            otherRoom.Snapshot(1, 0).Seats[1].Profile.EffectIdentity != publicGuest.EffectIdentity,
+            "The room identity can be used to link profile activity across rooms.");
+
+        static void SettleByFolding(HoldemPartyServer table, double now)
+        {
+            while (table.Phase == PartyPhase.Playing)
+                Move(table, HoldemAction.Fold, now: now);
+            Require(table.Phase == PartyPhase.BetweenHands, "The fixture did not enter the inter-hand pause.");
+        }
     }
 
     private static void TestLoopbackMatches()
@@ -270,8 +356,10 @@ internal static partial class RuleTests
                 }
 
                 clients[0].Send(new PartyMessage { Kind = PartyMessageKind.Configure,
-                    Settings = new PartySettings { StartingChips = 20000, TurnSeconds = 0, Hands = 2 } });
+                    Settings = new PartySettings { StartingChips = 20000, TurnSeconds = 0, Hands = 2, NextHandSeconds = 8 } });
                 Pump();
+                Require(clients.All(player => player.Snapshot.Settings.NextHandSeconds == 8),
+                    "The next-hand pace did not reach each client.");
                 for (int index = 0; index < count; index++)
                 {
                     int seat = index;
@@ -292,7 +380,10 @@ internal static partial class RuleTests
                     long accounted = table.Seats.Sum(seat => seat.Stack) + (table.Phase == PartyPhase.Playing ? table.Pot : 0);
                     Require(accounted == count * 20000L, "Network snapshot did not conserve table chips.");
                     if (table.Phase == PartyPhase.BetweenHands)
-                        clients[0].Send(new PartyMessage { Kind = PartyMessageKind.Next, Match = table.Match, Hand = table.Hand });
+                    {
+                        foreach (PartyClient client in clients)
+                            client.Send(new PartyMessage { Kind = PartyMessageKind.Next, Match = table.Match, Hand = table.Hand });
+                    }
                     else
                     {
                         Require(clients.All(player => player.Snapshot.Seats.Count(seat => seat.Hole != null) == 1),
@@ -416,6 +507,16 @@ internal static partial class RuleTests
         Require(waiting.Receive(out TransportEvent closed) && closed.Kind == TransportEventKind.Closed && wire.Frames.Count == 0,
             "An unseated peer survived the join deadline or received room data.");
 
+        using var legacy = new LoopbackTransport(network);
+        legacy.Connect("loopback", host.Port);
+        Require(legacy.Receive(out TransportEvent legacyPeer), "The legacy connection was not created.");
+        legacy.Send(legacyPeer.Peer, PartyJson.Encode(new PartyMessage
+            { Kind = PartyMessageKind.Join, Protocol = 3, Card = TestProfile(3).Card(), HostKey = host.OwnerKey }));
+        host.Pump(9);
+        Require(legacy.Receive(out TransportEvent denial) &&
+            PartyJson.Decode<PartyReply>(denial.Data).Kind == PartyMessageKind.Error && host.Summary == null,
+            "A protocol v3 peer was admitted to a protocol v4 room.");
+
         using var sender = new LoopbackTransport(network);
         int port = sender.Listen(0);
         using var client = new PartyClient(new LoopbackTransport(network), TestProfile(0));
@@ -455,7 +556,7 @@ internal static partial class RuleTests
                         lastStreet = state.Street;
                     }
                     if (table.Phase == PartyPhase.BetweenHands)
-                        Require(table.NextHand(1, state.Match, state.Hand, 0), "The next stress hand was blocked.");
+                        Require(ConfirmNextHand(table, state.Match, state.Hand, 0), "The next stress hand was blocked.");
                     else
                     {
                         PartySnapshot acting = table.Snapshot(state.Turn + 1, 0);
@@ -612,7 +713,7 @@ internal static partial class RuleTests
         var recordIds = new System.Collections.Generic.HashSet<string>();
         table.HandSettled += (peer, record) => { if (peer == 1) Require(recordIds.Add(record.Id), "Repeated hand ID in the same room."); };
         CallThrough(table);
-        Require(table.NextHand(1, 1, 1, 1), "Second hand could not start.");
+        Require(ConfirmNextHand(table, 1, 1, 1), "Second hand could not start.");
         CallThrough(table, 1);
         PartySnapshot settled = table.Snapshot(1, 1);
         Require(settled.Phase == PartyPhase.Finished && settled.BlindLevel == 1 && settled.HandsToBlind == 1 &&
@@ -641,7 +742,7 @@ internal static partial class RuleTests
         CallThrough(table, 18);
         for (int hand = 3; hand < 5; hand++)
         {
-            Require(table.NextHand(1, settled.Match, hand, 18), "Extended hand failed to start.");
+            Require(ConfirmNextHand(table, settled.Match, hand, 18), "Extended hand failed to start.");
             CallThrough(table, 18);
         }
         Require(Vote(1, true, 19) && Vote(3, true, 19) &&
@@ -649,7 +750,7 @@ internal static partial class RuleTests
         CallThrough(table, 19);
         for (int hand = 6; hand < 8; hand++)
         {
-            Require(table.NextHand(1, settled.Match, hand, 19), "Second extended hand failed to start.");
+            Require(ConfirmNextHand(table, settled.Match, hand, 19), "Second extended hand failed to start.");
             CallThrough(table, 19);
         }
         Require(table.ReturnToRoom(3, settled.Match, 8), "A connected guest could not return everyone to the room.");
@@ -664,7 +765,7 @@ internal static partial class RuleTests
         Require(!table.Act(newMatch.Turn + 1, settled.Match, 1, newMatch.Revision, HoldemAction.Fold, 0, 20),
             "The new match accepted an action for the old match with the same hand and revision.");
         CallThrough(table, 20);
-        Require(!table.NextHand(1, settled.Match, 1, 20) && table.NextHand(1, newMatch.Match, 1, 20),
+        Require(!table.NextHand(1, settled.Match, 1, 20) && ConfirmNextHand(table, newMatch.Match, 1, 20),
             "The new match accepted a deal command from the old match.");
         CallThrough(table, 20);
         Require(table.Snapshot(1, 20).Match == settled.Match + 1 && recordIds.Count == 10 &&
@@ -677,10 +778,259 @@ internal static partial class RuleTests
         }
     }
 
+    private static void TestPartyChat()
+    {
+        var network = new LoopbackTransport.Network();
+        var utc = new DateTimeOffset(2026, 12, 9, 1, 2, 3, TimeSpan.Zero);
+        var server = new HoldemPartyServer(utcNow: () => utc);
+        using var host = new PartyHost(new LoopbackTransport(network), 0, server);
+        using var owner = new PartyClient(new LoopbackTransport(network), TestProfile(0), host.OwnerKey);
+        PartyProfile profile = TestProfile(1);
+        profile.Nickname = "  玩\u202E家\u0007  ";
+        using var guest = new PartyClient(new LoopbackTransport(network), profile);
+        using var unseated = new LoopbackTransport(network);
+        var ownerEvents = new List<PartyChatEvent>();
+        var guestEvents = new List<PartyChatEvent>();
+        int props = 0;
+        owner.Chat += ownerEvents.Add;
+        guest.Chat += guestEvents.Add;
+        owner.Social += _ => props++;
+
+        owner.Connect("loopback", host.Port, 0);
+        Pump(0);
+        guest.Connect("loopback", host.Port, 0);
+        unseated.Connect("loopback", host.Port);
+        Pump(0);
+        Require(unseated.Receive(out TransportEvent peer) && peer.Kind == TransportEventKind.Connected, "Missing unseated peer.");
+        unseated.Send(peer.Peer, new PartyMessage { Kind = PartyMessageKind.Chat, Text = "Unseated" });
+        guest.SendChat(" \r\n\t\u0007\u0085\u202E\u2028 ");
+        Pump(0);
+        Require(ownerEvents.Count == 0 && guestEvents.Count == 0, "Empty, control-only or unseated chat was broadcast.");
+
+        guest.SendChat(" \u202E好\u0000牌\r\n\u2028！ ");
+        guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Action = (int)PartyProp.Flowers, Seat = 0 });
+        guest.SendChat("Flood");
+        Pump(0);
+        Require(ownerEvents.Count == 1 && guestEvents.Count == 1 && props == 1 &&
+            ownerEvents[0].From == 1 && ownerEvents[0].Nickname == "玩家" && ownerEvents[0].Text == "好牌！" &&
+            ownerEvents[0].TimeUtc == utc.ToString("O") && !ownerEvents[0].IsSystem &&
+            guestEvents[0].Text == ownerEvents[0].Text && guest.Error == null,
+            "The sanitized chat event or its sender metadata differed across clients, or chat interfered with props.");
+
+        owner.SendChat("Per seat");
+        guest.SendChat("Early");
+        Pump(1.19);
+        Require(ownerEvents.Count == 2 && guestEvents.Count == 2 && ownerEvents[1].From == 0,
+            "Chat cooldown expired early or blocked a different seat.");
+        string glyphs = string.Concat(Enumerable.Repeat("🂡", 80));
+        guest.SendChat(glyphs + "🂡");
+        Pump(1.2);
+        Require(ownerEvents.Count == 3 && guestEvents.Count == 3 && ownerEvents[2].Text == glyphs &&
+            Encoding.UTF8.GetByteCount(ownerEvents[2].Text) == 320 && ownerEvents[2].IsValid,
+            "The 80-character limit split a Unicode character or violated the UTF-8 limit.");
+        Require(PartyCard.Clean("A\uD800B\uDC00C", 80) == "ABC" &&
+            !server.SendChat(peer.Peer, "Unseated", 2), "Malformed Unicode or unseated chat escaped validation.");
+
+        void Pump(double now)
+        {
+            owner.Pump(now);
+            guest.Pump(now);
+            host.Pump(now);
+            owner.Pump(now);
+            guest.Pump(now);
+        }
+    }
+
+    private static void TestPartyAvatars()
+    {
+        var network = new LoopbackTransport.Network();
+        using var wire = new RecordingTransport(new LoopbackTransport(network));
+        var server = new HoldemPartyServer();
+        using var host = new PartyHost(wire, 0, server);
+        using var ownerWire = new RecordingTransport(new LoopbackTransport(network));
+        byte[] png = AvatarPng(27, 112, padWithEmptyChunk: true);
+        Require(png.Length == PartyAvatar.MaxBytes, "The fixture does not reach the 12 KiB boundary.");
+        PartyAvatarBlob blob = PartyAvatar.Create(png);
+        Require(blob != null && PartyJson.Encode(new PartyReply { Kind = PartyMessageKind.AvatarBlob, Avatar = blob }).Length < 32768,
+            "A valid 12 KiB PNG did not fit in the LAN frame.");
+        var equipped = new Dictionary<CosmeticCategory, string>
+        {
+            [CosmeticCategory.CardBack] = "card-back-lotus",
+            [CosmeticCategory.TableTheme] = "table-jade-teahouse",
+            [CosmeticCategory.AvatarFrame] = "frame-pearl",
+            [CosmeticCategory.PartyEffect] = "party-effect-dragon"
+        };
+        using var owner = new PartyClient(ownerWire, TestProfile(0), host.OwnerKey, equipped, png);
+        using var guest = new PartyClient(new LoopbackTransport(network), TestProfile(1));
+        using var late = new PartyClient(new LoopbackTransport(network), TestProfile(2), avatarPng: png);
+        int guestBlobs = 0;
+        int lateBlobs = 0;
+        guest.AvatarReceived += (hash, value) =>
+        {
+            Require(hash == blob.AvatarHash && value.SequenceEqual(png), "The guest received the wrong avatar bytes.");
+            value[0] = 0;
+            guestBlobs++;
+        };
+        late.AvatarReceived += (_, _) => lateBlobs++;
+
+        owner.Connect("loopback", host.Port, 0);
+        owner.Pump(0);
+        Require(ClientKinds().SequenceEqual(new[] { PartyMessageKind.Join }), "The client uploaded before Join was accepted.");
+        host.Pump(0);
+        owner.Pump(0);
+        Require(owner.Snapshot.Seats[0].Profile.AvatarHash == null && !owner.Snapshot.Seats[0].Profile.CustomAvatar &&
+            ClientKinds().SequenceEqual(new[] { PartyMessageKind.Join, PartyMessageKind.AvatarUpload }),
+            "An unverified avatar was advertised, or the client did not upload once after admission.");
+
+        guest.Connect("loopback", host.Port, 0);
+        guest.Pump(0);
+        host.Pump(0);
+        owner.Pump(0);
+        guest.Pump(0);
+        PartyCard visible = guest.Snapshot.Seats[0].Profile;
+        Require(visible.AvatarHash == blob.AvatarHash && visible.CustomAvatar &&
+            visible.CardBackId == equipped[CosmeticCategory.CardBack] && visible.TableThemeId == equipped[CosmeticCategory.TableTheme] &&
+            visible.AvatarFrameId == equipped[CosmeticCategory.AvatarFrame] && visible.PartyEffectId == equipped[CosmeticCategory.PartyEffect] &&
+            guest.TryGetAvatar(blob.AvatarHash, out byte[] fromCache) && fromCache.SequenceEqual(png) && guestBlobs == 1 &&
+            WireBlobCount() == 1 && owner.TryGetAvatar(blob.AvatarHash, out byte[] ownPng) && ownPng.SequenceEqual(png),
+            "The selected cosmetics or independently delivered avatar were not available.");
+        int guestPeer = wire.Frames.Single(frame => PartyJson.Decode<PartyReply>(frame.Payload).Kind == PartyMessageKind.AvatarBlob).Peer;
+
+        late.Connect("loopback", host.Port, 1);
+        late.Pump(1);
+        host.Pump(1);
+        late.Pump(1);
+        Require(lateBlobs == 1 && WireBlobCount() == 2, "The cached avatar was not delivered once to a late joiner.");
+
+        owner.Send(new PartyMessage { Kind = PartyMessageKind.Ready, Ready = true });
+        owner.Send(new PartyMessage { Kind = PartyMessageKind.AvatarUpload, Avatar = blob });
+        host.Pump(1);
+        guest.Pump(1);
+        late.Pump(1);
+        Require(guestBlobs == 1 && lateBlobs == 1 && WireBlobCount() == 2 && server.Avatars.Count() == 1 &&
+            late.Snapshot.Seats[2].Profile.AvatarHash == blob.AvatarHash &&
+            wire.Frames.Where(frame => PartyJson.Decode<PartyReply>(frame.Payload).Kind == PartyMessageKind.Snapshot)
+                .All(frame => !Encoding.UTF8.GetString(frame.Payload).Contains(blob.PngBase64Url)),
+            "Replays, shared hashes or unrelated snapshot updates rebroadcast the image payload.");
+
+        foreach (PartyAvatarBlob invalid in new[]
+        {
+            RawBlob(new byte[PartyAvatar.MaxBytes + 1]),
+            RawBlob(new byte[] { 1, 2, 3 }),
+            RawBlob(AvatarPng(1, 1), blob.AvatarHash),
+            new PartyAvatarBlob { AvatarHash = blob.AvatarHash, PngBase64Url = "invalid*" },
+            RawBlob(AvatarPng(129, 1)),
+            null
+        })
+        {
+            using var bad = new LoopbackTransport(network);
+            bad.Connect("loopback", host.Port);
+            Require(bad.Receive(out TransportEvent connection), "The avatar rejection fixture could not connect.");
+            PartyCard card = TestProfile(3).Card();
+            card.AvatarHash = invalid?.AvatarHash ?? blob.AvatarHash;
+            card.Avatar = 9;
+            card.CardBackId = "frame-pearl";
+            card.TableThemeId = "unknown-theme";
+            bad.Send(connection.Peer, new PartyMessage { Kind = PartyMessageKind.Join, Card = card });
+            if (invalid != null)
+                bad.Send(connection.Peer, new PartyMessage { Kind = PartyMessageKind.AvatarUpload, Avatar = invalid });
+            else
+            {
+                byte[] malformed = BadFrame(PartyMessageKind.AvatarUpload);
+                Require(!PartyWire.TryDecode(malformed, out PartyMessage _), "The fixture did not fail to deserialize the avatar body.");
+                bad.Send(connection.Peer, malformed);
+            }
+            host.Pump(1);
+            guest.Pump(1);
+            PartyCard fallback = guest.Snapshot.Seats[3].Profile;
+            Require(fallback != null && fallback.Avatar == 9 && fallback.AvatarHash == null && !fallback.CustomAvatar &&
+                fallback.CardBackId == null && fallback.TableThemeId == null && server.Avatars.Count() == 1 &&
+                WireBlobCount() == 3 && ReadOnlySnapshotsAndAvatars(bad),
+                "An invalid avatar changed the seat, got relayed, or caused a protocol error.");
+            bad.Close(connection.Peer);
+            host.Pump(1);
+            wire.Frames.RemoveAll(frame => frame.Peer == connection.Peer);
+        }
+
+        wire.Send(guestPeer, BadFrame(PartyMessageKind.AvatarBlob));
+        guest.Pump(1);
+        Require(!guest.Closed && guestBlobs == 1 && guest.TryGetAvatar(blob.AvatarHash, out _),
+            "A malformed avatar reply disconnected the guest or invalidated their cached image.");
+
+        owner.Dispose();
+        host.Pump(1);
+        guest.Pump(1);
+        Require(guest.TryGetAvatar(blob.AvatarHash, out _) && server.Avatars.Count() == 1,
+            "An avatar still used by another seat was evicted.");
+        late.Dispose();
+        host.Pump(1);
+        guest.Pump(1);
+        Require(!guest.TryGetAvatar(blob.AvatarHash, out _) && !server.Avatars.Any(),
+            "The final owner leaving did not remove its cached avatar.");
+
+        IEnumerable<PartyMessageKind> ClientKinds() =>
+            ownerWire.Frames.Select(frame => PartyJson.Decode<PartyMessage>(frame.Payload).Kind);
+        int WireBlobCount() => wire.Frames.Count(frame => PartyJson.Decode<PartyReply>(frame.Payload).Kind == PartyMessageKind.AvatarBlob);
+        static byte[] BadFrame(PartyMessageKind kind) => Encoding.UTF8.GetBytes(
+            $"{{\"Protocol\":{PartyWire.Version},\"Kind\":{(int)kind},\"Avatar\":{{\"PngBase64Url\":{{\"invalid\":true}}}}}}");
+        static bool ReadOnlySnapshotsAndAvatars(IMultiplayerTransport transport)
+        {
+            while (transport.Receive(out TransportEvent frame))
+                if (frame.Kind != TransportEventKind.Data ||
+                    (PartyJson.Decode<PartyReply>(frame.Data).Kind is not (PartyMessageKind.Snapshot or PartyMessageKind.AvatarBlob)))
+                    return false;
+            return true;
+        }
+
+        static PartyAvatarBlob RawBlob(byte[] data, string hash = null) => new PartyAvatarBlob
+        {
+            AvatarHash = hash ?? Convert.ToHexString(SHA256.HashData(data).AsSpan(0, 12)).ToLowerInvariant(),
+            PngBase64Url = Convert.ToBase64String(data).Replace('+', '-').Replace('/', '_')
+        };
+    }
+
+    private static byte[] AvatarPng(int width, int height, bool padWithEmptyChunk = false)
+    {
+        using var png = new MemoryStream();
+        png.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+        var header = new byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(header, width);
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), height);
+        header[8] = 8;
+        header[9] = 6;
+        WriteChunk("IHDR", header);
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.NoCompression, leaveOpen: true))
+            zlib.Write(new byte[(1 + width * 4) * height]);
+        WriteChunk("IDAT", compressed.ToArray());
+        if (padWithEmptyChunk)
+            WriteChunk("IDAT", Array.Empty<byte>());
+        WriteChunk("IEND", Array.Empty<byte>());
+        return png.ToArray();
+
+        void WriteChunk(string type, byte[] data)
+        {
+            byte[] chunk = Encoding.ASCII.GetBytes(type).Concat(data).ToArray();
+            var word = new byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(word, data.Length);
+            png.Write(word);
+            png.Write(chunk);
+            uint crc = uint.MaxValue;
+            foreach (byte value in chunk)
+            {
+                crc ^= value;
+                for (int bit = 0; bit < 8; bit++)
+                    crc = (crc >> 1) ^ ((crc & 1) * 0xedb88320);
+            }
+            BinaryPrimitives.WriteUInt32BigEndian(word, ~crc);
+            png.Write(word);
+        }
+    }
+
     private static void TestPartyHonors()
     {
         string path = Path.Combine("Temp", "honors-test-" + Guid.NewGuid().ToString("N"));
-        var store = new PartyProfileStore(path);
+        var store = new PartyProfileStore(Path.Combine(path, "Multiplayer"));
         AchievementTracker tracker = store.Honors(1);
         AchievementTracker other = store.Honors(2);
         try
@@ -729,6 +1079,14 @@ internal static partial class RuleTests
                 shortMatch.SetReady(2, true) && shortMatch.Start(1, 1) && shortMatch.TotalStartingChips == 100 &&
                 shortMatch.Snapshot(1, 1).Match == sweep.Match + 1, "An early sweep blocked a fresh match.");
 
+            store.ResetAllHonors();
+            Require(store.Honors(1).UnlockedCount == 0 && store.Honors(2).UnlockedCount == 0,
+                "ResetAllHonors did not wipe all LAN profile honor directories.");
+            Require(store.AvatarPathFor(2).EndsWith(Path.Combine("avatars", "profile-2.png"), StringComparison.Ordinal) &&
+                PartyProfileStore.TrySlotFromArguments(new[] { "-profile", "3" }, out int parsedSlot) && parsedSlot == 3 &&
+                !PartyProfileStore.TrySlotFromArguments(new[] { "-other" }, out _),
+                "Profile avatar path or CLI slot parsing helper failed.");
+
             bool comeback = false;
             for (int seed = 0; seed < 192 && !comeback; seed++)
             {
@@ -744,7 +1102,7 @@ internal static partial class RuleTests
                     continue;
                 for (int hand = 1; hand < 5 && match.Phase == PartyPhase.BetweenHands; hand++)
                 {
-                    Require(match.NextHand(1, 1, hand, 0), "Comeback fixture could not advance a hand.");
+                    Require(ConfirmNextHand(match, 1, hand, 0), "Comeback fixture could not advance a hand.");
                     PartySnapshot actor = match.Snapshot(match.Snapshot(1, 0).Turn + 1, 0);
                     if (actor.MayRaise)
                         Move(match, HoldemAction.Raise, actor.MaximumRaiseTo);
@@ -804,4 +1162,7 @@ internal static partial class RuleTests
         }
         Require(server.Phase != PartyPhase.Playing, "Check/call sequence failed to settle.");
     }
+
+    private static bool ConfirmNextHand(HoldemPartyServer server, int match, int hand, double now) =>
+        server.ConnectedPeers.All(peer => server.NextHand(peer, match, hand, now)) && server.Hand == hand + 1;
 }

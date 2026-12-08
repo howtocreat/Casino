@@ -7,6 +7,14 @@ using UnityEngine.UIElements;
 
 namespace Casino
 {
+    public enum LobbyGameCategory
+    {
+        All = 0,
+        PokerCards = 1,
+        DiceWheel = 2,
+        Electronic = 3
+    }
+
     public sealed partial class CasinoView : IDisposable
     {
         private sealed class TableInfo
@@ -17,14 +25,19 @@ namespace Casino
             public readonly string Description;
             public readonly string Tip;
             public readonly string Symbol;
+            public readonly LobbyGameCategory Category;
+            public readonly int CoverIndex;
 
-            public TableInfo(CasinoPage page, string title, string english, string description, string tip, string symbol = "♠")
+            public TableInfo(CasinoPage page, string title, string english, string description, string tip,
+                LobbyGameCategory category, int coverIndex = -1, string symbol = "♠")
             {
                 Page = page;
                 Title = title;
                 English = english;
                 Description = description;
                 Tip = tip;
+                Category = category;
+                CoverIndex = coverIndex;
                 Symbol = symbol;
             }
         }
@@ -44,16 +57,16 @@ namespace Casino
 
         private static readonly TableInfo[] Tables =
         {
-            new TableInfo(CasinoPage.Baccarat, "百家乐", "BACCARAT", "比较庄闲两手牌的点数", "两手点数各自只取个位，最接近 9 的一方获胜。"),
-            new TableInfo(CasinoPage.Blackjack, "二十一点", "BLACKJACK", "在不爆牌的前提下接近 21", "庄家 16 点及以下补牌，硬 17 或 18 至 21 点停牌。A＋6 是软 17，庄家仍须补牌。"),
-            new TableInfo(CasinoPage.SicBo, "骰宝", "SIC BO", "猜三枚骰子的点数或全骰", "三个相同点数称为全骰。开出全骰时，押大和押小都输。"),
-            new TableInfo(CasinoPage.Roulette, "单零轮盘", "EUROPEAN ROULETTE", "预测轮盘颜色、单双或号码", "轮盘有 37 个号码。红黑、单双等外注开出 0 时落败。", "◎"),
-            new TableInfo(CasinoPage.Craps, "花旗骰", "CRAPS", "跟随射手掷骰，判断定点前后的结果", "首掷可能直接结算，也可能建立点数。之后掷到该点数或 7 可结束本轮。", "7"),
-            new TableInfo(CasinoPage.StudPoker, "加勒比扑克", "CARIBBEAN STUD", "看手牌和庄家明牌，决定跟注或弃牌", "庄家至少要有 A、K 高牌才合格。继续比牌需额外押注。", "♣"),
-            new TableInfo(CasinoPage.FanTan, "番摊", "FAN-TAN", "猜筹粒以四为组后剩几个", "每次移走四枚筹粒。最后剩下的 1、2、3 或 4 枚即是结果。", "四"),
-            new TableInfo(CasinoPage.CasinoWar, "娱乐场之战", "CASINO WAR", "比一张牌，平手时选择续战或退让", "A 最高。押比牌遇平手时，需要在追加 QM 币与退让之间选择。", "A"),
-            new TableInfo(CasinoPage.Slots, "经典老虎机", "THREE-REEL SLOTS", "三条机械转轴，中央单线派彩", "只凭中央一线结算，樱桃小奖从最左轴起算。", "7 · BAR · 7"),
-            new TableInfo(CasinoPage.Holdem, "德州扑克", "TEXAS HOLD’EM", "五人无限注，自动组桌", "从两张底牌和五张公共牌中拼出最强五张牌组合。", "A ♠ K")
+            new TableInfo(CasinoPage.Baccarat, "百家乐", "BACCARAT", "比较庄闲两手牌的点数，澳门最具代表性的经典桌游", "两手点数各自只取个位，最接近 9 的一方获胜。", LobbyGameCategory.PokerCards, coverIndex: 0),
+            new TableInfo(CasinoPage.Holdem, "德州扑克", "TEXAS HOLD’EM", "五档无限注包厢，自动组桌即时开局", "从两张底牌和五张公共牌中拼出最强五张牌组合。", LobbyGameCategory.PokerCards, coverIndex: -1, symbol: "A ♠ K"),
+            new TableInfo(CasinoPage.Blackjack, "二十一点", "BLACKJACK", "在不爆牌的前提下精准迫近 21 点", "庄家 16 点及以下补牌，硬 17 或 18 至 21 点停牌。A＋6 是软 17，庄家仍须补牌。", LobbyGameCategory.PokerCards, coverIndex: 1),
+            new TableInfo(CasinoPage.Roulette, "单零轮盘", "EUROPEAN ROULETTE", "预测 37 格欧式转轮落点颜色、单双或号码", "轮盘有 37 个号码。红黑、单双等外注开出 0 时落败。", LobbyGameCategory.DiceWheel, coverIndex: 3, symbol: "◎"),
+            new TableInfo(CasinoPage.SicBo, "骰宝", "SIC BO", "猜三枚骰子的大小、总和点数或全围豹子", "三个相同点数称为全骰。开出全骰时，押大和押小都输。", LobbyGameCategory.DiceWheel, coverIndex: 2),
+            new TableInfo(CasinoPage.StudPoker, "加勒比扑克", "CARIBBEAN STUD", "凭五张手牌与庄家明牌博弈，决定跟注或弃牌", "庄家至少要有 A、K 高牌才合格。继续比牌需额外押注。", LobbyGameCategory.PokerCards, coverIndex: -1, symbol: "♣"),
+            new TableInfo(CasinoPage.Craps, "花旗骰", "CRAPS", "跟随射手掷双骰，在过线与定点之间掌控节奏", "首掷可能直接结算，也可能建立点数。之后掷到该点数或 7 可结束本轮。", LobbyGameCategory.DiceWheel, coverIndex: -1, symbol: "7"),
+            new TableInfo(CasinoPage.FanTan, "番摊", "FAN-TAN", "传统粤澳银盅白玉筹粒，四枚一分猜余数", "每次移走四枚筹粒。最后剩下的 1、2、3 或 4 枚即是结果。", LobbyGameCategory.DiceWheel, coverIndex: -1, symbol: "四"),
+            new TableInfo(CasinoPage.CasinoWar, "娱乐场之战", "CASINO WAR", "一牌定胜负，遇平手可加注续战或稳健退让", "A 最高。押比牌遇平手时，需要在追加 QM 币与退让之间选择。", LobbyGameCategory.PokerCards, coverIndex: -1, symbol: "A"),
+            new TableInfo(CasinoPage.Slots, "经典老虎机", "THREE-REEL SLOTS", "三条机械黄铜转轴，中央单线即时派彩", "只凭中央一线结算，樱桃小奖从最左轴起算。", LobbyGameCategory.Electronic, coverIndex: -1, symbol: "7 · BAR · 7")
         };
 
         private static readonly int[] WheelOrder =
@@ -79,10 +92,39 @@ namespace Casino
 
         // Persistent root shell (never cleared via root.Clear())
         private bool shellMounted;
+        private VisualElement soloHeaderInner;
+        private VisualElement publicHeaderInner;
+        private Label publicHeaderTitle;
+        private Button publicHeaderBackBtn;
+        private bool publicMode;
+        private string publicTitle = string.Empty;
+        private string publicBackLabel = "返回主菜单";
+        private Action publicBackAction;
+        private CasinoPage soloReturnPage = CasinoPage.Lobby;
         private ScrollView scroll;
         private VisualElement pageHost;
         private Label walletBalanceLabel;
+        private Label jincanBalanceLabel;
+        private Label publicJincanBalanceLabel;
+        private CasinoAvatar topBarAvatar;
+        private Label topBarNickname;
+        private Button avatarCapsuleBtn;
+        private VisualElement avatarDropdownOverlay;
+        private CasinoAvatar dropdownAvatar;
+        private Label dropdownNickname;
+        private Label dropdownMeta;
+        private bool avatarDropdownOpen;
+        private VisualElement exchangeModalOverlay;
+        private Label exchangeJincanBalanceLabel;
+        private Label exchangeQmBalanceLabel;
+        private TextField exchangeAmountField;
+        private Label exchangePreviewLabel;
+        private Label exchangeFeedbackLabel;
+        private bool exchangeModalOpen;
+        private long exchangeDraftAmount = 10;
+        private readonly Dictionary<long, Button> exchangePresetButtons = new Dictionary<long, Button>();
         private readonly Dictionary<CasinoPage, Button> navButtons = new Dictionary<CasinoPage, Button>();
+        private VisualElement tableStageElement;
 
         // Active page tracking for incremental updates
         private CasinoPage lastPage;
@@ -100,6 +142,11 @@ namespace Casino
         private decimal lastLobbyUnclaimedTotal = -1m;
         private VisualElement lobbyGiftCopy;
         private Label lobbyGiftFeedback;
+        private LobbyGameCategory activeLobbyCategory = LobbyGameCategory.All;
+        private readonly Dictionary<LobbyGameCategory, Button> lobbyCategoryButtons = new Dictionary<LobbyGameCategory, Button>();
+        private readonly List<(TableInfo Info, VisualElement Card, Label LiveStatLabel)> lobbyGameCards =
+            new List<(TableInfo, VisualElement, Label)>();
+        private Label lobbyLiveSummaryLabel;
 
         // Table page incremental state
         private Label tableSubtitleLabel;
@@ -157,14 +204,22 @@ namespace Casino
         private VisualElement oddsLinesHost;
 
         private readonly Func<AchievementTracker> partyHonors;
+        private readonly CasinoIdentityBridge identity;
 
         public CasinoView(VisualElement root, CasinoController controller, Action returnToMenu = null,
             Func<AchievementTracker> partyHonors = null)
+            : this(root, controller, returnToMenu, partyHonors, null)
+        {
+        }
+
+        internal CasinoView(VisualElement root, CasinoController controller, Action returnToMenu,
+            Func<AchievementTracker> partyHonors, CasinoIdentityBridge identity)
         {
             this.root = root;
             this.controller = controller;
             this.returnToMenu = returnToMenu;
             this.partyHonors = partyHonors;
+            this.identity = identity;
             heroArt = Resources.Load<Texture2D>("Art/Lobby");
             covers = Resources.Load<Texture2D>("Art/TableCovers");
             if (heroArt != null)
@@ -179,7 +234,22 @@ namespace Casino
             controller.AnnouncementChanged += ShowAnnouncement;
             controller.HonorToastChanged += RefreshHonorToast;
             controller.AnimationFrame += RefreshAnimationFrame;
+            controller.AccountChanged += RefreshCurrencyDisplays;
+            controller.CosmeticsChanged += OnCosmeticsChanged;
+            if (this.identity != null)
+                this.identity.Changed += RefreshIdentityPresentation;
             root.RegisterCallback<GeometryChangedEvent>(ResizeLayout);
+        }
+
+        internal void SetPublicMode(bool standalone, string title, string backLabel, Action onBack)
+        {
+            publicMode = standalone;
+            publicTitle = title ?? string.Empty;
+            publicBackLabel = string.IsNullOrWhiteSpace(backLabel) ? "返回主菜单" : backLabel;
+            publicBackAction = onBack ?? returnToMenu;
+            SetAvatarDropdownOpen(false);
+            if (shellMounted)
+                RefreshShellPresentation();
         }
 
         private void ResizeLayout(GeometryChangedEvent evt)
@@ -196,6 +266,10 @@ namespace Casino
             controller.AnnouncementChanged -= ShowAnnouncement;
             controller.HonorToastChanged -= RefreshHonorToast;
             controller.AnimationFrame -= RefreshAnimationFrame;
+            controller.AccountChanged -= RefreshCurrencyDisplays;
+            controller.CosmeticsChanged -= OnCosmeticsChanged;
+            if (identity != null)
+                identity.Changed -= RefreshIdentityPresentation;
             root.UnregisterCallback<GeometryChangedEvent>(ResizeLayout);
             root.Clear();
             ReleaseTexture(heroShade);
@@ -278,12 +352,33 @@ namespace Casino
             scroll.Add(shellBody);
             root.Add(scroll);
             root.Add(BuildHonorToastOverlay());
+            root.Add(BuildAvatarDropdownOverlay());
+            root.Add(BuildExchangeModalOverlay());
+            RefreshShellPresentation();
+            RefreshIdentityPresentation();
+            RefreshCurrencyDisplays();
+        }
+
+        private void RefreshShellPresentation()
+        {
+            if (soloHeaderInner != null)
+                soloHeaderInner.style.display = publicMode ? DisplayStyle.None : DisplayStyle.Flex;
+            if (publicHeaderInner != null)
+                publicHeaderInner.style.display = publicMode ? DisplayStyle.Flex : DisplayStyle.None;
+            if (publicHeaderTitle != null)
+                publicHeaderTitle.text = publicTitle;
+            if (publicHeaderBackBtn != null)
+                publicHeaderBackBtn.text = publicBackLabel;
+            if (announcement != null)
+                announcement.style.display = publicMode ? DisplayStyle.None : DisplayStyle.Flex;
+            if (publicMode)
+                SetAvatarDropdownOpen(false);
         }
 
         private void RefreshHeader()
         {
-            if (walletBalanceLabel != null)
-                walletBalanceLabel.text = Amount(controller.Balance);
+            RefreshShellPresentation();
+            RefreshCurrencyDisplays();
 
             bool onTable = IsTablePage(lastPage);
             foreach (var kv in navButtons)
@@ -291,7 +386,145 @@ namespace Casino
                 bool active = kv.Key == lastPage || (kv.Key == CasinoPage.Floor && onTable);
                 kv.Value.EnableInClassList("selected", active);
             }
+            RefreshIdentityHeader();
         }
+
+        private void RefreshCurrencyDisplays()
+        {
+            if (walletBalanceLabel != null)
+                walletBalanceLabel.text = Amount(controller.Balance);
+            string jincanText = Amount(controller.JincanBalance);
+            if (jincanBalanceLabel != null)
+                jincanBalanceLabel.text = jincanText;
+            if (publicJincanBalanceLabel != null)
+                publicJincanBalanceLabel.text = jincanText;
+            if (exchangeModalOpen)
+                RefreshExchangeModalPreview();
+        }
+
+        private void OnCosmeticsChanged()
+        {
+            ApplyStageThemeClass(tableStageElement);
+            RefreshIdentityHeader();
+            if (mountedPage == CasinoPage.Collection)
+                RefreshCollection();
+            else if (mountedPage == CasinoPage.Store)
+                RefreshStore();
+            else if (mountedPage == CasinoPage.Settings)
+                RefreshSettings();
+        }
+
+        private void NavigateToStoreTabFromView(StoreTab tab, string feedback = null)
+        {
+            SetAvatarDropdownOpen(false);
+            CloseExchangeModal();
+            if (publicMode)
+            {
+                publicTitle = "雅局商店";
+                RefreshShellPresentation();
+            }
+            controller.OpenStoreTab(tab, feedback);
+        }
+
+        private void RefreshIdentityPresentation()
+        {
+            RefreshIdentityHeader();
+            if (mountedPage == CasinoPage.Settings)
+                RefreshSettings();
+            else if (mountedPage == CasinoPage.Holdem)
+                RefreshHoldemStage();
+        }
+
+        private void RefreshIdentityHeader()
+        {
+            (string nickname, int emblem, int frame, Texture2D customTex, int slotNum, string title) = GetActiveIdentity();
+            topBarAvatar?.SetArt(emblem, frame, customTex);
+            if (topBarNickname != null)
+                topBarNickname.text = nickname;
+            dropdownAvatar?.SetArt(emblem, frame, customTex);
+            if (dropdownNickname != null)
+                dropdownNickname.text = nickname;
+            if (dropdownMeta != null)
+                dropdownMeta.text = string.IsNullOrEmpty(title) ? $"档案 {slotNum}" : $"档案 {slotNum} · {title}";
+        }
+
+        private (string Nickname, int Emblem, int Frame, Texture2D CustomTex, int Slot, string Title) GetActiveIdentity()
+        {
+            PartyProfile active = identity?.GetActiveProfile?.Invoke();
+            int slotNum = identity?.GetActiveSlot?.Invoke() ?? controller.DefaultProfileSlot;
+            if (active == null)
+                return ("雅局玩家 " + slotNum, (slotNum - 1) % CasinoAvatar.Names.Length, 0, null, slotNum, null);
+            Texture2D tex = active.CustomAvatar ? identity?.GetActiveAvatarTexture?.Invoke() : null;
+            string title = identity?.GetActiveTitle?.Invoke();
+            return (string.IsNullOrWhiteSpace(active.Nickname) ? "雅局玩家 " + slotNum : active.Nickname,
+                active.Avatar, active.Frame, tex, slotNum, title);
+        }
+
+        private void SetAvatarDropdownOpen(bool open)
+        {
+            avatarDropdownOpen = open && !publicMode;
+            if (avatarDropdownOverlay != null)
+                avatarDropdownOverlay.style.display = avatarDropdownOpen ? DisplayStyle.Flex : DisplayStyle.None;
+            avatarCapsuleBtn?.EnableInClassList("avatar-capsule-open", avatarDropdownOpen);
+        }
+
+        private void OpenSoloSubpage(CasinoPage page)
+        {
+            SetAvatarDropdownOpen(false);
+            if (page == CasinoPage.Settings && controller.ActivePage != CasinoPage.Settings)
+                soloReturnPage = IsTablePage(controller.ActivePage) ? CasinoPage.Floor : controller.ActivePage;
+            controller.Navigate(page);
+        }
+
+        private void OpenProfileFromCurrentContext()
+        {
+            SetAvatarDropdownOpen(false);
+            if (identity?.OpenProfileEditor == null)
+                return;
+            if (publicMode)
+            {
+                CasinoPage originPage = controller.ActivePage;
+                string originTitle = publicTitle;
+                string originBackLabel = publicBackLabel;
+                Action originBackAction = publicBackAction;
+                identity.OpenProfileEditor(() =>
+                {
+                    SetPublicMode(true, originTitle, originBackLabel, originBackAction);
+                    root.style.display = DisplayStyle.Flex;
+                    if (root.parent != null && root.parent.childCount >= 2)
+                        root.parent[1].style.display = DisplayStyle.None;
+                    controller.Navigate(originPage);
+                    Render();
+                }, "返回" + (string.IsNullOrWhiteSpace(originTitle) ? "上一页" : originTitle));
+                return;
+            }
+
+            CasinoPage returnTarget = IsTablePage(controller.ActivePage) ? CasinoPage.Floor : controller.ActivePage;
+            identity.OpenProfileEditor(() =>
+            {
+                controller.SetSoloPresentation(true);
+                SetPublicMode(false, null, null, null);
+                root.style.display = DisplayStyle.Flex;
+                if (root.parent != null && root.parent.childCount >= 2)
+                    root.parent[1].style.display = DisplayStyle.None;
+                controller.Navigate(returnTarget);
+                Render();
+            }, "返回" + SoloPageLabel(returnTarget));
+        }
+
+        private static string SoloPageLabel(CasinoPage page) => page switch
+        {
+            CasinoPage.Lobby => "大厅",
+            CasinoPage.Floor => "赌场",
+            CasinoPage.Store => "商店",
+            CasinoPage.Collection => "收藏室",
+            CasinoPage.Achievements => "成就馆",
+            CasinoPage.Focus => "专注",
+            CasinoPage.Records => "对局记录",
+            CasinoPage.Rules => "玩法百科",
+            CasinoPage.Settings => "设置",
+            _ => "单人模式"
+        };
 
         private void MountPage(CasinoPage page)
         {
@@ -327,6 +560,9 @@ namespace Casino
                 case CasinoPage.Store:
                     BuildStore(pageHost);
                     break;
+                case CasinoPage.Collection:
+                    BuildCollection(pageHost);
+                    break;
                 default:
                     BuildTable(pageHost, FindTable(page));
                     RefreshTable(FindTable(page));
@@ -361,6 +597,9 @@ namespace Casino
                 case CasinoPage.Store:
                     RefreshStore();
                     break;
+                case CasinoPage.Collection:
+                    RefreshCollection();
+                    break;
                 default:
                     RefreshTable(FindTable(lastPage));
                     break;
@@ -377,7 +616,11 @@ namespace Casino
             lastLobbyUnclaimedTotal = -1m;
             lobbyGiftCopy = null;
             lobbyGiftFeedback = null;
+            lobbyCategoryButtons.Clear();
+            lobbyGameCards.Clear();
+            lobbyLiveSummaryLabel = null;
 
+            tableStageElement = null;
             tableSubtitleLabel = null;
             tableStageContent = null;
             tableResultBox = null;
@@ -434,16 +677,23 @@ namespace Casino
             ResetAchievementsReferences();
             ResetInfoReferences();
             ResetStoreReferences();
+            ResetCollectionReferences();
             ResetSlotsAndPokerReferences();
         }
 
         private VisualElement BuildHeader()
         {
             var header = Box("header");
-            var inner = Box("header-inner");
-            header.Add(inner);
 
-            var brand = Btn(string.Empty, () => controller.Navigate(CasinoPage.Lobby), "brand");
+            // 1. Solo mode top bar (slimmed to 5 primary nav items + wallet + avatar capsule dropdown)
+            soloHeaderInner = Box("header-inner");
+            header.Add(soloHeaderInner);
+
+            var brand = Btn(string.Empty, () =>
+            {
+                SetAvatarDropdownOpen(false);
+                controller.Navigate(CasinoPage.Lobby);
+            }, "brand");
             brand.tooltip = "返回大厅";
             var seal = Box("brand-seal");
             seal.Add(Txt("M", "brand-mark"));
@@ -452,23 +702,37 @@ namespace Casino
             wordmark.Add(Txt("MACAU TABLE CLUB", "brand-caption"));
             brand.Add(seal);
             brand.Add(wordmark);
-            inner.Add(brand);
+            soloHeaderInner.Add(brand);
 
             var nav = Box("main-nav");
             navButtons.Clear();
             AddNav(nav, "大厅", CasinoPage.Lobby, "nav-lobby");
             AddNav(nav, "赌场", CasinoPage.Floor, "nav-floor");
-            AddNav(nav, "专注", CasinoPage.Focus, "nav-focus");
-            AddNav(nav, "成就", CasinoPage.Achievements, "nav-achievements");
-            AddNav(nav, "玩法", CasinoPage.Rules, "nav-rules");
             AddNav(nav, "商店", CasinoPage.Store, "nav-store");
-            AddNav(nav, "记录", CasinoPage.Records, "nav-records");
-            AddNav(nav, "设置", CasinoPage.Settings, "nav-settings");
-            if (returnToMenu != null)
-                nav.Add(Btn("返回主菜单", returnToMenu, "nav-button", "nav-main-menu"));
-            inner.Add(nav);
+            AddNav(nav, "收藏室", CasinoPage.Collection, "nav-collection");
+            AddNav(nav, "成就", CasinoPage.Achievements, "nav-achievements");
+            soloHeaderInner.Add(nav);
 
-            var wallet = Box("wallet");
+            var rightGroup = Box("header-right");
+
+            // 1) JinCan permanent currency capsule
+            var jincanCapsule = Box("wallet currency-capsule currency-jincan");
+            jincanCapsule.name = "jincan-capsule";
+            jincanCapsule.Add(Txt("✦", "wallet-icon currency-jincan-icon"));
+            var jincanBody = Box("wallet-body");
+            jincanBody.Add(Txt("金灿", "wallet-caption"));
+            jincanBalanceLabel = Txt(Amount(controller.JincanBalance), "wallet-amount currency-jincan-amount");
+            jincanBalanceLabel.name = "jincan-balance";
+            jincanBody.Add(jincanBalanceLabel);
+            jincanCapsule.Add(jincanBody);
+            var jincanPlus = Btn("+", () => NavigateToStoreTabFromView(StoreTab.Recharge), "currency-plus-btn currency-plus-jincan", "jincan-plus");
+            jincanPlus.tooltip = "前往商店充值金灿";
+            jincanCapsule.Add(jincanPlus);
+            rightGroup.Add(jincanCapsule);
+
+            // 2) QM Coins session currency capsule
+            var wallet = Box("wallet currency-capsule currency-qm");
+            wallet.name = "qm-capsule";
             wallet.Add(Txt("◈", "wallet-icon"));
             var walletBody = Box("wallet-body");
             walletBody.Add(Txt("QM 币", "wallet-caption"));
@@ -476,68 +740,464 @@ namespace Casino
             walletBalanceLabel.name = "chip-balance";
             walletBody.Add(walletBalanceLabel);
             wallet.Add(walletBody);
-            inner.Add(wallet);
+            var qmPlus = Btn("+", OpenExchangeModal, "currency-plus-btn currency-plus-qm", "qm-plus");
+            qmPlus.tooltip = "使用金灿快捷兑换 QM 币（1 金灿 = 10 QM 币）";
+            wallet.Add(qmPlus);
+            rightGroup.Add(wallet);
+
+            avatarCapsuleBtn = Btn(string.Empty, () => SetAvatarDropdownOpen(!avatarDropdownOpen), "avatar-capsule", "nav-avatar-capsule");
+            avatarCapsuleBtn.tooltip = "玩家菜单与更多功能";
+            topBarAvatar = new CasinoAvatar(0, 0);
+            topBarAvatar.AddToClassList("avatar-capsule-emblem");
+            avatarCapsuleBtn.Add(topBarAvatar);
+            topBarNickname = Txt("雅局玩家", "avatar-capsule-name");
+            topBarNickname.name = "nav-avatar-name";
+            avatarCapsuleBtn.Add(topBarNickname);
+            avatarCapsuleBtn.Add(Txt("▾", "avatar-capsule-caret"));
+            rightGroup.Add(avatarCapsuleBtn);
+
+            soloHeaderInner.Add(rightGroup);
+
+            // 2. Unified top-level public page bar (when entered from Main Menu, no solo nav bar)
+            publicHeaderInner = Box("header-inner public-header-inner");
+            publicHeaderInner.style.display = DisplayStyle.None;
+            var publicLeft = Box("public-header-left");
+            var publicSeal = Box("brand-seal");
+            publicSeal.Add(Txt("M", "brand-mark"));
+            publicLeft.Add(publicSeal);
+            var publicCopy = Box("brand-wordmark");
+            publicHeaderTitle = Txt(string.Empty, "public-header-title");
+            publicHeaderTitle.name = "public-header-title";
+            publicCopy.Add(publicHeaderTitle);
+            publicCopy.Add(Txt("MACAU TABLE CLUB", "brand-caption"));
+            publicLeft.Add(publicCopy);
+            publicHeaderInner.Add(publicLeft);
+
+            var publicRight = Box("header-right");
+            var publicJincan = Box("wallet currency-capsule currency-jincan");
+            publicJincan.Add(Txt("✦", "wallet-icon currency-jincan-icon"));
+            var publicJincanBody = Box("wallet-body");
+            publicJincanBody.Add(Txt("金灿", "wallet-caption"));
+            publicJincanBalanceLabel = Txt(Amount(controller.JincanBalance), "wallet-amount currency-jincan-amount");
+            publicJincanBalanceLabel.name = "public-jincan-balance";
+            publicJincanBody.Add(publicJincanBalanceLabel);
+            publicJincan.Add(publicJincanBody);
+            var publicJincanPlus = Btn("+", () => NavigateToStoreTabFromView(StoreTab.Recharge),
+                "currency-plus-btn currency-plus-jincan", "public-jincan-plus");
+            publicJincanPlus.tooltip = "前往商店充值金灿";
+            publicJincan.Add(publicJincanPlus);
+            publicRight.Add(publicJincan);
+
+            publicHeaderBackBtn = Btn("返回主菜单", () =>
+            {
+                Action back = publicBackAction ?? returnToMenu;
+                back?.Invoke();
+            }, "button-secondary public-back-btn", "public-back");
+            publicRight.Add(publicHeaderBackBtn);
+            publicHeaderInner.Add(publicRight);
+            header.Add(publicHeaderInner);
+
             return header;
+        }
+
+        private VisualElement BuildExchangeModalOverlay()
+        {
+            exchangeModalOverlay = Box("exchange-modal-overlay");
+            exchangeModalOverlay.name = "qm-exchange-modal";
+            exchangeModalOverlay.style.display = DisplayStyle.None;
+            exchangeModalOverlay.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.target == exchangeModalOverlay)
+                    CloseExchangeModal();
+            });
+
+            var dialog = Box("exchange-modal-dialog");
+            var topRow = Box("exchange-modal-header");
+            var titleCopy = Box("exchange-modal-title-copy");
+            titleCopy.Add(Txt("JINCAN EXCHANGE", "eyebrow"));
+            titleCopy.Add(Txt("金灿兑换 QM 币", "exchange-modal-title"));
+            topRow.Add(titleCopy);
+            topRow.Add(Btn("×", CloseExchangeModal, "button-secondary exchange-close-btn", "exchange-close"));
+            dialog.Add(topRow);
+
+            var ratePill = Box("exchange-rate-pill");
+            ratePill.Add(Txt($"固定汇率 · 1 金灿 = {JincanExchange.QmPerJincan} QM 币", "exchange-rate-text"));
+            dialog.Add(ratePill);
+
+            var balances = Box("exchange-balances-row");
+            var jCard = Box("exchange-balance-card");
+            jCard.Add(Txt("当前金灿（永久保存）", "exchange-balance-label"));
+            exchangeJincanBalanceLabel = Txt("✦ 0", "exchange-balance-value currency-jincan-amount");
+            jCard.Add(exchangeJincanBalanceLabel);
+            balances.Add(jCard);
+
+            var qCard = Box("exchange-balance-card");
+            qCard.Add(Txt("当前 QM 币（单机会话）", "exchange-balance-label"));
+            exchangeQmBalanceLabel = Txt("◈ 10,000", "exchange-balance-value");
+            qCard.Add(exchangeQmBalanceLabel);
+            balances.Add(qCard);
+            dialog.Add(balances);
+
+            dialog.Add(Txt("选择预设金灿数量", "control-label"));
+            var presets = Box("exchange-presets-row");
+            exchangePresetButtons.Clear();
+            long[] presetValues = { 10, 50, 100, 500 };
+            foreach (long amount in presetValues)
+            {
+                long captured = amount;
+                var presetBtn = Btn($"✦ {captured}  →  {captured * JincanExchange.QmPerJincan:N0} QM",
+                    () => SetExchangeDraft(captured), "floor-tab exchange-preset-btn", "exchange-preset-" + captured);
+                exchangePresetButtons[captured] = presetBtn;
+                presets.Add(presetBtn);
+            }
+            dialog.Add(presets);
+
+            exchangeAmountField = new TextField("自定义金灿数量")
+            {
+                name = "exchange-custom-input",
+                maxLength = 10,
+                value = exchangeDraftAmount.ToString(CultureInfo.InvariantCulture)
+            };
+            exchangeAmountField.AddToClassList("wager-input");
+            exchangeAmountField.AddToClassList("exchange-input");
+            exchangeAmountField.RegisterValueChangedCallback(evt =>
+            {
+                string next = evt.newValue;
+                if (!string.IsNullOrEmpty(next) && (next[0] == '0' || next.Any(ch => ch < '0' || ch > '9')))
+                {
+                    exchangeAmountField.SetValueWithoutNotify(evt.previousValue);
+                    return;
+                }
+                exchangeDraftAmount = long.TryParse(next, NumberStyles.None, CultureInfo.InvariantCulture, out long parsed) ? parsed : 0;
+                RefreshExchangeModalPreview();
+            });
+            exchangeAmountField.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
+                {
+                    evt.StopPropagation();
+                    ConfirmExchangeModal();
+                }
+            }, TrickleDown.TrickleDown);
+            dialog.Add(exchangeAmountField);
+
+            var previewBox = Box("exchange-preview-box");
+            exchangePreviewLabel = Txt(string.Empty, "exchange-preview-text");
+            exchangePreviewLabel.name = "exchange-preview";
+            previewBox.Add(exchangePreviewLabel);
+            dialog.Add(previewBox);
+
+            exchangeFeedbackLabel = Txt(string.Empty, "exchange-feedback");
+            exchangeFeedbackLabel.name = "exchange-feedback";
+            exchangeFeedbackLabel.style.display = DisplayStyle.None;
+            dialog.Add(exchangeFeedbackLabel);
+
+            var actions = Box("exchange-modal-actions");
+            actions.Add(Btn("取消", CloseExchangeModal, "button-secondary", "exchange-cancel"));
+            actions.Add(Btn("确认兑换", ConfirmExchangeModal, "button-primary", "exchange-confirm"));
+            dialog.Add(actions);
+
+            exchangeModalOverlay.Add(dialog);
+            return exchangeModalOverlay;
+        }
+
+        internal void OpenExchangeModal()
+        {
+            SetAvatarDropdownOpen(false);
+            exchangeModalOpen = true;
+            if (exchangeDraftAmount <= 0)
+                exchangeDraftAmount = 10;
+            if (exchangeAmountField != null)
+                exchangeAmountField.SetValueWithoutNotify(exchangeDraftAmount.ToString(CultureInfo.InvariantCulture));
+            if (exchangeFeedbackLabel != null)
+            {
+                exchangeFeedbackLabel.text = string.Empty;
+                exchangeFeedbackLabel.style.display = DisplayStyle.None;
+            }
+            if (exchangeModalOverlay != null)
+                exchangeModalOverlay.style.display = DisplayStyle.Flex;
+            RefreshExchangeModalPreview();
+        }
+
+        internal void CloseExchangeModal()
+        {
+            exchangeModalOpen = false;
+            if (exchangeModalOverlay != null)
+                exchangeModalOverlay.style.display = DisplayStyle.None;
+        }
+
+        internal void SetExchangeDraft(long jincanAmount)
+        {
+            exchangeDraftAmount = Math.Max(0, jincanAmount);
+            if (exchangeAmountField != null)
+                exchangeAmountField.SetValueWithoutNotify(exchangeDraftAmount > 0 ? exchangeDraftAmount.ToString(CultureInfo.InvariantCulture) : string.Empty);
+            RefreshExchangeModalPreview();
+        }
+
+        private void RefreshExchangeModalPreview()
+        {
+            if (exchangeJincanBalanceLabel != null)
+                exchangeJincanBalanceLabel.text = "✦ " + Amount(controller.JincanBalance);
+            if (exchangeQmBalanceLabel != null)
+                exchangeQmBalanceLabel.text = "◈ " + Amount(controller.Balance);
+
+            foreach (var kv in exchangePresetButtons)
+                kv.Value.EnableInClassList("choice-selected", kv.Key == exchangeDraftAmount);
+
+            if (exchangePreviewLabel == null)
+                return;
+
+            if (exchangeDraftAmount <= 0)
+            {
+                exchangePreviewLabel.text = "请输入要兑换的金灿数量（1 金灿 = 10 QM 币）。";
+                exchangePreviewLabel.EnableInClassList("exchange-preview-warn", false);
+                return;
+            }
+
+            JincanExchangeResult preview = controller.PreviewExchangeJincan(exchangeDraftAmount);
+            decimal expectedQm = exchangeDraftAmount * (decimal)JincanExchange.QmPerJincan;
+            if (preview.Code == AccountResultCode.Success)
+            {
+                exchangePreviewLabel.text =
+                    $"消耗 ✦ {exchangeDraftAmount:N0} 金灿  →  实时到账 ◈ {Amount(preview.QmGranted)} QM 币（兑后余额 {Amount(preview.QmBalanceAfter)} QM 币）";
+                exchangePreviewLabel.EnableInClassList("exchange-preview-warn", false);
+            }
+            else if (preview.Code == AccountResultCode.InsufficientJincan)
+            {
+                exchangePreviewLabel.text =
+                    $"预计到账 ◈ {Amount(expectedQm)} QM 币 · 当前金灿余额不足（需 ✦ {exchangeDraftAmount:N0}，现有 ✦ {controller.JincanBalance:N0}），点击确认将自动跳转金灿充值。";
+                exchangePreviewLabel.EnableInClassList("exchange-preview-warn", true);
+            }
+            else if (preview.Code == AccountResultCode.BalanceOverflow)
+            {
+                exchangePreviewLabel.text = "目标 QM 币余额超出单机上限，请减小兑换数额。";
+                exchangePreviewLabel.EnableInClassList("exchange-preview-warn", true);
+            }
+            else
+            {
+                exchangePreviewLabel.text = "请输入大于 0 的有效金灿整数。";
+                exchangePreviewLabel.EnableInClassList("exchange-preview-warn", true);
+            }
+        }
+
+        internal void ConfirmExchangeModal()
+        {
+            if (!exchangeModalOpen)
+                return;
+
+            if (exchangeDraftAmount <= 0)
+            {
+                ShowExchangeFeedback("请输入大于 0 的金灿数量。");
+                return;
+            }
+
+            JincanExchangeResult result = controller.ExchangeJincanToQm(exchangeDraftAmount);
+            if (result.Code == AccountResultCode.Success)
+            {
+                CloseExchangeModal();
+                return;
+            }
+
+            if (result.Code == AccountResultCode.InsufficientJincan)
+            {
+                long needed = exchangeDraftAmount;
+                ShowExchangeFeedback($"金灿余额不足（需要 ✦ {needed:N0}），正在为您跳转金灿充值…");
+                CloseExchangeModal();
+                NavigateToStoreTabFromView(StoreTab.Recharge,
+                    $"兑换 {needed:N0} 金灿需要更多余额（当前 ✦ {controller.JincanBalance:N0}），已自动关闭兑换窗口并跳转金灿充值。");
+                return;
+            }
+
+            ShowExchangeFeedback(result.Code == AccountResultCode.BalanceOverflow
+                ? "QM 币余额已达上限，无法继续兑换。"
+                : "兑换未能完成，请检查输入数额。");
+        }
+
+        private void ShowExchangeFeedback(string message)
+        {
+            if (exchangeFeedbackLabel == null)
+                return;
+            exchangeFeedbackLabel.text = message ?? string.Empty;
+            exchangeFeedbackLabel.style.display = string.IsNullOrEmpty(message) ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+
+        private VisualElement BuildAvatarDropdownOverlay()
+        {
+            avatarDropdownOverlay = Box("avatar-dropdown-overlay");
+            avatarDropdownOverlay.name = "avatar-dropdown-overlay";
+            avatarDropdownOverlay.style.display = DisplayStyle.None;
+            avatarDropdownOverlay.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.target == avatarDropdownOverlay)
+                    SetAvatarDropdownOpen(false);
+            });
+
+            var menu = Box("avatar-dropdown-menu");
+            menu.name = "avatar-dropdown-menu";
+
+            var header = Box("avatar-dropdown-header");
+            dropdownAvatar = new CasinoAvatar(0, 0);
+            dropdownAvatar.AddToClassList("avatar-dropdown-emblem");
+            header.Add(dropdownAvatar);
+            var copy = Box("avatar-dropdown-copy");
+            dropdownNickname = Txt("雅局玩家", "avatar-dropdown-name");
+            dropdownMeta = Txt("档案 1", "avatar-dropdown-meta");
+            copy.Add(dropdownNickname);
+            copy.Add(dropdownMeta);
+            header.Add(copy);
+            menu.Add(header);
+
+            menu.Add(Box("avatar-dropdown-divider"));
+            if (identity?.OpenProfileEditor != null)
+                menu.Add(Btn("个人名片", OpenProfileFromCurrentContext, "avatar-dropdown-item", "nav-profile"));
+            menu.Add(Btn("专注", () => OpenSoloSubpage(CasinoPage.Focus), "avatar-dropdown-item", "nav-focus"));
+            menu.Add(Btn("对局记录", () => OpenSoloSubpage(CasinoPage.Records), "avatar-dropdown-item", "nav-records"));
+            menu.Add(Btn("玩法百科", () => OpenSoloSubpage(CasinoPage.Rules), "avatar-dropdown-item", "nav-rules"));
+            menu.Add(Btn("设置", () => OpenSoloSubpage(CasinoPage.Settings), "avatar-dropdown-item", "nav-settings"));
+
+            if (returnToMenu != null)
+            {
+                menu.Add(Box("avatar-dropdown-divider"));
+                menu.Add(Btn("返回主菜单", () =>
+                {
+                    SetAvatarDropdownOpen(false);
+                    returnToMenu();
+                }, "avatar-dropdown-item avatar-dropdown-exit", "nav-main-menu"));
+            }
+
+            avatarDropdownOverlay.Add(menu);
+            return avatarDropdownOverlay;
         }
 
         private void AddNav(VisualElement nav, string text, CasinoPage page, string name)
         {
-            var button = Btn(text, () => controller.Navigate(page), "nav-button", name);
+            var button = Btn(text, () =>
+            {
+                SetAvatarDropdownOpen(false);
+                CloseExchangeModal();
+                controller.Navigate(page);
+            }, "nav-button", name);
             navButtons[page] = button;
             nav.Add(button);
         }
 
         private void BuildLobby(VisualElement body)
         {
-            var hero = Box("hero");
+            var hero = Box("hero lobby-hero");
             if (heroArt != null)
             {
                 hero.Add(Photo(heroArt, "hero-photo", ScaleMode.ScaleAndCrop));
                 hero.Add(Photo(heroShade, "hero-photo", ScaleMode.StretchToFill));
             }
 
-            hero.Add(Box("hero-frame"));
+            var frame = Box("hero-frame");
+            frame.pickingMode = PickingMode.Ignore;
+            hero.Add(frame);
+
+            var heroRow = Box("hero-row");
+
             var copy = Box("hero-content");
             var kicker = Box("hero-kicker");
             kicker.Add(Box("gold-line"));
-            kicker.Add(Txt("MACAU TABLE CLUB", "eyebrow"));
+            kicker.Add(Txt("MACAU TABLE CLUB · 单人畅玩", "eyebrow"));
             copy.Add(kicker);
             copy.Add(Txt("澳门桌游馆", "hero-title"));
-            copy.Add(Txt("选择牌桌开始练习。每次启动获得 10,000 QM 币。", "hero-subtitle"));
-            lobbyHeroActions = Box("floor-actions");
-            lobbyHeroActions.Add(Btn("进入赌场  ›", () => controller.Navigate(CasinoPage.Floor), "button-primary hero-button"));
+            copy.Add(Txt("86 桌四区分厅实况运转 · 10 种澳门经典玩法 · 启动即赠 10,000 QM 币", "hero-subtitle"));
+            lobbyHeroActions = Box("floor-actions hero-actions");
+            lobbyHeroActions.Add(Btn("快速进入赌场  ›", () => controller.Navigate(CasinoPage.Floor),
+                "button-primary hero-button", "lobby-enter-floor"));
+            lobbyHeroActions.Add(Btn($"快捷领礼金  +{controller.GiftCodeAmount}", () => controller.Redeem("777"),
+                "button-secondary hero-button hero-gift-quick", "lobby-quick-gift"));
             copy.Add(lobbyHeroActions);
-            hero.Add(copy);
+            heroRow.Add(copy);
+
+            heroRow.Add(BuildGift());
+            hero.Add(heroRow);
             body.Add(hero);
 
             lobbyUnclaimedHost = Box("lobby-unclaimed-host");
             body.Add(lobbyUnclaimedHost);
-            body.Add(BuildGift());
 
-            var section = Box("section-heading");
-            section.Add(Txt("选择游戏", "section-title"));
+            var section = Box("section-heading lobby-section-bar");
+            var leftHeading = Box("lobby-heading-left");
+            leftHeading.Add(Txt("精选玩法", "section-title lobby-section-title"));
+
+            var tabs = Box("lobby-category-tabs");
+            lobbyCategoryButtons.Clear();
+            AddLobbyCategoryTab(tabs, LobbyGameCategory.All, "全部 (10)", "lobby-cat-all");
+            AddLobbyCategoryTab(tabs, LobbyGameCategory.PokerCards, "扑克牌类 (5)", "lobby-cat-pokercards");
+            AddLobbyCategoryTab(tabs, LobbyGameCategory.DiceWheel, "骰轮传统 (4)", "lobby-cat-dicewheel");
+            AddLobbyCategoryTab(tabs, LobbyGameCategory.Electronic, "电子机台 (1)", "lobby-cat-electronic");
+            leftHeading.Add(tabs);
+            section.Add(leftHeading);
+
+            lobbyLiveSummaryLabel = Txt(string.Empty, "lobby-live-summary");
+            section.Add(lobbyLiveSummaryLabel);
             body.Add(section);
 
-            var grid = Box("game-grid");
+            var grid = Box("game-grid lobby-game-grid");
+            grid.name = "lobby-game-grid";
+            lobbyGameCards.Clear();
             for (int i = 0; i < Tables.Length; i++)
-                grid.Add(BuildLobbyCard(Tables[i], i));
+            {
+                (VisualElement card, Label liveStat) = BuildLobbyCard(Tables[i], i);
+                lobbyGameCards.Add((Tables[i], card, liveStat));
+                grid.Add(card);
+            }
             body.Add(grid);
+
+            ApplyLobbyCategoryFilter();
         }
+
+        private void AddLobbyCategoryTab(VisualElement host, LobbyGameCategory category, string text, string name)
+        {
+            var btn = Btn(text, () => SelectLobbyCategory(category), "lobby-cat-tab", name);
+            lobbyCategoryButtons[category] = btn;
+            host.Add(btn);
+        }
+
+        internal void SelectLobbyCategory(LobbyGameCategory category)
+        {
+            activeLobbyCategory = category;
+            ApplyLobbyCategoryFilter();
+        }
+
+        private void ApplyLobbyCategoryFilter()
+        {
+            foreach (var kv in lobbyCategoryButtons)
+                kv.Value.EnableInClassList("choice-selected", kv.Key == activeLobbyCategory);
+
+            int visibleIdx = 0;
+            for (int i = 0; i < lobbyGameCards.Count; i++)
+            {
+                var entry = lobbyGameCards[i];
+                bool match = activeLobbyCategory == LobbyGameCategory.All || entry.Info.Category == activeLobbyCategory;
+                entry.Card.style.display = match ? DisplayStyle.Flex : DisplayStyle.None;
+                if (match)
+                {
+                    entry.Card.EnableInClassList("grid-edge", visibleIdx % 4 == 3);
+                    entry.Card.EnableInClassList("grid-edge-small", visibleIdx % 2 == 1);
+                    visibleIdx++;
+                }
+            }
+        }
+
+        private static string LobbyCategoryName(LobbyGameCategory category) => category switch
+        {
+            LobbyGameCategory.PokerCards => "扑克牌类",
+            LobbyGameCategory.DiceWheel => "骰轮传统",
+            LobbyGameCategory.Electronic => "电子机台",
+            _ => "全部"
+        };
 
         private void RefreshLobby()
         {
-            if (lobbyHeroActions != null)
+            // During the current debug phase, keep the underlying ResumeSavedSession mechanism intact
+            // while hiding the lobby resume button from the UI.
+            if (lobbyResumeButton != null)
             {
-                if (controller.CanResumeSession && lobbyResumeButton == null)
-                {
-                    lobbyResumeButton = Btn("继续上次记录", controller.ResumeSavedSession, "button-secondary hero-button", "resume-session");
-                    lobbyHeroActions.Add(lobbyResumeButton);
-                }
-                else if (!controller.CanResumeSession && lobbyResumeButton != null)
-                {
-                    lobbyResumeButton.RemoveFromHierarchy();
-                    lobbyResumeButton = null;
-                }
+                lobbyResumeButton.RemoveFromHierarchy();
+                lobbyResumeButton = null;
             }
 
             if (lobbyUnclaimedHost != null)
@@ -572,20 +1232,59 @@ namespace Casino
                     lobbyGiftFeedback = null;
                 }
             }
+
+            RefreshLobbyLiveStats();
         }
 
-        private Button BuildLobbyCard(TableInfo info, int index)
+        private void RefreshLobbyLiveStats()
         {
-            var card = Btn(string.Empty, () => controller.Navigate(info.Page), "game-card", "open-" + info.Page.ToString().ToLowerInvariant());
+            if (lobbyLiveSummaryLabel != null)
+            {
+                int activeTables = controller.Floor.Tables.Count(t => t.IsBusy || t.Guests.Count > 0);
+                lobbyLiveSummaryLabel.text = $"{controller.Floor.Tables.Count} 桌实况 · {activeTables} 桌活跃 · {controller.Floor.Patrons.Count} 名赌客";
+            }
+
+            for (int i = 0; i < lobbyGameCards.Count; i++)
+            {
+                var entry = lobbyGameCards[i];
+                if (entry.LiveStatLabel == null)
+                    continue;
+                int tableCount = 0;
+                int guests = 0;
+                foreach (CasinoTable t in controller.Floor.Tables)
+                {
+                    if (CasinoFloor.PageFor(t.Game) != entry.Info.Page)
+                        continue;
+                    tableCount++;
+                    guests += t.Guests.Count;
+                }
+                string unit = entry.Info.Page == CasinoPage.Slots ? "台" : "桌";
+                entry.LiveStatLabel.text = guests > 0 ? $"{tableCount} {unit} · {guests} 人在玩" : $"{tableCount} {unit} · 即刻入座";
+            }
+        }
+
+        private (VisualElement Card, Label LiveStat) BuildLobbyCard(TableInfo info, int index)
+        {
+            var card = Box("game-card");
+            card.name = "lobby-card-" + info.Page.ToString().ToLowerInvariant();
             card.EnableInClassList("grid-edge", index % 4 == 3);
             card.EnableInClassList("grid-edge-small", index % 2 == 1);
-            var art = Box("game-art game-art-" + index % 4);
+
+            var bodyBtn = Btn(string.Empty, () => controller.Navigate(info.Page), "game-card-body",
+                "lobby-browse-" + info.Page.ToString().ToLowerInvariant());
+            bodyBtn.tooltip = $"前往赌场查看 {info.Title} 所有桌台";
+
+            int paletteIdx = info.CoverIndex >= 0 ? info.CoverIndex : (index % 4);
+            var art = Box("game-art game-art-" + paletteIdx);
             art.pickingMode = PickingMode.Ignore;
-            if (covers != null && index < 4)
+            if (covers != null && info.CoverIndex >= 0 && info.CoverIndex < 4)
             {
                 var image = Photo(covers, "cover-photo", ScaleMode.ScaleAndCrop);
-                image.uv = new Rect(index % 2 * 0.5f, (1 - index / 2) * 0.5f, 0.5f, 0.5f);
+                image.uv = new Rect(info.CoverIndex % 2 * 0.5f, (1 - info.CoverIndex / 2) * 0.5f, 0.5f, 0.5f);
                 art.Add(image);
+                var shade = Box("game-art-scrim");
+                shade.pickingMode = PickingMode.Ignore;
+                art.Add(shade);
             }
             else
             {
@@ -595,38 +1294,59 @@ namespace Casino
                 frame.Add(Txt(info.Symbol, "cover-symbol"));
                 art.Add(frame);
             }
-            card.Add(art);
+
+            var badges = Box("game-art-badges");
+            badges.pickingMode = PickingMode.Ignore;
+            var catPill = Txt(LobbyCategoryName(info.Category), "game-cat-pill");
+            catPill.pickingMode = PickingMode.Ignore;
+            badges.Add(catPill);
+            var liveStat = Txt(string.Empty, "game-live-pill");
+            liveStat.pickingMode = PickingMode.Ignore;
+            badges.Add(liveStat);
+            art.Add(badges);
+            bodyBtn.Add(art);
 
             var content = Box("game-card-content");
             content.pickingMode = PickingMode.Ignore;
             var line = Box("game-card-title-row");
             line.pickingMode = PickingMode.Ignore;
             line.Add(Txt(info.Title, "game-card-title"));
-            line.Add(Txt("›", "game-arrow"));
+            line.Add(Txt(info.English, "game-english"));
             content.Add(line);
-            content.Add(Txt(info.English, "game-english"));
             content.Add(Txt(info.Description, "game-description"));
-            content.Add(Txt(MinimumText(info.Page), "game-minimum"));
-            card.Add(content);
-            return card;
+            bodyBtn.Add(content);
+            card.Add(bodyBtn);
+
+            var footer = Box("game-card-footer");
+            footer.Add(Txt(MinimumText(info.Page), "game-minimum"));
+            var seatBtn = Btn("一键入座  ›", () => controller.QuickSeatGame(info.Page),
+                "button-primary game-card-seat-btn", "open-" + info.Page.ToString().ToLowerInvariant());
+            seatBtn.tooltip = $"直接入座 {info.Title} 推荐牌桌";
+            footer.Add(seatBtn);
+            card.Add(footer);
+
+            return (card, liveStat);
         }
 
         private VisualElement BuildGift()
         {
-            var gift = Box("gift");
+            var gift = Box("gift hero-gift-dock");
+            lobbyGiftCopy = Box("gift-copy");
+            var headerRow = Box("gift-dock-header");
             var icon = Box("gift-icon");
             icon.Add(Txt("礼", "gift-icon-letter"));
-            gift.Add(icon);
-
-            lobbyGiftCopy = Box("gift-copy");
-            lobbyGiftCopy.Add(Txt("礼券兑换", "gift-title"));
-            lobbyGiftCopy.Add(Txt("赠码 777 可重复兑换，每次领取 " + CoinAmount(controller.GiftCodeAmount) + "。", "gift-description"));
+            headerRow.Add(icon);
+            var titles = Box("gift-dock-titles");
+            titles.Add(Txt("礼券兑换", "gift-title"));
+            titles.Add(Txt("赠码 777 可重复领取 " + CoinAmount(controller.GiftCodeAmount), "gift-description"));
+            headerRow.Add(titles);
+            lobbyGiftCopy.Add(headerRow);
             gift.Add(lobbyGiftCopy);
 
             var form = Box("gift-form");
             var input = new TextField { value = giftDraft, maxLength = 24 };
             input.name = "gift-code-input";
-            input.tooltip = "输入赠码";
+            input.tooltip = "输入赠码（如 777）";
             input.AddToClassList("gift-input");
             input.RegisterValueChangedCallback(evt => giftDraft = evt.newValue);
             input.RegisterCallback<KeyDownEvent>(evt =>
@@ -669,6 +1389,9 @@ namespace Casino
 
             var layout = Box("table-layout");
             var stage = Box("table-stage");
+            tableStageElement = stage;
+            stage.Add(new CasinoTableFeltArt(ovalMode: false));
+            ApplyStageThemeClass(stage);
             var stamp = Box("table-stage-top");
             stamp.Add(Txt("◈", "table-mark"));
             stamp.Add(Txt(info.English, "table-stamp"));
@@ -2061,7 +2784,20 @@ namespace Casino
             _ => throw new ArgumentOutOfRangeException(nameof(page))
         };
 
+        private static void ApplyStageThemeClass(VisualElement stage)
+        {
+            if (stage == null)
+                return;
+            string active = CasinoTableThemeStyle.ActiveThemeId;
+            stage.EnableInClassList("theme-table-green-felt", active == "table-green-felt");
+            stage.EnableInClassList("theme-table-jade-teahouse", active == "table-jade-teahouse");
+            stage.EnableInClassList("theme-table-golden-banquet", active == "table-golden-banquet");
+            stage.EnableInClassList("theme-table-glass-ocean", active == "table-glass-ocean");
+            stage.EnableInClassList("theme-table-obsidian-vip", active == "table-obsidian-vip");
+        }
+
         private static string CoinAmount(decimal amount) => Amount(amount) + " QM 币";
+        private static string JincanAmount(long amount) => Amount(amount) + " 金灿";
         private static string Amount(decimal amount) => amount.ToString("#,0.##", CultureInfo.InvariantCulture);
         private static string Signed(decimal amount) => amount > 0 ? "+" + Amount(amount) : Amount(amount);
         private static string ProfitColor(decimal amount) => amount > 0 ? "positive" : amount < 0 ? "negative" : null;

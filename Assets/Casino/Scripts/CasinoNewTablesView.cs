@@ -324,9 +324,20 @@ namespace Casino
                 }
             }
             player.Add(playerCards);
+            (string playerNickname, int playerEmblem, int playerFrame, Texture2D playerAvatarTex, _, _) = GetActiveIdentity();
+            var playerIdentity = Box("poker-player-identity");
+            var playerAvatar = new CasinoAvatar(playerEmblem, playerFrame, playerAvatarTex);
+            playerAvatar.AddToClassList("poker-player-avatar");
+            playerIdentity.Add(playerAvatar);
+            var playerCopy = Box("poker-player-copy");
+            var playerNameLabel = Txt(playerNickname, "poker-player-name");
+            playerNameLabel.name = "poker-player-name";
+            playerCopy.Add(playerNameLabel);
             string playerStatus = round == null ? PokerAmount(controller.PokerHolding) :
                 PokerAmount(round.Seats[0].Chips) + "  ·  " + HoldemSeatStatus(round, 0);
-            player.Add(Txt("你的筹码 · " + playerStatus, "poker-seat-title"));
+            playerCopy.Add(Txt("筹码 · " + playerStatus, "poker-seat-title"));
+            playerIdentity.Add(playerCopy);
+            player.Add(playerIdentity);
             if (round?.Result != null && (!boardAnimating || showdownOpen))
                 player.Add(Txt(round.ResultDetail, "poker-seat-status"));
             stage.Add(player);

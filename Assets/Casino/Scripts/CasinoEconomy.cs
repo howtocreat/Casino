@@ -7,48 +7,134 @@ using UnityEngine;
 namespace Casino
 {
     public enum CheckoutMethod { TestCard, TestWallet }
-
-    public sealed class QmPack
-    {
-        public string Id { get; }
-        public int BaseCoins { get; }
-        public int BonusCoins { get; }
-        public int Coins => BaseCoins + BonusCoins;
-        public decimal Usd { get; }
-
-        internal QmPack(int baseCoins, int bonusCoins, decimal usd)
-        {
-            Id = "qm-" + baseCoins;
-            BaseCoins = baseCoins;
-            BonusCoins = bonusCoins;
-            Usd = usd;
-        }
-    }
+    public enum StoreTab { Recharge = 0, DirectSale = 1, Treasure = 2 }
 
     public sealed partial class CasinoController
     {
-        public const string Version = "2.2.1";
+        public const string Version = "3.0.0";
 
-        public static IReadOnlyList<QmPack> Packs { get; } = Array.AsReadOnly(new[]
-        {
-            new QmPack(100, 0, 0.99m),
-            new QmPack(300, 10, 2.99m),
-            new QmPack(500, 25, 4.99m),
-            new QmPack(1000, 100, 9.99m),
-            new QmPack(2000, 250, 19.99m),
-            new QmPack(3500, 600, 34.99m),
-            new QmPack(5000, 1100, 49.99m),
-            new QmPack(10000, 10000, 99.99m)
-        });
+        public static IReadOnlyList<JincanPack> Packs => JincanShop.Packs;
 
-        public QmPack CheckoutPack { get; private set; }
+        public AccountLedger Account { get; private set; }
+        public AccountAssets AccountAssets { get; private set; }
+        public long JincanBalance => AccountAssets?.JincanBalance ?? 0L;
+        public int TreasurePityCounter => AccountAssets?.PityCounter ?? 0;
+        public int DrawsUntilLegendaryPity => Math.Max(1, TreasureEngine.LegendaryPityLimit - TreasurePityCounter);
+        public string AccountWarning { get; private set; } = string.Empty;
+
+        public StoreTab ActiveStoreTab { get; private set; } = StoreTab.Recharge;
+        public JincanPack CheckoutPack { get; private set; }
         public CheckoutMethod PaymentMethod { get; private set; }
         public string ReceiptId { get; private set; } = string.Empty;
         public string StoreFeedback { get; private set; } = string.Empty;
+        public string CollectionFeedback { get; private set; } = string.Empty;
         public string RecordsFeedback { get; private set; } = string.Empty;
+        public TreasureDrawResult LastTreasureResult { get; private set; }
+        public int TreasureDrawRevision { get; private set; }
+        public int CosmeticsRevision { get; private set; }
+        public string PreviewingBgmTrackId => bgmPreviewTrackId;
+
+        public event Action AccountChanged;
+        public event Action CosmeticsChanged;
+
         private bool resumedSession;
+        private string bgmPreviewTrackId;
+
         public bool CanResumeSession => !resumedSession && RoundsPlayed == 0 && Balance == Session.StartingChips && session.HasSavedSession;
-        private bool AwaitingCheckout => ActivePage == CasinoPage.Store && CheckoutPack != null && ReceiptId.Length == 0;
+        private bool AwaitingCheckout => ActivePage == CasinoPage.Store && ActiveStoreTab == StoreTab.Recharge &&
+            CheckoutPack != null && ReceiptId.Length == 0;
+
+        internal void InitializeAccount(string directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory))
+                return;
+            Account = new AccountLedger(directory);
+            RefreshAccountAssets(applyCosmetics: true);
+        }
+
+        public void RefreshAccountAssets(bool applyCosmetics = false)
+        {
+            if (Account == null)
+                return;
+
+            try
+            {
+                AccountAssets = Account.Read();
+                AccountWarning = AccountAssets.LoadSource == AccountLoadSource.Corrupt
+                    ? "账户存档与备份均已损坏，当前以默认外观展示；请修复或删除损坏的 account.json 后重试。"
+                    : AccountAssets.LoadSource == AccountLoadSource.Backup
+                        ? "已自动从备份恢复金灿与外观账本。"
+                        : string.Empty;
+            }
+            catch (Exception ex) when (ex is NotSupportedException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Casino account read failed: {ex.Message}");
+                AccountWarning = "无法读取金灿账户账本：" + ex.Message;
+            }
+
+            if (applyCosmetics)
+                ApplyEquippedCosmetics();
+
+            AccountChanged?.Invoke();
+        }
+
+        public bool OwnsCosmetic(string cosmeticId) =>
+            !string.IsNullOrEmpty(cosmeticId) &&
+            (AccountAssets?.OwnedCosmetics.Contains(cosmeticId) == true ||
+             (CosmeticCatalog.TryGet(cosmeticId, out CosmeticItem item) && item.Acquisition == CosmeticAcquisition.Free));
+
+        public string EquippedCosmetic(CosmeticCategory category)
+        {
+            if (AccountAssets?.Equipped != null && AccountAssets.Equipped.TryGetValue(category, out string equipped) &&
+                !string.IsNullOrEmpty(equipped))
+                return equipped;
+            return CosmeticCatalog.GetDefault(category).Id;
+        }
+
+        public bool IsCosmeticEquipped(string cosmeticId) =>
+            CosmeticCatalog.TryGet(cosmeticId, out CosmeticItem item) &&
+            string.Equals(EquippedCosmetic(item.Category), item.Id, StringComparison.Ordinal);
+
+        public static CasinoBgmStyle BgmStyleForTrackId(string trackId) => trackId switch
+        {
+            "bgm-cotai" => CasinoBgmStyle.MidnightVelvet,
+            "bgm-nam-van" => CasinoBgmStyle.JadePavilion,
+            _ => CasinoBgmStyle.LisboaLounge
+        };
+
+        public static string TrackIdForBgmStyle(CasinoBgmStyle style) => style switch
+        {
+            CasinoBgmStyle.MidnightVelvet => "bgm-cotai",
+            CasinoBgmStyle.JadePavilion => "bgm-nam-van",
+            _ => "bgm-lisboa"
+        };
+
+        private void ApplyEquippedCosmetics()
+        {
+            string cardBack = EquippedCosmetic(CosmeticCategory.CardBack);
+            string cardFace = EquippedCosmetic(CosmeticCategory.CardFace);
+            string tableTheme = EquippedCosmetic(CosmeticCategory.TableTheme);
+            string chipStyle = EquippedCosmetic(CosmeticCategory.ChipStyle);
+            string avatarFrame = EquippedCosmetic(CosmeticCategory.AvatarFrame);
+            string partyEffect = EquippedCosmetic(CosmeticCategory.PartyEffect);
+            string bgmTrack = EquippedCosmetic(CosmeticCategory.BgmTrack);
+
+            VectorPlayingCard.SetSkins(cardBack, cardFace);
+            CasinoChipGraphic.SetChipStyle(chipStyle);
+            CasinoTableThemeStyle.SetTheme(tableTheme, CompactAnimations);
+            CasinoAvatar.SetCosmeticFrame(avatarFrame);
+            PartyMotion.SetEquippedEffect(partyEffect);
+
+            if (Audio != null && string.IsNullOrEmpty(bgmPreviewTrackId))
+            {
+                CasinoBgmStyle targetBgm = BgmStyleForTrackId(bgmTrack);
+                session.SetBgmStyle((int)targetBgm);
+                Audio.SetBgmStyle(targetBgm);
+            }
+
+            CosmeticsRevision++;
+            CosmeticsChanged?.Invoke();
+        }
 
         public void ResumeSavedSession()
         {
@@ -66,12 +152,43 @@ namespace Casino
             Notify();
         }
 
+        public void SelectStoreTab(StoreTab tab, string feedback = null)
+        {
+            if (!Enum.IsDefined(typeof(StoreTab), tab))
+                return;
+            if (ActiveStoreTab != tab || CheckoutPack != null || !string.IsNullOrEmpty(ReceiptId))
+            {
+                ActiveStoreTab = tab;
+                CheckoutPack = null;
+                ReceiptId = string.Empty;
+            }
+            if (feedback != null)
+                StoreFeedback = feedback;
+            else if (ActiveStoreTab == tab && CheckoutPack == null)
+                StoreFeedback = string.Empty;
+            Notify();
+        }
+
+        public void OpenStoreTab(StoreTab tab, string feedback = null)
+        {
+            if (!Enum.IsDefined(typeof(StoreTab), tab))
+                tab = StoreTab.Recharge;
+            ActiveStoreTab = tab;
+            CheckoutPack = null;
+            ReceiptId = string.Empty;
+            StoreFeedback = feedback ?? string.Empty;
+            if (ActivePage != CasinoPage.Store)
+                Navigate(CasinoPage.Store);
+            else
+                Notify();
+        }
+
         public void SelectPack(string id)
         {
-            if (ActivePage != CasinoPage.Store || CheckoutPack != null)
+            if (ActivePage != CasinoPage.Store || ActiveStoreTab != StoreTab.Recharge || CheckoutPack != null)
                 return;
 
-            QmPack pack = Packs.FirstOrDefault(item => item.Id == id);
+            JincanPack pack = Packs.FirstOrDefault(item => item.Id == id);
             if (pack == null)
                 return;
 
@@ -103,25 +220,244 @@ namespace Casino
 
         public void ConfirmCheckout()
         {
-            if (!AwaitingCheckout)
+            if (!AwaitingCheckout || Account == null)
                 return;
 
-            session.Credit(CheckoutPack.Coins);
-            ReceiptId = "QM-SIM-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
+            AccountResultCode code;
+            try
+            {
+                code = Account.SimulateRecharge(CheckoutPack.Id);
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is NotSupportedException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                StoreFeedback = "金灿账本写入失败：" + ex.Message;
+                Notify();
+                return;
+            }
+
+            if (code != AccountResultCode.Success)
+            {
+                StoreFeedback = DescribeAccountError(code);
+                Notify();
+                return;
+            }
+
+            ReceiptId = "JC-SIM-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
             StoreFeedback = string.Empty;
-            RefreshBalance();
+            RefreshAccountAssets();
             Achievements.RecordGiftOrStore();
             Achievements.ObserveBalanceAndFloor(Balance, Floor);
             PumpHonorToast(FloorTime);
+            RefreshAccountAssets();
+            Audio?.Play(CasinoSoundCue.WinChord, 0.72f);
             Notify();
+        }
+
+        public JincanExchangeResult PreviewExchangeJincan(long jincanAmount) =>
+            JincanExchange.Evaluate(JincanBalance, jincanAmount, Balance);
+
+        public JincanExchangeResult ExchangeJincanToQm(long jincanAmount)
+        {
+            if (Account == null)
+                return JincanExchange.Evaluate(0, jincanAmount, Balance);
+
+            JincanExchangeResult result;
+            try
+            {
+                result = Account.Exchange(jincanAmount, session.Balance);
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is NotSupportedException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                StoreFeedback = "兑换失败：" + ex.Message;
+                Notify();
+                return JincanExchange.Evaluate(0, -1, Balance);
+            }
+
+            if (result.Code == AccountResultCode.Success)
+            {
+                session.SetBalance(result.QmBalanceAfter);
+                RefreshAccountAssets();
+                RefreshBalance();
+                Achievements.ObserveBalanceAndFloor(Balance, Floor);
+                PumpHonorToast(FloorTime);
+                RefreshAccountAssets();
+                Audio?.Play(CasinoSoundCue.ChipClink, 0.85f);
+                Notify();
+            }
+            else if (result.Code == AccountResultCode.InsufficientJincan)
+            {
+                RefreshAccountAssets();
+            }
+
+            return result;
+        }
+
+        public AccountResultCode BuyCosmetic(string cosmeticId)
+        {
+            if (Account == null || !CosmeticCatalog.TryGet(cosmeticId, out CosmeticItem item))
+                return AccountResultCode.UnknownCosmetic;
+
+            AccountResultCode code;
+            try
+            {
+                code = Account.BuyCosmetic(cosmeticId);
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is NotSupportedException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                StoreFeedback = "购买失败：" + ex.Message;
+                Notify();
+                return AccountResultCode.InvalidAmount;
+            }
+
+            if (code == AccountResultCode.Success)
+            {
+                RefreshAccountAssets();
+                StoreFeedback = $"已购入「{item.Name}」，点击即可立即穿戴。";
+                Audio?.Play(CasinoSoundCue.WinChord, 0.75f);
+                Notify();
+                return code;
+            }
+
+            if (code == AccountResultCode.InsufficientJincan)
+            {
+                OpenStoreTab(StoreTab.Recharge,
+                    $"购入「{item.Name}」需要 {item.JincanPrice:N0} 金灿，当前余额不足，已为您跳转金灿充值。");
+                return code;
+            }
+
+            StoreFeedback = DescribeAccountError(code);
+            Notify();
+            return code;
+        }
+
+        public AccountResultCode EquipCosmetic(string cosmeticId)
+        {
+            if (Account == null || !CosmeticCatalog.TryGet(cosmeticId, out CosmeticItem item))
+                return AccountResultCode.UnknownCosmetic;
+
+            AccountResultCode code;
+            try
+            {
+                code = Account.EquipCosmetic(cosmeticId);
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is NotSupportedException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                CollectionFeedback = "穿戴失败：" + ex.Message;
+                StoreFeedback = CollectionFeedback;
+                Notify();
+                return AccountResultCode.InvalidAmount;
+            }
+
+            if (code != AccountResultCode.Success)
+            {
+                CollectionFeedback = DescribeAccountError(code);
+                StoreFeedback = CollectionFeedback;
+                Notify();
+                return code;
+            }
+
+            if (item.Category == CosmeticCategory.BgmTrack)
+                bgmPreviewTrackId = null;
+
+            if (item.Category == CosmeticCategory.CardFace)
+            {
+                if (item.Id == "faces-four-color")
+                {
+                    session.SetFourColorDeck(true);
+                    VectorPlayingCard.SetFourColorMode(true);
+                }
+                else if (item.Id == "faces-ivory")
+                {
+                    session.SetFourColorDeck(false);
+                    VectorPlayingCard.SetFourColorMode(false);
+                }
+            }
+
+            RefreshAccountAssets(applyCosmetics: true);
+            CollectionFeedback = $"已穿戴「{item.Name}」。";
+            StoreFeedback = CollectionFeedback;
+            Audio?.Play(CasinoSoundCue.ChipClink, 0.7f);
+            Notify();
+            return code;
+        }
+
+        public TreasureDrawResult DrawTreasure(int count, System.Random random = null)
+        {
+            if (Account == null)
+                return null;
+
+            TreasureDrawResult result;
+            try
+            {
+                result = Account.DrawTreasure(count, random);
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is NotSupportedException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                StoreFeedback = "祈愿失败：" + ex.Message;
+                Notify();
+                return null;
+            }
+
+            if (result.Code == AccountResultCode.InsufficientJincan)
+            {
+                int cost = count == 5 ? TreasureEngine.FiveDrawCost : TreasureEngine.SingleDrawCost;
+                OpenStoreTab(StoreTab.Recharge,
+                    $"藏宝阁{(count == 5 ? "五连" : "单次")}祈愿需要 {cost} 金灿，当前余额不足，已为您跳转金灿充值。");
+                return result;
+            }
+
+            if (result.Code != AccountResultCode.Success)
+            {
+                StoreFeedback = DescribeAccountError(result.Code);
+                Notify();
+                return result;
+            }
+
+            LastTreasureResult = result;
+            TreasureDrawRevision++;
+            RefreshAccountAssets();
+
+            bool hitLegendary = result.Prizes.Any(p => p.Kind == TreasurePrizeKind.LegendaryTableTheme);
+            bool hitEpic = result.Prizes.Any(p => p.Kind == TreasurePrizeKind.EpicTableTheme);
+            Audio?.Play(hitLegendary ? CasinoSoundCue.HonorUnlock : hitEpic ? CasinoSoundCue.WinChord : CasinoSoundCue.ChipClink, 0.85f);
+
+            StoreFeedback = result.JincanReturned > 0
+                ? $"本次祈愿消耗 {result.JincanSpent} 金灿，返还/折算 +{result.JincanReturned} 金灿。"
+                : $"本次祈愿消耗 {result.JincanSpent} 金灿，恭喜获得珍稀牌局背景！";
+            Notify();
+            return result;
+        }
+
+        public void PreviewBgmTrack(string trackId)
+        {
+            if (string.IsNullOrEmpty(trackId))
+                return;
+            bgmPreviewTrackId = trackId;
+            Audio?.SetBgmStyle(BgmStyleForTrackId(trackId));
+            Notify();
+        }
+
+        public void StopBgmPreview(bool notify = true)
+        {
+            if (string.IsNullOrEmpty(bgmPreviewTrackId))
+                return;
+            bgmPreviewTrackId = null;
+            Audio?.SetBgmStyle(BgmStyleForTrackId(EquippedCosmetic(CosmeticCategory.BgmTrack)));
+            if (notify)
+                Notify();
         }
 
         public void ResetAchievements()
         {
             Achievements.ResetAll(Balance, Floor);
+            if (ExternalHonorsReset != null)
+                ExternalHonorsReset();
+            else if (!string.IsNullOrWhiteSpace(saveDirectory))
+                PartyProfileStore.ResetAllHonorsInDirectory(Path.Combine(saveDirectory, "Multiplayer"));
             ActiveHonorToast = null;
             HonorToastEndsAt = 0;
             HonorToastChanged?.Invoke();
+            RefreshAccountAssets();
             Notify();
         }
 
@@ -158,5 +494,16 @@ namespace Casino
                 Blackjack.SetBankroll(Balance + Blackjack.ReservedWager);
             blackjackAdvice = null;
         }
+
+        private static string DescribeAccountError(AccountResultCode code) => code switch
+        {
+            AccountResultCode.InsufficientJincan => "金灿余额不足。",
+            AccountResultCode.InvalidAmount => "请输入大于 0 的有效数量。",
+            AccountResultCode.BalanceOverflow => "余额已达上限，无法继续增加。",
+            AccountResultCode.AlreadyOwned => "您已拥有该外观。",
+            AccountResultCode.NotOwned => "尚未拥有该外观，无法穿戴。",
+            AccountResultCode.NotDirectSale => "该外观仅可通过藏宝阁祈愿获得。",
+            _ => "操作未能完成，请稍后重试。"
+        };
     }
 }

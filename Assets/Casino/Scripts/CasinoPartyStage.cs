@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -14,21 +16,96 @@ namespace Casino
             new Vector2(.50f, .13f), new Vector2(.77f, .22f), new Vector2(.89f, .50f), new Vector2(.77f, .78f)
         };
 
+        private sealed class ActiveBubble
+        {
+            internal Label Element;
+            internal double StartAt;
+            internal float Duration;
+            internal bool Compact;
+        }
+
+        private sealed class CardFlipSpec
+        {
+            internal double StartAt;
+            internal double Duration;
+            internal int CardCode;
+            internal bool SoundPlayed;
+        }
+
+        private sealed class ActiveCardFlip
+        {
+            internal string Key;
+            internal VectorPlayingCard Tile;
+        }
+
+        private enum ChatEntryKind { Player, Phrase, System }
+
+        private sealed class ChatFeedEntry
+        {
+            internal ChatEntryKind Kind;
+            internal string TimeLabel;
+            internal string Sender;
+            internal string Text;
+            internal bool IsSelf;
+        }
+
         private readonly Queue<PartySocialEvent> pendingSocial = new Queue<PartySocialEvent>();
+        private (PartySocialEvent Event, string Identity, double VisibleUntil)? backgroundProp;
+        private readonly Queue<(int Seat, string Text)> pendingChatBubbles = new Queue<(int, string)>();
         private readonly List<Action> tableEffects = new List<Action>();
+        private readonly List<PartyMotion> activeMotions = new List<PartyMotion>();
+        private readonly List<ActiveBubble> activeBubbles = new List<ActiveBubble>();
+        private readonly List<(double At, CasinoSoundCue Cue, string Identity)> scheduledPartySounds =
+            new List<(double, CasinoSoundCue, string)>();
+        private readonly Dictionary<int, Vector2> cachedSeatAnchors = new Dictionary<int, Vector2>();
+        private readonly HashSet<string> mutedEffectPlayers = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, CardFlipSpec> cardFlipSpecs = new Dictionary<string, CardFlipSpec>(StringComparer.Ordinal);
+        private readonly List<ActiveCardFlip> activeCardFlips = new List<ActiveCardFlip>();
+        private readonly List<ChatFeedEntry> chatHistory = new List<ChatFeedEntry>();
+
         private VisualElement partyEffects;
         private VisualElement honorBanner;
         private Label blink;
         private Label voteClock;
         private Label chipHint;
+        private Vector2 cachedPotAnchor;
+        private bool hasCachedPotAnchor;
+        private double socialGraceUntil;
         private double blinkUntil;
         private double honorUntil;
         private double nextSocialAt;
+        private double nextChatAt;
+        private int trackedFlipMatch = -1;
+        private int trackedFlipHand = -1;
+        private int revealedBoardCount;
+        private readonly bool[] revealedHoleSeats = new bool[HoldemPartyServer.MaxPlayers];
+
+        // Right-side collapsible chat drawer
+        private VisualElement chatDrawerWrap;
+        private Button chatHandleBtn;
+        private Label chatUnreadBadge;
+        private ScrollView chatScroll;
+        private VisualElement chatFeed;
+        private TextField chatInput;
+        private Button chatSendBtn;
+        private Label chatHintLabel;
+        private bool chatDrawerOpen;
+        private int unreadChatCount;
+        private const int MaxChatHistory = 120;
 
         private static void Place(VisualElement element, Vector2 anchor)
         {
             element.style.left = Length.Percent(100 * anchor.x);
             element.style.top = Length.Percent(100 * anchor.y);
+        }
+
+        private void EnqueueSocial(PartySocialEvent social)
+        {
+            if (social == null)
+                return;
+            if (pendingSocial.Count == 0)
+                socialGraceUntil = now + 0.12;
+            pendingSocial.Enqueue(social);
         }
 
         private void MountPartyOverlays()
@@ -44,6 +121,9 @@ namespace Casino
                 }
             });
             menuRoot.Add(playerDetails);
+
+            MountChatDrawer();
+
             partyEffects = Box("party-effects");
             partyEffects.pickingMode = PickingMode.Ignore;
             menuRoot.Add(partyEffects);
@@ -59,8 +139,600 @@ namespace Casino
             voteClock = null;
             blink = null;
             chipHint = null;
-            blinkUntil = honorUntil = 0;
+            blinkUntil = honorUntil = socialGraceUntil = 0;
+            hasCachedPotAnchor = false;
+            cachedSeatAnchors.Clear();
             tableEffects.Clear();
+            activeMotions.Clear();
+            activeBubbles.Clear();
+            scheduledPartySounds.Clear();
+            backgroundProp = null;
+            pendingChatBubbles.Clear();
+        }
+
+        private void ResetCardFlips()
+        {
+            trackedFlipMatch = -1;
+            trackedFlipHand = -1;
+            revealedBoardCount = 0;
+            Array.Clear(revealedHoleSeats, 0, revealedHoleSeats.Length);
+            cardFlipSpecs.Clear();
+            activeCardFlips.Clear();
+        }
+
+        private void ResetChatState()
+        {
+            chatHistory.Clear();
+            pendingChatBubbles.Clear();
+            unreadChatCount = 0;
+            chatDrawerOpen = false;
+            nextChatAt = 0;
+        }
+
+        private void UnmountChatDrawer()
+        {
+            menuRoot.RemoveFromClassList("party-chat-docked");
+            chatDrawerWrap?.RemoveFromHierarchy();
+            chatDrawerWrap = null;
+            chatHandleBtn = null;
+            chatUnreadBadge = null;
+            chatScroll = null;
+            chatFeed = null;
+            chatInput = null;
+            chatSendBtn = null;
+            chatHintLabel = null;
+        }
+
+        private void MountChatDrawer()
+        {
+            UnmountChatDrawer();
+
+            chatDrawerWrap = Box("party-chat-wrap");
+            chatDrawerWrap.name = "party-chat-drawer";
+            chatDrawerWrap.EnableInClassList("party-chat-open", chatDrawerOpen);
+            menuRoot.EnableInClassList("party-chat-docked", chatDrawerOpen);
+            chatDrawerWrap.EnableInClassList("party-chat-instant", controller.CompactAnimations);
+            chatDrawerWrap.pickingMode = PickingMode.Ignore;
+
+            chatHandleBtn = Button(string.Empty, () => SetChatDrawerOpen(!chatDrawerOpen), "party-chat-handle");
+            chatHandleBtn.RemoveFromClassList("party-button");
+            chatHandleBtn.AddToClassList("party-chat-handle");
+            chatHandleBtn.tooltip = "打开或收起牌桌聊天（快捷键 T）";
+            var handleGlyph = Label("‹", "party-chat-handle-glyph");
+            handleGlyph.name = "party-chat-handle-glyph";
+            chatHandleBtn.Add(handleGlyph);
+            chatHandleBtn.Add(Label("聊\n天", "party-chat-handle-label"));
+            chatUnreadBadge = Label(string.Empty, "party-chat-unread");
+            chatUnreadBadge.name = "party-chat-unread";
+            chatUnreadBadge.style.display = DisplayStyle.None;
+            chatHandleBtn.Add(chatUnreadBadge);
+            chatDrawerWrap.Add(chatHandleBtn);
+
+            var panel = Box("party-chat-panel");
+            var header = Box("party-row party-chat-header");
+            header.Add(Label("牌桌聊天", "party-chat-title"));
+            header.Add(Label("T 键开关", "party-chat-shortcut"));
+            Button closeBtn = Button("收起", () => SetChatDrawerOpen(false), "party-chat-close");
+            closeBtn.AddToClassList("party-chat-close");
+            header.Add(closeBtn);
+            panel.Add(header);
+
+            chatScroll = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden, name = "party-chat-scroll" };
+            chatScroll.AddToClassList("party-chat-scroll");
+            chatFeed = Box("party-chat-feed");
+            chatFeed.name = "party-chat-feed";
+            chatScroll.Add(chatFeed);
+            panel.Add(chatScroll);
+
+            var footer = Box("party-chat-footer");
+            var inputRow = Box("party-row party-chat-input-row");
+            chatInput = new TextField { name = "party-chat-input", maxLength = PartyChatEvent.MaxCharacters * 2 };
+            chatInput.AddToClassList("party-field");
+            chatInput.AddToClassList("party-chat-input");
+            chatInput.RegisterValueChangedCallback(_ => UpdateChatHint());
+            chatInput.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
+                {
+                    TrySendChat();
+                    evt.StopPropagation();
+                }
+                else if (evt.keyCode == KeyCode.Escape)
+                {
+                    SetChatDrawerOpen(false);
+                    evt.StopPropagation();
+                }
+            }, TrickleDown.TrickleDown);
+            inputRow.Add(chatInput);
+
+            chatSendBtn = Button("发送", TrySendChat, "party-chat-send", primary: true);
+            chatSendBtn.AddToClassList("party-chat-send");
+            inputRow.Add(chatSendBtn);
+            footer.Add(inputRow);
+
+            chatHintLabel = Label("0/80 · 回车发送", "party-chat-hint");
+            chatHintLabel.name = "party-chat-hint";
+            footer.Add(chatHintLabel);
+            panel.Add(footer);
+
+            chatDrawerWrap.Add(panel);
+            menuRoot.Add(chatDrawerWrap);
+
+            RebuildChatFeed();
+            RefreshChatChrome();
+        }
+
+        private void SetChatDrawerOpen(bool open)
+        {
+            chatDrawerOpen = open;
+            menuRoot.EnableInClassList("party-chat-docked", open);
+            if (open)
+                unreadChatCount = 0;
+            if (chatDrawerWrap != null)
+            {
+                chatDrawerWrap.EnableInClassList("party-chat-instant", controller.CompactAnimations);
+                chatDrawerWrap.EnableInClassList("party-chat-open", open);
+            }
+            RefreshChatChrome();
+            if (open)
+            {
+                ScrollChatToBottom();
+                chatInput?.Focus();
+            }
+            else if (menuRoot.panel?.focusController?.focusedElement is VisualElement focused &&
+                     chatDrawerWrap?.Contains(focused) == true)
+            {
+                focused.Blur();
+                chatHandleBtn?.Focus();
+            }
+        }
+
+        private void OnMenuKeyDown(KeyDownEvent evt)
+        {
+            if (client == null || displayed == null || chatDrawerWrap == null)
+                return;
+            if (evt.keyCode == KeyCode.Escape && chatDrawerOpen)
+            {
+                SetChatDrawerOpen(false);
+                evt.StopPropagation();
+                return;
+            }
+            if (evt.keyCode == KeyCode.T && !evt.ctrlKey && !evt.altKey && !evt.commandKey && !evt.shiftKey)
+            {
+                Focusable focused = menuRoot.panel?.focusController?.focusedElement;
+                if (focused is TextField || (focused is VisualElement ve && ve.GetFirstAncestorOfType<TextField>() != null))
+                    return;
+                SetChatDrawerOpen(!chatDrawerOpen);
+                evt.StopPropagation();
+            }
+        }
+
+        private void TrySendChat()
+        {
+            if (client == null || chatInput == null)
+                return;
+            string cleaned = PartyCard.Clean(chatInput.value, PartyChatEvent.MaxCharacters);
+            if (cleaned.Length == 0)
+            {
+                UpdateChatHint("请输入聊天内容。");
+                return;
+            }
+            if (now < nextChatAt)
+            {
+                UpdateChatHint();
+                return;
+            }
+            if (Encoding.UTF8.GetByteCount(cleaned) > PartyChatEvent.MaxUtf8Bytes)
+            {
+                UpdateChatHint("消息字节过长，请精简后再发。");
+                return;
+            }
+            nextChatAt = now + PartyChatEvent.Cooldown;
+            client.SendChat(cleaned);
+            chatInput.SetValueWithoutNotify(string.Empty);
+            UpdateChatHint();
+        }
+
+        private void OnPartyChat(PartyChatEvent evt)
+        {
+            if (evt == null)
+                return;
+            string timeLabel = FormatChatTime(evt.TimeUtc);
+            if (evt.IsSystem)
+            {
+                AppendChatEntry(new ChatFeedEntry
+                {
+                    Kind = ChatEntryKind.System,
+                    TimeLabel = timeLabel,
+                    Sender = evt.Nickname,
+                    Text = evt.Text
+                }, countUnread: true);
+                return;
+            }
+
+            bool isSelf = displayed != null && evt.From == displayed.Me;
+            AppendChatEntry(new ChatFeedEntry
+            {
+                Kind = ChatEntryKind.Player,
+                TimeLabel = timeLabel,
+                Sender = evt.Nickname,
+                Text = evt.Text,
+                IsSelf = isSelf
+            }, countUnread: !isSelf);
+
+            if (controller.ShowLanChatBubbles && evt.From >= 0 && evt.From < HoldemPartyServer.MaxPlayers)
+            {
+                string preview = PartyCard.Clean(evt.Text, 35);
+                string bubble = preview.Length < evt.Text.Length ? preview + "…" : evt.Text;
+                if (pendingChatBubbles.Count == 0 && pendingSocial.Count == 0)
+                    socialGraceUntil = now + 0.12;
+                pendingChatBubbles.Enqueue((evt.From, bubble));
+            }
+        }
+
+        private void AppendSystemChat(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return;
+            AppendChatEntry(new ChatFeedEntry
+            {
+                Kind = ChatEntryKind.System,
+                TimeLabel = DateTimeOffset.Now.ToString("HH:mm", CultureInfo.InvariantCulture),
+                Sender = "系统",
+                Text = text
+            }, countUnread: false);
+        }
+
+        private void AppendChatEntry(ChatFeedEntry entry, bool countUnread)
+        {
+            chatHistory.Add(entry);
+            while (chatHistory.Count > MaxChatHistory)
+            {
+                chatHistory.RemoveAt(0);
+                if (chatFeed != null && chatFeed.childCount > 0)
+                    chatFeed.RemoveAt(0);
+            }
+            if (chatFeed != null)
+            {
+                if (chatFeed.childCount == 1 && chatFeed[0].ClassListContains("party-chat-empty"))
+                    chatFeed.Clear();
+                chatFeed.Add(BuildChatEntryElement(entry));
+                if (chatDrawerOpen)
+                    ScrollChatToBottom();
+            }
+            if (countUnread && !chatDrawerOpen)
+            {
+                unreadChatCount = Math.Min(99, unreadChatCount + 1);
+                RefreshChatChrome();
+            }
+        }
+
+        private void RebuildChatFeed()
+        {
+            if (chatFeed == null)
+                return;
+            chatFeed.Clear();
+            if (chatHistory.Count == 0)
+            {
+                chatFeed.Add(Label("暂无聊天记录。按 T 或点击右侧拉手可随时交流。", "party-chat-empty"));
+                return;
+            }
+            foreach (ChatFeedEntry entry in chatHistory)
+                chatFeed.Add(BuildChatEntryElement(entry));
+            ScrollChatToBottom();
+        }
+
+        private VisualElement BuildChatEntryElement(ChatFeedEntry entry)
+        {
+            var row = Box("party-chat-item");
+            row.EnableInClassList("party-chat-item-system", entry.Kind == ChatEntryKind.System);
+            row.EnableInClassList("party-chat-item-phrase", entry.Kind == ChatEntryKind.Phrase);
+            row.EnableInClassList("party-chat-item-self", entry.IsSelf);
+
+            var meta = Box("party-row party-chat-item-meta");
+            string prefix = entry.Kind switch
+            {
+                ChatEntryKind.System => "[系统]",
+                ChatEntryKind.Phrase => "[短语]",
+                _ => string.Empty
+            };
+            string senderText = string.IsNullOrEmpty(prefix)
+                ? entry.Sender
+                : (entry.Kind == ChatEntryKind.System ? prefix : prefix + " " + entry.Sender);
+            meta.Add(Label(senderText, "party-chat-sender"));
+            if (!string.IsNullOrEmpty(entry.TimeLabel))
+                meta.Add(Label(entry.TimeLabel, "party-chat-time"));
+            row.Add(meta);
+
+            var body = Label(entry.Text, "party-chat-body party-wrap");
+            body.enableRichText = false;
+            row.Add(body);
+            return row;
+        }
+
+        private void RefreshChatChrome()
+        {
+            if (chatHandleBtn != null)
+            {
+                Label glyph = chatHandleBtn.Q<Label>("party-chat-handle-glyph");
+                if (glyph != null)
+                    glyph.text = chatDrawerOpen ? "›" : "‹";
+            }
+            if (chatUnreadBadge != null)
+            {
+                bool showBadge = !chatDrawerOpen && unreadChatCount > 0;
+                chatUnreadBadge.style.display = showBadge ? DisplayStyle.Flex : DisplayStyle.None;
+                if (showBadge)
+                    chatUnreadBadge.text = unreadChatCount >= 99 ? "99+" : unreadChatCount.ToString(CultureInfo.InvariantCulture);
+            }
+            UpdateChatHint();
+        }
+
+        private void UpdateChatHint(string overrideNotice = null)
+        {
+            if (chatHintLabel == null)
+                return;
+            if (!string.IsNullOrEmpty(overrideNotice))
+            {
+                chatHintLabel.text = overrideNotice;
+                return;
+            }
+            string cleaned = PartyCard.Clean(chatInput?.value, PartyChatEvent.MaxCharacters);
+            int length = cleaned.Count(c => !char.IsLowSurrogate(c));
+            double remaining = nextChatAt - now;
+            if (remaining > 0.05)
+            {
+                chatHintLabel.text = $"发言冷却中 · {remaining:0.0} 秒";
+                chatSendBtn?.SetEnabled(false);
+            }
+            else
+            {
+                chatHintLabel.text = length >= PartyChatEvent.MaxCharacters
+                    ? $"{length}/{PartyChatEvent.MaxCharacters} · 已达字数上限"
+                    : $"{length}/{PartyChatEvent.MaxCharacters} · 回车发送";
+                chatSendBtn?.SetEnabled(true);
+            }
+        }
+
+        private void ScrollChatToBottom()
+        {
+            if (chatScroll == null)
+                return;
+            ScrollView current = chatScroll;
+            current.schedule.Execute(() =>
+                current.scrollOffset = new Vector2(0, current.verticalScroller.highValue)).StartingIn(16);
+        }
+
+        private static string FormatChatTime(string timeUtc)
+        {
+            if (!string.IsNullOrEmpty(timeUtc) &&
+                DateTimeOffset.TryParse(timeUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset parsed))
+                return parsed.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+            return DateTimeOffset.Now.ToString("HH:mm", CultureInfo.InvariantCulture);
+        }
+
+        private static string MuteKeyFor(PartySeatView seat)
+        {
+            if (seat?.Profile == null)
+                return null;
+            if (!string.IsNullOrEmpty(seat.Profile.EffectIdentity))
+                return "room:" + seat.Profile.EffectIdentity;
+            if (!string.IsNullOrEmpty(seat.Profile.PlayerId))
+                return "id:" + seat.Profile.PlayerId;
+            return $"seat:{seat.Seat}:{seat.Profile.Nickname}:{seat.Profile.Avatar}:{seat.Profile.Frame}";
+        }
+
+        internal bool IsPlayerEffectsMuted(PartySeatView seat)
+        {
+            string key = MuteKeyFor(seat);
+            return key != null && mutedEffectPlayers.Contains(key);
+        }
+
+        internal void SetPlayerEffectsMuted(PartySeatView seat, bool muted)
+        {
+            string key = MuteKeyFor(seat);
+            if (key == null)
+                return;
+            if (muted)
+                mutedEffectPlayers.Add(key);
+            else
+                mutedEffectPlayers.Remove(key);
+        }
+
+        private void PruneMutedPlayers(PartySnapshot state)
+        {
+            if (state == null || state.Phase != PartyPhase.Waiting || mutedEffectPlayers.Count == 0)
+                return;
+            var activeKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (PartySeatView seat in state.Seats)
+            {
+                string key = MuteKeyFor(seat);
+                if (key != null)
+                    activeKeys.Add(key);
+            }
+            mutedEffectPlayers.RemoveWhere(key => !key.StartsWith("room:", StringComparison.Ordinal) && !activeKeys.Contains(key));
+        }
+
+        private void SyncCardFlipSchedule(PartySnapshot previous, PartySnapshot state)
+        {
+            if (state == null || state.Phase == PartyPhase.Waiting)
+            {
+                ResetCardFlips();
+                return;
+            }
+
+            if (state.Match != trackedFlipMatch || state.Hand != trackedFlipHand)
+            {
+                trackedFlipMatch = state.Match;
+                trackedFlipHand = state.Hand;
+                revealedBoardCount = 0;
+                Array.Clear(revealedHoleSeats, 0, revealedHoleSeats.Length);
+                cardFlipSpecs.Clear();
+            }
+
+            bool compact = controller.CompactAnimations;
+
+            // Schedule newly revealed community board cards
+            if (state.Board != null && state.Board.Length > revealedBoardCount)
+            {
+                int prevCount = revealedBoardCount;
+                for (int i = prevCount; i < state.Board.Length; i++)
+                {
+                    string key = "board-" + i;
+                    double delay;
+                    double duration;
+                    if (compact)
+                    {
+                        delay = -1;
+                        duration = 0;
+                    }
+                    else if (i < 3)
+                    {
+                        // Flop: 3 cards staggered left-to-right
+                        delay = 0.04 + i * 0.13;
+                        duration = 0.26;
+                    }
+                    else if (i == 3)
+                    {
+                        // Turn: brief suspense pause
+                        delay = prevCount == 3 ? 0.26 : 0.62;
+                        duration = 0.30;
+                    }
+                    else
+                    {
+                        // River: slightly deeper suspense pause
+                        delay = prevCount == 4 ? 0.34 : (prevCount == 3 ? 0.72 : 1.06);
+                        duration = 0.32;
+                    }
+
+                    cardFlipSpecs[key] = new CardFlipSpec
+                    {
+                        StartAt = now + delay,
+                        Duration = duration,
+                        CardCode = state.Board[i],
+                        SoundPlayed = compact
+                    };
+                }
+                revealedBoardCount = state.Board.Length;
+            }
+
+            // Schedule newly revealed hole / showdown cards
+            int showdownOrder = 0;
+            for (int seatIndex = 0; seatIndex < state.Seats.Length; seatIndex++)
+            {
+                PartySeatView seat = state.Seats[seatIndex];
+                if (seat.Hole == null || seat.Hole.Length == 0 || revealedHoleSeats[seatIndex])
+                    continue;
+                revealedHoleSeats[seatIndex] = true;
+                bool isSelf = seatIndex == state.Me;
+                int order = isSelf ? 0 : showdownOrder++;
+                for (int c = 0; c < seat.Hole.Length; c++)
+                {
+                    string key = $"hole-{seatIndex}-{c}";
+                    double delay = compact ? -1 : (isSelf ? 0.03 + c * 0.12 : 0.06 + order * 0.09 + c * 0.09);
+                    double duration = compact ? 0 : (isSelf ? 0.24 : 0.26);
+                    cardFlipSpecs[key] = new CardFlipSpec
+                    {
+                        StartAt = now + delay,
+                        Duration = duration,
+                        CardCode = seat.Hole[c],
+                        SoundPlayed = compact
+                    };
+                }
+            }
+        }
+
+        private VectorPlayingCard CardTileWithFlip(int code, bool mini, string backSkinId, string flipKey)
+        {
+            var tile = new VectorPlayingCard(overrideBackId: backSkinId);
+            tile.AddToClassList("party-card");
+            if (mini)
+                tile.AddToClassList("party-card-small");
+
+            if (!controller.CompactAnimations && !string.IsNullOrEmpty(flipKey) &&
+                cardFlipSpecs.TryGetValue(flipKey, out CardFlipSpec spec) && spec.Duration > 0 &&
+                now < spec.StartAt + spec.Duration)
+            {
+                tile.style.transformOrigin = new StyleTransformOrigin(new TransformOrigin(Length.Percent(50), Length.Percent(50)));
+                ApplyCardFlipFrame(tile, spec);
+                activeCardFlips.Add(new ActiveCardFlip { Key = flipKey, Tile = tile });
+                return tile;
+            }
+
+            tile.SetFace(HoldemPartyServer.Unpack(code));
+            return tile;
+        }
+
+        private bool ApplyCardFlipFrame(VectorPlayingCard tile, CardFlipSpec spec)
+        {
+            if (controller.CompactAnimations || spec.Duration <= 0)
+            {
+                tile.SetFace(HoldemPartyServer.Unpack(spec.CardCode));
+                tile.SetFlipHighlight(false);
+                tile.style.scale = new StyleScale(new Scale(Vector3.one));
+                return true;
+            }
+
+            double elapsed = now - spec.StartAt;
+            if (elapsed < 0)
+            {
+                tile.SetBack();
+                tile.SetFlipHighlight(false);
+                tile.style.scale = new StyleScale(new Scale(Vector3.one));
+                return false;
+            }
+
+            if (elapsed >= spec.Duration)
+            {
+                if (!spec.SoundPlayed)
+                {
+                    spec.SoundPlayed = true;
+                    controller.Audio.PlayParty(CasinoSoundCue.CardFlip, 0.72f);
+                }
+                tile.SetFace(HoldemPartyServer.Unpack(spec.CardCode));
+                tile.SetFlipHighlight(false);
+                tile.style.scale = new StyleScale(new Scale(Vector3.one));
+                return true;
+            }
+
+            float t = (float)(elapsed / spec.Duration);
+            tile.SetFlipHighlight(true);
+            if (t < 0.5f)
+            {
+                tile.SetBack();
+                float u = t * 2f;
+                float sx = Mathf.Lerp(1f, 0.04f, u * u);
+                tile.style.scale = new StyleScale(new Scale(new Vector3(sx, 1f, 1f)));
+            }
+            else
+            {
+                if (!spec.SoundPlayed)
+                {
+                    spec.SoundPlayed = true;
+                    controller.Audio.PlayParty(CasinoSoundCue.CardFlip, 0.72f);
+                }
+                tile.SetFace(HoldemPartyServer.Unpack(spec.CardCode));
+                float u = (t - 0.5f) * 2f;
+                float eased = 1f - (1f - u) * (1f - u);
+                float sx = Mathf.Lerp(0.04f, 1f, eased);
+                tile.style.scale = new StyleScale(new Scale(new Vector3(sx, 1f, 1f)));
+            }
+            return false;
+        }
+
+        private void UpdateCardFlips()
+        {
+            for (int i = activeCardFlips.Count - 1; i >= 0; i--)
+            {
+                ActiveCardFlip entry = activeCardFlips[i];
+                if (entry.Tile == null || entry.Tile.panel == null || !cardFlipSpecs.TryGetValue(entry.Key, out CardFlipSpec spec))
+                {
+                    activeCardFlips.RemoveAt(i);
+                    continue;
+                }
+                if (ApplyCardFlipFrame(entry.Tile, spec))
+                    activeCardFlips.RemoveAt(i);
+            }
         }
 
         private void RenderStandings(PartySnapshot state)
@@ -178,17 +850,13 @@ namespace Casino
             if (state.Phase == PartyPhase.Waiting)
                 return;
 
-            if (previous != null && (previous.Phase == PartyPhase.Finished) != (state.Phase == PartyPhase.Finished))
-            {
-                foreach (VisualElement effect in partyEffects.Query(className: "party-transient").ToList())
-                    effect.RemoveFromHierarchy();
-            }
-
+            // Keep active interactive prop animations & bubbles alive across phase transitions (including Finished).
             bool sameMatch = previous != null && previous.Match == state.Match;
             if (sameMatch && state.BlindLevel > previous.BlindLevel && (state.SmallBlind > previous.SmallBlind || state.BigBlind > previous.BigBlind))
             {
                 blinkUntil = now + 3.4;
                 controller.Audio.PlayParty(CasinoSoundCue.BlindsUp);
+                AppendSystemChat($"盲注升至第 {state.BlindLevel:N0} 档 · {state.SmallBlind:N0} / {state.BigBlind:N0}");
             }
             bool settled = state.Phase != PartyPhase.Playing &&
                 (!sameMatch || previous.Phase == PartyPhase.Playing || state.Hand != previous.Hand);
@@ -199,32 +867,125 @@ namespace Casino
                 if (seat.ChangedChips && newAction)
                 {
                     chipSound = true;
-                    tableEffects.Add(() => ShowChipEffect(seat.Seat, false, "自动换零"));
+                    int targetSeat = seat.Seat;
+                    tableEffects.Add(() => ShowChipEffect(targetSeat, false, "自动换零", null));
                 }
                 if (settled && seat.Award > 0)
                 {
                     chipSound = true;
-                    tableEffects.Add(() => ShowChipEffect(seat.Seat, true, "+" + seat.Award.ToString("N0")));
+                    int targetSeat = seat.Seat;
+                    long award = seat.Award;
+                    string effectId = IsPlayerEffectsMuted(seat) ? "party-effect-standard" : seat.Profile?.PartyEffectId;
+                    tableEffects.Add(() => ShowChipEffect(targetSeat, true, "+" + award.ToString("N0"), effectId));
                 }
+            }
+            if (settled && state.Pots != null && state.Pots.Length > 0)
+            {
+                string summary = string.Join("；", state.Pots.Select((pot, idx) =>
+                {
+                    string winners = string.Join("、", pot.Winners
+                        .Where(s => s >= 0 && s < state.Seats.Length && state.Seats[s].Profile != null)
+                        .Select(s => state.Seats[s].Profile.Nickname));
+                    return $"{(idx == 0 ? "主池" : "边池 " + idx)} {pot.Amount:N0} → {winners}";
+                }));
+                AppendSystemChat($"第 {state.Hand:N0} 局{(state.Showdown ? "摊牌" : "弃牌")}结算：{summary}");
             }
             if (chipSound)
                 controller.Audio.PlayParty(CasinoSoundCue.ChipClink, .9f);
         }
 
-        private void ShowChipEffect(int seat, bool payout, string message)
+        private void ShowChipEffect(int seat, bool payout, string message, string effectId)
         {
             Vector2 anchor = Anchor(seat);
             var label = Label(message, "party-effect-bubble party-effect-chip");
             FloatLabel(label, anchor, 1.5f);
             if (!controller.CompactAnimations)
-                LaunchEffect(new PartyMotion(payout ? Anchor(-1) : anchor, anchor, payout ? PartyMotionKind.Payout : PartyMotionKind.Change, .95f));
+                LaunchEffect(new PartyMotion(payout ? Anchor(-1) : anchor, anchor,
+                    payout ? PartyMotionKind.Payout : PartyMotionKind.Change, .95f, effectId));
         }
 
-        private void UpdatePartyEffects()
+        private void CaptureLiveAnchors()
+        {
+            if (roomBody == null || partyEffects == null || !(partyEffects.layout.width > 0) || !(partyEffects.layout.height > 0))
+                return;
+
+            VisualElement pot = roomBody.Q("party-pot-anchor");
+            if (pot != null && pot.layout.width > 0)
+            {
+                cachedPotAnchor = ClampToOverlay(partyEffects.WorldToLocal(pot.worldBound.center));
+                hasCachedPotAnchor = true;
+            }
+
+            for (int seat = 0; seat < HoldemPartyServer.MaxPlayers; seat++)
+            {
+                VisualElement el = roomBody.Q("party-seat-" + seat) ?? roomBody.Q("party-seat-anchor-" + seat);
+                if (el != null && el.layout.width > 0)
+                    cachedSeatAnchors[seat] = ClampToOverlay(partyEffects.WorldToLocal(el.worldBound.center));
+            }
+        }
+
+        private Vector2 ClampToOverlay(Vector2 position)
+        {
+            float width = partyEffects != null && partyEffects.layout.width > 0 ? partyEffects.layout.width : 1440f;
+            float height = partyEffects != null && partyEffects.layout.height > 0 ? partyEffects.layout.height : 900f;
+            position.x = Mathf.Clamp(position.x, 34f, Mathf.Max(34f, width - 34f));
+            position.y = Mathf.Clamp(position.y, 56f, Mathf.Max(56f, height - 48f));
+            return position;
+        }
+
+        private void UpdatePartyEffects(bool focused)
         {
             if (partyEffects == null)
                 return;
-            if (blink != null)
+
+            CaptureLiveAnchors();
+            UpdateCardFlips();
+
+            // Advance active flying prop / chip motions deterministically (immune to background tab stalls)
+            for (int i = activeMotions.Count - 1; i >= 0; i--)
+            {
+                PartyMotion motion = activeMotions[i];
+                if (motion == null || motion.IsFinished || motion.Advance(now))
+                    activeMotions.RemoveAt(i);
+            }
+
+            // Advance active floating text bubbles
+            for (int i = activeBubbles.Count - 1; i >= 0; i--)
+            {
+                ActiveBubble bubble = activeBubbles[i];
+                if (bubble.Element == null || bubble.Element.panel == null)
+                {
+                    activeBubbles.RemoveAt(i);
+                    continue;
+                }
+                float age = (float)(now - bubble.StartAt);
+                if (age >= bubble.Duration)
+                {
+                    bubble.Element.RemoveFromHierarchy();
+                    activeBubbles.RemoveAt(i);
+                }
+                else if (!bubble.Compact)
+                {
+                    bubble.Element.style.opacity = Mathf.Clamp01(Mathf.Min(age / .16f, (bubble.Duration - age) / .25f));
+                }
+            }
+
+            // Fire scheduled delayed prop impact sounds reliably (never lost on element detach or alt-tab)
+            for (int i = scheduledPartySounds.Count - 1; i >= 0; i--)
+            {
+                if (now >= scheduledPartySounds[i].At)
+                {
+                    var item = scheduledPartySounds[i];
+                    scheduledPartySounds.RemoveAt(i);
+                    if (!mutedEffectPlayers.Contains(item.Identity))
+                        controller.Audio.PlayParty(item.Cue, .8f);
+                }
+            }
+
+            if (chatDrawerOpen && chatSendBtn?.enabledSelf == false)
+                UpdateChatHint();
+
+            if (blink != null && displayed != null)
             {
                 string text = now < blinkUntil ? $"涨盲 · {displayed.SmallBlind:N0} / {displayed.BigBlind:N0}" : string.Empty;
                 if (blink.text != text)
@@ -233,7 +994,7 @@ namespace Casino
                     blink.text = text;
                 }
             }
-            if (voteClock != null && voteClock.panel != null && displayed.VoteSeconds >= 0)
+            if (voteClock != null && voteClock.panel != null && displayed != null && displayed.VoteSeconds >= 0)
             {
                 int seconds = (int)Math.Ceiling(Math.Max(0, displayed.VoteSeconds - (now - client.SnapshotAt)));
                 string text = $"加赛投票 · {seconds} 秒";
@@ -248,18 +1009,46 @@ namespace Casino
             if (honorBanner == null && PartyHonors.DequeueNewlyUnlocked() is AchievementDefinition medal)
                 ShowPartyMedal(medal);
 
-            VisualElement first = roomBody.Q(className: "party-seat");
-            if (first == null || !(first.layout.width > 0))
+            if (displayed == null)
                 return;
-            foreach (Action effect in tableEffects)
-                effect();
-            tableEffects.Clear();
+
+            // Never stall pendingSocial or tableEffects when layout.width == 0 during Waiting/Finished/rebuild/background frames!
+            bool hasLiveSeat = roomBody?.Q(className: "party-seat") is VisualElement first && first.layout.width > 0;
+            bool overlaySized = partyEffects.layout.width > 0;
+            bool canFlush = (overlaySized && (hasLiveSeat || cachedSeatAnchors.Count > 0)) || now >= socialGraceUntil;
+            if (!canFlush)
+                return;
+
+            if (focused && backgroundProp is { } missed)
+            {
+                backgroundProp = null;
+                if (now >= missed.VisibleUntil &&
+                    missed.Identity == MuteKeyFor(displayed.Seats[missed.Event.From]) &&
+                    !mutedEffectPlayers.Contains(missed.Identity))
+                    ShowInteraction(missed.Event, focused);
+            }
+
+            if (tableEffects.Count > 0)
+            {
+                var batch = tableEffects.ToArray();
+                tableEffects.Clear();
+                foreach (Action effect in batch)
+                    effect();
+            }
             while (pendingSocial.Count > 0)
-                ShowInteraction(pendingSocial.Dequeue());
+                ShowInteraction(pendingSocial.Dequeue(), focused);
+            while (pendingChatBubbles.Count > 0)
+            {
+                (int seat, string bubbleText) = pendingChatBubbles.Dequeue();
+                if (controller.ShowLanChatBubbles)
+                    FloatLabel(Label(bubbleText, "party-effect-bubble party-chat-bubble"), Anchor(seat), 3.0f);
+            }
         }
 
         private void ShowPartyMedal(AchievementDefinition definition)
         {
+            controller.RefreshAccountAssets();
+            int reward = HonorJincanRewards.AmountFor(definition.Tier);
             honorBanner = Box("honor-toast-overlay party-honor-banner");
             honorBanner.name = "party-honor-unlock";
             honorBanner.pickingMode = PickingMode.Ignore;
@@ -268,7 +1057,7 @@ namespace Casino
             honorBanner.Add(medal);
             var text = Box("honor-toast-copy");
             text.pickingMode = PickingMode.Ignore;
-            text.Add(Label("联机雅局 · 成就解锁", "honor-toast-eyebrow"));
+            text.Add(Label($"联机雅局 · 成就解锁 · ✦ +{reward} 金灿", "honor-toast-eyebrow"));
             text.Add(Label(definition.Title, "honor-toast-title"));
             honorBanner.Add(text);
             partyEffects.Add(honorBanner);
@@ -276,79 +1065,141 @@ namespace Casino
             controller.Audio.PlayParty(CasinoSoundCue.HonorUnlock, .7f);
         }
 
-        private void ShowInteraction(PartySocialEvent social)
+        private void ShowInteraction(PartySocialEvent social, bool focused)
         {
+            if (displayed == null || social.From < 0 || social.From >= displayed.Seats.Length)
+                return;
             PartySeatView sender = displayed.Seats[social.From];
             if (sender.Profile == null)
                 return;
             if (social.Phrase)
             {
-                FloatLabel(Label(PartySocial.Phrases[social.Value], "party-effect-bubble"), Anchor(social.From), 2.8f);
+                string phraseText = PartySocial.Phrases[social.Value];
+                FloatLabel(Label(phraseText, "party-effect-bubble"), Anchor(social.From), 2.8f);
+                AppendChatEntry(new ChatFeedEntry
+                {
+                    Kind = ChatEntryKind.Phrase,
+                    TimeLabel = DateTimeOffset.Now.ToString("HH:mm", CultureInfo.InvariantCulture),
+                    Sender = sender.Profile.Nickname,
+                    Text = phraseText,
+                    IsSelf = social.From == displayed.Me
+                }, countUnread: social.From != displayed.Me);
                 return;
             }
 
             Vector2 from = Anchor(social.From);
             Vector2 target = Anchor(social.Target);
-            bool blocked = controller.BlockPranks && social.Value >= (int)PartyProp.Egg;
-            bool animate = !blocked && !controller.CompactAnimations;
+            bool blocked = IsPlayerEffectsMuted(sender);
+            if (blocked)
+            {
+                // Silent minimal text notice only: no animation, no sound, no impact on other players.
+                FloatLabel(Label($"[已屏蔽] {sender.Profile.Nickname} · {PartySocial.Props[social.Value]}",
+                    "party-effect-bubble party-effect-muted"), target, 1.8f);
+                return;
+            }
+
+            bool animate = !controller.CompactAnimations;
+            string identity = MuteKeyFor(sender);
+            float duration = social.Value == (int)PartyProp.Egg ? 3.05f : 1.7f;
+            if (!focused && social.Target == displayed.Me)
+                backgroundProp = (social, identity, now + (animate ? Math.Max(2.5, duration) : 2.5));
             if (animate)
             {
-                float duration = social.Value == (int)PartyProp.Egg ? 3.05f : 1.7f;
-                LaunchEffect(new PartyMotion(from, target, (PartyMotionKind)social.Value, duration));
+                string senderEffect = sender.Profile.PartyEffectId;
+                LaunchEffect(new PartyMotion(from, target, (PartyMotionKind)social.Value, duration, senderEffect));
             }
-            if (!blocked)
-            {
-                var cue = (CasinoSoundCue)((int)CasinoSoundCue.PartyFlowers + social.Value);
-                if (animate)
-                    partyEffects.schedule.Execute(() => controller.Audio.PlayParty(cue, .8f)).StartingIn(480);
-                else
-                    controller.Audio.PlayParty(cue, .8f);
-            }
+            var cue = (CasinoSoundCue)((int)CasinoSoundCue.PartyFlowers + social.Value);
+            if (animate)
+                scheduledPartySounds.Add((now + 0.48, cue, identity));
+            else
+                controller.Audio.PlayParty(cue, .8f);
             FloatLabel(Label(sender.Profile.Nickname + " · " + PartySocial.Props[social.Value], "party-effect-bubble"), target, 2.5f);
         }
 
         private Vector2 Anchor(int seat)
         {
-            VisualElement anchor = roomBody.Q(seat < 0 ? "party-pot-anchor" : "party-seat-" + seat);
-            if (anchor == null || !(anchor.layout.width > 0))
-                return new Vector2(partyEffects.layout.width / 2, 140);
-            Vector2 position = partyEffects.WorldToLocal(anchor.worldBound.center);
-            position.x = Mathf.Clamp(position.x, 34, Mathf.Max(34, partyEffects.layout.width - 34));
-            position.y = Mathf.Clamp(position.y, 56, Mathf.Max(56, partyEffects.layout.height - 48));
-            return position;
+            bool overlayValid = partyEffects != null && partyEffects.layout.width > 0 && partyEffects.layout.height > 0;
+            if (roomBody != null && overlayValid)
+            {
+                VisualElement anchor = seat < 0
+                    ? roomBody.Q("party-pot-anchor")
+                    : (roomBody.Q("party-seat-" + seat) ?? roomBody.Q("party-seat-anchor-" + seat));
+                if (anchor != null && anchor.layout.width > 0)
+                {
+                    Vector2 position = ClampToOverlay(partyEffects.WorldToLocal(anchor.worldBound.center));
+                    if (seat < 0)
+                    {
+                        cachedPotAnchor = position;
+                        hasCachedPotAnchor = true;
+                    }
+                    else
+                        cachedSeatAnchors[seat] = position;
+                    return position;
+                }
+            }
+
+            if (seat < 0 && hasCachedPotAnchor)
+                return cachedPotAnchor;
+            if (seat >= 0 && cachedSeatAnchors.TryGetValue(seat, out Vector2 cached))
+                return cached;
+
+            return FallbackAnchor(seat);
+        }
+
+        private Vector2 FallbackAnchor(int seat)
+        {
+            float width = partyEffects != null && partyEffects.layout.width > 0 ? partyEffects.layout.width : 1440f;
+            float height = partyEffects != null && partyEffects.layout.height > 0 ? partyEffects.layout.height : 900f;
+            if (seat < 0)
+                return ClampToOverlay(new Vector2(width * 0.5f, height * 0.46f));
+
+            if (displayed != null && displayed.Phase == PartyPhase.Waiting)
+            {
+                int col = seat % 4;
+                int row = seat / 4;
+                float x = width * (0.18f + col * 0.21f);
+                float y = height * (row == 0 ? 0.42f : 0.62f);
+                return ClampToOverlay(new Vector2(x, y));
+            }
+
+            int me = displayed != null ? displayed.Me : 0;
+            Vector2 normalized = RingSeats[(seat - me + HoldemPartyServer.MaxPlayers) % HoldemPartyServer.MaxPlayers];
+            float ringTop = height * 0.14f;
+            float ringHeight = Mathf.Min(570f, height * 0.68f);
+            float ringLeft = width * 0.06f;
+            float ringWidth = width * 0.88f;
+            return ClampToOverlay(new Vector2(ringLeft + normalized.x * ringWidth, ringTop + normalized.y * ringHeight));
         }
 
         private void FloatLabel(Label label, Vector2 position, float seconds)
         {
+            float width = partyEffects.layout.width > 0 ? partyEffects.layout.width : 1440f;
+            float height = partyEffects.layout.height > 0 ? partyEffects.layout.height : 900f;
             label.AddToClassList("party-transient");
-            label.style.left = Mathf.Clamp(position.x, 106, Mathf.Max(106, partyEffects.layout.width - 106));
-            label.style.top = Mathf.Clamp(position.y - 32, 14, Mathf.Max(14, partyEffects.layout.height - 36));
+            label.style.left = Mathf.Clamp(position.x, 106, Mathf.Max(106, width - 106));
+            label.style.top = Mathf.Clamp(position.y - 32, 14, Mathf.Max(14, height - 36));
             partyEffects.Add(label);
-            if (controller.CompactAnimations)
-                label.schedule.Execute(label.RemoveFromHierarchy).StartingIn((long)(seconds * 1000));
-            else
-            {
-                double start = now;
+            bool compact = controller.CompactAnimations;
+            if (!compact)
                 label.style.opacity = 0;
-                label.schedule.Execute(() =>
-                {
-                    float age = (float)(now - start);
-                    if (age >= seconds)
-                        label.RemoveFromHierarchy();
-                    else
-                        label.style.opacity = Mathf.Clamp01(Mathf.Min(age / .16f, (seconds - age) / .25f));
-                }).Every(16);
-            }
+            activeBubbles.Add(new ActiveBubble
+            {
+                Element = label,
+                StartAt = now,
+                Duration = seconds,
+                Compact = compact
+            });
         }
 
         private void BindChipHint(VisualElement element, string description)
         {
             element.RegisterCallback<PointerEnterEvent>(_ =>
             {
-                if (chipHint == null)
+                if (chipHint == null || partyEffects == null)
                     return;
                 Vector2 point = partyEffects.WorldToLocal(element.worldBound.center);
-                chipHint.style.left = Mathf.Clamp(point.x, 92, Mathf.Max(92, partyEffects.layout.width - 92));
+                float width = partyEffects.layout.width > 0 ? partyEffects.layout.width : 1440f;
+                chipHint.style.left = Mathf.Clamp(point.x, 92, Mathf.Max(92, width - 92));
                 chipHint.style.top = Mathf.Max(16, point.y - 23);
                 chipHint.text = description;
                 chipHint.style.display = DisplayStyle.Flex;
@@ -368,7 +1219,8 @@ namespace Casino
         {
             motion.AddToClassList("party-transient");
             partyEffects.Add(motion);
-            motion.Start();
+            motion.Start(now);
+            activeMotions.Add(motion);
         }
     }
 }

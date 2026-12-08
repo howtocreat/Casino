@@ -7,15 +7,29 @@ using UnityEngine.UIElements;
 
 namespace Casino
 {
+    public enum FloorViewMode
+    {
+        Blueprint = 0,
+        List = 1
+    }
+
     /// <summary>
-    /// Miniature top-down architectural table/slot node drawn with UI Toolkit Painter2D.
-    /// Reflects real-time seat occupancy pips, active reveal shimmer, unclaimed winnings, and queue badges.
+    /// Dual-mode club table node drawn with UI Toolkit Painter2D.
+    /// In zoomed hall mode it renders an enlarged, razor-sharp info card (table number, game label,
+    /// stakes/blinds, seat ratio, and color-coded status badge). In overview mode it strips dense text
+    /// down to a high-contrast short code, zone color accent, status glow, and seat occupancy dots.
     /// </summary>
     internal sealed class BlueprintTableNode : Button
     {
         private readonly CasinoTable table;
+        private readonly ClubZone zone;
         private readonly BlueprintTableShape shape;
-        private readonly Label codeLabel;
+        private readonly Label overviewCodeLabel;
+        private readonly VisualElement zoomedBody;
+        private readonly Label titleLabel;
+        private readonly Label statusBadge;
+        private readonly Label stakesLabel;
+        private readonly Label occupancyLabel;
         private readonly Label queueBadge;
 
         private int occupiedSeats = -1;
@@ -25,40 +39,126 @@ namespace Casino
         private bool isBookedOrSeated;
         private bool hasUnclaimed;
         private int queueCount = -1;
+        private bool overviewMode;
+        private bool dimmed;
+        private bool stateInitialized;
 
-        public BlueprintTableNode(BlueprintPlacement placement, Action onClick) : base(onClick)
+        public CasinoTable Table => table;
+        public ClubZone Zone => zone;
+
+        public BlueprintTableNode(BlueprintPlacement placement,
+            Action<CasinoTable> onSelect,
+            Action<CasinoTable> onQuickSeat,
+            Action<CasinoTable> onHoverEnter,
+            Action<CasinoTable> onHoverLeave)
         {
             table = placement.Table;
+            zone = placement.Zone;
             shape = placement.Shape;
             name = "floor-table-" + table.Id;
             AddToClassList("blueprint-node");
+            AddToClassList("blueprint-zone-" + zone.ToString().ToLowerInvariant());
             if (shape == BlueprintTableShape.SlotCabinet)
                 AddToClassList("blueprint-node-slot");
             else if (shape == BlueprintTableShape.PokerOval)
                 AddToClassList("blueprint-node-poker");
 
-            codeLabel = new Label(placement.ShortBadge) { pickingMode = PickingMode.Ignore, enableRichText = false };
-            codeLabel.AddToClassList("blueprint-node-code");
-            Add(codeLabel);
+            // Overview-only compact badge (high contrast short code, zero clutter)
+            overviewCodeLabel = new Label(placement.ShortBadge)
+            {
+                pickingMode = PickingMode.Ignore,
+                enableRichText = false
+            };
+            overviewCodeLabel.AddToClassList("blueprint-node-code");
+            Add(overviewCodeLabel);
+
+            // Zoomed hall mode enlarged high-legibility content
+            zoomedBody = new VisualElement { pickingMode = PickingMode.Ignore };
+            zoomedBody.AddToClassList("blueprint-node-zoomed-body");
+
+            var header = new VisualElement { pickingMode = PickingMode.Ignore };
+            header.AddToClassList("blueprint-node-header");
+
+            string titleText = table.Stakes != null
+                ? $"{table.Stakes.Name.Replace("场", string.Empty)}{table.Number:00} · 德州"
+                : table.Game == GameKind.Slots
+                    ? $"{table.Number:00} 机 · {FloorBlueprint.ShortGameLabel(table.Game)}"
+                    : $"{table.Number:00} 桌 · {FloorBlueprint.ShortGameLabel(table.Game)}";
+            titleLabel = new Label(titleText) { pickingMode = PickingMode.Ignore, enableRichText = false };
+            titleLabel.AddToClassList("blueprint-node-title");
+            header.Add(titleLabel);
+
+            statusBadge = new Label("空席") { pickingMode = PickingMode.Ignore, enableRichText = false };
+            statusBadge.AddToClassList("blueprint-node-status");
+            header.Add(statusBadge);
+            zoomedBody.Add(header);
+
+            string stakesText = table.Stakes != null
+                ? $"盲注 {table.Stakes.SmallBlind:N0}/{table.Stakes.BigBlind:N0} · 入场 {table.Stakes.Range}"
+                : $"最低 {table.Minimum:N0} QM";
+            stakesLabel = new Label(stakesText) { pickingMode = PickingMode.Ignore, enableRichText = false };
+            stakesLabel.AddToClassList("blueprint-node-stakes");
+            zoomedBody.Add(stakesLabel);
+
+            var footer = new VisualElement { pickingMode = PickingMode.Ignore };
+            footer.AddToClassList("blueprint-node-footer");
+
+            occupancyLabel = new Label($"0/{table.Capacity}") { pickingMode = PickingMode.Ignore, enableRichText = false };
+            occupancyLabel.AddToClassList("blueprint-node-occupancy");
+            footer.Add(occupancyLabel);
 
             queueBadge = new Label { pickingMode = PickingMode.Ignore, enableRichText = false };
             queueBadge.AddToClassList("blueprint-node-queue");
             queueBadge.style.display = DisplayStyle.None;
-            Add(queueBadge);
+            footer.Add(queueBadge);
 
+            zoomedBody.Add(footer);
+            Add(zoomedBody);
+
+            clicked += () => onSelect?.Invoke(table);
+            RegisterCallback<MouseDownEvent>(evt =>
+            {
+                if (evt.button == 0 && evt.clickCount >= 2)
+                    onQuickSeat?.Invoke(table);
+            });
+            RegisterCallback<PointerEnterEvent>(_ => onHoverEnter?.Invoke(table));
+            RegisterCallback<PointerLeaveEvent>(_ => onHoverLeave?.Invoke(table));
+
+            SetOverviewMode(false);
             generateVisualContent += DrawTable;
         }
 
-        public void SyncState(int guests, bool busy, bool openBetting, bool selected, bool bookedOrSeated, bool unclaimed, int pitQueue, bool showQueueOnNode)
+        public void SetOverviewMode(bool overview)
+        {
+            overviewMode = overview;
+            EnableInClassList("blueprint-node-overview", overview);
+            EnableInClassList("blueprint-node-zoomed", !overview);
+            overviewCodeLabel.style.display = overview ? DisplayStyle.Flex : DisplayStyle.None;
+            zoomedBody.style.display = overview ? DisplayStyle.None : DisplayStyle.Flex;
+            MarkDirtyRepaint();
+        }
+
+        public void SetDimmed(bool value)
+        {
+            if (dimmed == value)
+                return;
+            dimmed = value;
+            EnableInClassList("blueprint-node-dimmed", value);
+        }
+
+        public void SyncState(int guests, bool busy, bool openBetting, bool selected, bool bookedOrSeated,
+            bool unclaimed, int pitQueue, bool showQueueOnNode)
         {
             int shownQueue = showQueueOnNode ? pitQueue : 0;
-            if (occupiedSeats == guests && isBusy == busy && bettingOpen == openBetting &&
+            if (stateInitialized &&
+                occupiedSeats == guests && isBusy == busy && bettingOpen == openBetting &&
                 isSelected == selected && isBookedOrSeated == bookedOrSeated &&
                 hasUnclaimed == unclaimed && queueCount == shownQueue)
             {
                 return;
             }
 
+            stateInitialized = true;
             occupiedSeats = guests;
             isBusy = busy;
             bettingOpen = openBetting;
@@ -70,6 +170,22 @@ namespace Casino
             EnableInClassList("choice-selected", selected);
             EnableInClassList("blueprint-node-revealing", busy && !openBetting);
             EnableInClassList("blueprint-node-betting", openBetting);
+            EnableInClassList("blueprint-node-unclaimed", unclaimed);
+
+            string statusText = unclaimed ? "待领赢款"
+                : openBetting ? "下注中"
+                : busy ? (table.Poker != null ? "对局中" : "开牌中")
+                : guests > 0 ? "候局" : "空席";
+            statusBadge.text = statusText;
+            statusBadge.EnableInClassList("node-status-unclaimed", unclaimed);
+            statusBadge.EnableInClassList("node-status-betting", !unclaimed && openBetting);
+            statusBadge.EnableInClassList("node-status-revealing", !unclaimed && !openBetting && busy);
+            statusBadge.EnableInClassList("node-status-idle", !unclaimed && !openBetting && !busy);
+
+            string seatPrefix = bookedOrSeated ? "已预约 " : "在座 ";
+            occupancyLabel.text = $"{seatPrefix}{guests}/{table.Capacity}";
+            occupancyLabel.EnableInClassList("node-occupancy-player", bookedOrSeated);
+            occupancyLabel.EnableInClassList("node-occupancy-full", !bookedOrSeated && guests >= table.Capacity);
 
             if (shownQueue > 0)
             {
@@ -81,9 +197,12 @@ namespace Casino
                 queueBadge.style.display = DisplayStyle.None;
             }
 
-            string stakesNote = table.Stakes != null ? $" · 盲注 {table.Stakes.SmallBlind}/{table.Stakes.BigBlind}" : $" · 最低 {table.Minimum} QM";
-            tooltip = $"{table.Name}{stakesNote}\n{table.Status} · 在座 {guests}/{table.Capacity} 席" +
-                      (unclaimed ? $"\n待领赢款 {table.UnclaimedProfit:#,0.##} QM" : string.Empty);
+            string stakesNote = table.Stakes != null
+                ? $" · 盲注 {table.Stakes.SmallBlind:N0}/{table.Stakes.BigBlind:N0}"
+                : $" · 最低 {table.Minimum:N0} QM";
+            tooltip = $"{table.Name}{stakesNote}\n{statusText} · 在座 {guests}/{table.Capacity} 席" +
+                      (unclaimed ? $"\n待领赢款 {table.UnclaimedProfit:#,0.##} QM" : string.Empty) +
+                      (pitQueue > 0 ? $"\n当前排队 {pitQueue} 人" : string.Empty);
 
             MarkDirtyRepaint();
         }
@@ -97,132 +216,99 @@ namespace Casino
             Painter2D p = mgc.painter2D;
             float w = r.width;
             float h = r.height;
-            float cx = w * 0.5f;
-            float cy = h * 0.46f;
 
-            // 1. Active reveal / open-betting ambient halo
-            if (isBusy && !bettingOpen)
+            if (overviewMode)
             {
-                p.strokeColor = new Color32(242, 208, 134, 155);
-                p.lineWidth = 2.0f;
-                VectorPlayingCard.DrawRoundedRect(p, 1.5f, 1.5f, w - 3f, h - 3f, 6f);
-                p.Stroke();
-            }
-            else if (bettingOpen)
-            {
-                p.strokeColor = new Color32(108, 208, 152, 130);
-                p.lineWidth = 1.5f;
-                VectorPlayingCard.DrawRoundedRect(p, 1.5f, 1.5f, w - 3f, h - 3f, 6f);
-                p.Stroke();
+                DrawOverviewNode(p, w, h);
+                return;
             }
 
-            // 2. Selected architectural corner reticle
-            if (isSelected)
-            {
-                p.strokeColor = new Color32(248, 222, 162, 255);
-                p.lineWidth = 1.8f;
-                VectorPlayingCard.DrawRoundedRect(p, 0.8f, 0.8f, w - 1.6f, h - 1.6f, 6f);
-                p.Stroke();
-            }
+            DrawZoomedNode(p, r);
+        }
 
-            // 3. Top-down miniature table geometry
-            Color32 brassRail = isSelected
-                ? new Color32(236, 198, 126, 255)
-                : new Color32(172, 136, 78, 235);
-            Color32 feltColor = shape switch
-            {
-                BlueprintTableShape.PokerOval => new Color32(22, 68, 52, 255),
-                BlueprintTableShape.SlotCabinet => new Color32(84, 30, 36, 255),
-                BlueprintTableShape.OctagonFanTan => new Color32(26, 66, 56, 255),
-                BlueprintTableShape.RouletteWheelTable => new Color32(24, 62, 46, 255),
-                _ => new Color32(20, 60, 46, 255)
-            };
-            if (isBusy && !bettingOpen)
-                feltColor = new Color32((byte)Math.Min(255, feltColor.r + 22), (byte)Math.Min(255, feltColor.g + 24), (byte)Math.Min(255, feltColor.b + 14), 255);
+        private void DrawZoomedNode(Painter2D p, Rect content)
+        {
+            // Left vertical status accent stripe for immediate scanning
+            Color32 accent = hasUnclaimed
+                ? new Color32(255, 208, 92, 255)
+                : bettingOpen
+                    ? new Color32(76, 208, 138, 255)
+                    : isBusy
+                        ? new Color32(236, 184, 86, 255)
+                        : ZoneAccentColor(zone);
+            p.fillColor = accent;
+            VectorPlayingCard.DrawRoundedRect(p, 1f, 3f, 4f, layout.height - 6f, 2f);
+            p.Fill();
 
-            switch (shape)
-            {
-                case BlueprintTableShape.SlotCabinet:
-                    float cabW = w * 0.68f;
-                    float cabH = h * 0.56f;
-                    p.fillColor = feltColor;
-                    p.strokeColor = brassRail;
-                    p.lineWidth = 1.2f;
-                    VectorPlayingCard.DrawRoundedRect(p, cx - cabW * 0.5f, 4f, cabW, cabH, 3f);
-                    p.Fill();
-                    p.Stroke();
+            // Subtle miniature felt silhouette watermark on right-bottom
+            float miniW = Mathf.Min(42f, content.width * 0.24f);
+            float miniH = Mathf.Min(20f, content.height * 0.24f);
+            float mx = content.xMax - miniW - 10f;
+            float my = content.yMax - miniH - 12f;
+            p.fillColor = new Color32(24, 62, 48, 85);
+            p.strokeColor = new Color32(180, 146, 86, 95);
+            p.lineWidth = 1f;
+            VectorPlayingCard.DrawRoundedRect(p, mx, my, miniW, miniH, shape == BlueprintTableShape.SlotCabinet ? 3f : miniH * 0.45f);
+            p.Fill();
+            p.Stroke();
 
-                    // Three tinyivory reel strips
-                    p.fillColor = new Color32(240, 228, 202, 225);
-                    float rw = (cabW - 6f) / 3f;
-                    for (int rl = 0; rl < 3; rl++)
-                    {
-                        VectorPlayingCard.DrawRoundedRect(p, cx - cabW * 0.5f + 2.2f + rl * (rw + 0.8f), 6.5f, rw - 0.6f, cabH * 0.42f, 1f);
-                        p.Fill();
-                    }
-                    break;
-
-                case BlueprintTableShape.RouletteWheelTable:
-                    float tw = w * 0.76f;
-                    float th = h * 0.52f;
-                    p.fillColor = feltColor;
-                    p.strokeColor = brassRail;
-                    p.lineWidth = 1.2f;
-                    VectorPlayingCard.DrawRoundedRect(p, cx - tw * 0.5f, cy - th * 0.5f, tw, th, 4f);
-                    p.Fill();
-                    p.Stroke();
-
-                    p.fillColor = new Color32(126, 44, 46, 255);
-                    p.BeginPath();
-                    p.Arc(new Vector2(cx - tw * 0.22f, cy), Mathf.Min(tw, th) * 0.30f, 0f, 360f);
-                    p.Fill();
-                    p.Stroke();
-                    break;
-
-                case BlueprintTableShape.OctagonFanTan:
-                    float rad = Mathf.Min(w * 0.36f, h * 0.28f);
-                    p.fillColor = feltColor;
-                    p.strokeColor = brassRail;
-                    p.lineWidth = 1.2f;
-                    p.BeginPath();
-                    for (int k = 0; k < 8; k++)
-                    {
-                        float a = (k * 45f + 22.5f) * Mathf.Deg2Rad;
-                        Vector2 pt = new Vector2(cx + Mathf.Cos(a) * rad * 1.18f, cy + Mathf.Sin(a) * rad);
-                        if (k == 0) p.MoveTo(pt); else p.LineTo(pt);
-                    }
-                    p.ClosePath();
-                    p.Fill();
-                    p.Stroke();
-                    break;
-
-                case BlueprintTableShape.SemiCirclePit:
-                    float pw = w * 0.76f;
-                    float ph = h * 0.50f;
-                    p.fillColor = feltColor;
-                    p.strokeColor = brassRail;
-                    p.lineWidth = 1.2f;
-                    VectorPlayingCard.DrawRoundedRect(p, cx - pw * 0.5f, cy - ph * 0.48f, pw, ph, ph * 0.48f);
-                    p.Fill();
-                    p.Stroke();
-                    break;
-
-                default:
-                    float ow = w * 0.78f;
-                    float oh = h * 0.50f;
-                    p.fillColor = feltColor;
-                    p.strokeColor = brassRail;
-                    p.lineWidth = 1.3f;
-                    VectorPlayingCard.DrawRoundedRect(p, cx - ow * 0.5f, cy - oh * 0.5f, ow, oh, oh * 0.5f);
-                    p.Fill();
-                    p.Stroke();
-                    break;
-            }
-
-            // 4. Seat occupancy light dots along bottom arc/row
+            // Crisp seat occupancy pips along bottom-right
             int cap = Math.Max(1, table.Capacity);
-            float dotY = h - 5.5f;
-            float spanX = Mathf.Min(w - 10f, (cap - 1) * 7.2f);
+            float dotY = content.yMax - 6f;
+            float step = Mathf.Min(9f, (content.width * 0.42f) / cap);
+            float startX = content.xMax - 10f - (cap - 1) * step;
+            for (int s = 0; s < cap; s++)
+            {
+                float dx = startX + s * step;
+                bool isPlayerDot = isBookedOrSeated && s == 0;
+                bool litGuest = s < occupiedSeats || isPlayerDot;
+                p.fillColor = isPlayerDot
+                    ? new Color32(118, 242, 178, 255)
+                    : litGuest
+                        ? new Color32(246, 214, 142, 255)
+                        : new Color32(46, 74, 60, 220);
+                p.BeginPath();
+                p.Arc(new Vector2(dx, dotY), litGuest ? 3.0f : 2.3f, 0f, 360f);
+                p.Fill();
+            }
+        }
+
+        private void DrawOverviewNode(Painter2D p, float w, float h)
+        {
+            float cx = w * 0.5f;
+
+            // Zone color block background fill
+            Color32 blockBg = ZoneBlockColor(zone);
+            if (hasUnclaimed)
+                blockBg = new Color32(84, 64, 22, 255);
+            else if (bettingOpen)
+                blockBg = new Color32(22, 74, 52, 255);
+            else if (isBusy)
+                blockBg = new Color32(72, 54, 24, 255);
+
+            p.fillColor = blockBg;
+            VectorPlayingCard.DrawRoundedRect(p, 1.5f, 1.5f, w - 3f, h - 3f, 4f);
+            p.Fill();
+
+            // High-contrast status / selection border
+            Color32 border = isSelected
+                ? new Color32(252, 226, 156, 255)
+                : hasUnclaimed
+                    ? new Color32(255, 214, 102, 240)
+                    : bettingOpen
+                        ? new Color32(98, 216, 152, 210)
+                        : isBusy
+                            ? new Color32(238, 194, 108, 200)
+                            : ZoneAccentColor(zone);
+            p.strokeColor = border;
+            p.lineWidth = isSelected ? 2.0f : 1.3f;
+            VectorPlayingCard.DrawRoundedRect(p, 1.2f, 1.2f, w - 2.4f, h - 2.4f, 4f);
+            p.Stroke();
+
+            // Clean seat dots at bottom edge
+            int cap = Math.Max(1, table.Capacity);
+            float dotY = h - 5.2f;
+            float spanX = Mathf.Min(w - 10f, (cap - 1) * 6.5f);
             float startX = cx - spanX * 0.5f;
             for (int s = 0; s < cap; s++)
             {
@@ -232,17 +318,17 @@ namespace Casino
                 p.fillColor = isPlayerDot
                     ? new Color32(118, 242, 178, 255)
                     : litGuest
-                        ? new Color32(246, 214, 142, 255)
-                        : new Color32(42, 68, 56, 210);
+                        ? new Color32(248, 220, 150, 255)
+                        : new Color32(42, 66, 56, 185);
                 p.BeginPath();
-                p.Arc(new Vector2(dx, dotY), litGuest ? 2.4f : 1.9f, 0f, 360f);
+                p.Arc(new Vector2(dx, dotY), litGuest ? 2.2f : 1.7f, 0f, 360f);
                 p.Fill();
             }
 
-            // 5. Unclaimed winnings beacon (top-left gold diamond)
+            // Unclaimed winnings beacon (top-left gold diamond)
             if (hasUnclaimed)
             {
-                p.fillColor = new Color32(255, 218, 118, 255);
+                p.fillColor = new Color32(255, 222, 118, 255);
                 p.BeginPath();
                 p.MoveTo(new Vector2(6f, 3f));
                 p.LineTo(new Vector2(9.5f, 6.5f));
@@ -252,126 +338,442 @@ namespace Casino
                 p.Fill();
             }
         }
+
+        private static Color32 ZoneAccentColor(ClubZone z) => z switch
+        {
+            ClubZone.MainConcourse => new Color32(74, 154, 114, 210),
+            ClubZone.HoldemRooms => new Color32(82, 146, 172, 220),
+            ClubZone.PavilionSalon => new Color32(182, 98, 92, 215),
+            ClubZone.GoldenReelArcade => new Color32(188, 148, 74, 215),
+            _ => new Color32(94, 142, 116, 200)
+        };
+
+        private static Color32 ZoneBlockColor(ClubZone z) => z switch
+        {
+            ClubZone.MainConcourse => new Color32(18, 52, 40, 255),
+            ClubZone.HoldemRooms => new Color32(18, 44, 54, 255),
+            ClubZone.PavilionSalon => new Color32(52, 28, 30, 255),
+            ClubZone.GoldenReelArcade => new Color32(54, 40, 22, 255),
+            _ => new Color32(20, 48, 38, 255)
+        };
     }
 
     public sealed partial class CasinoView
     {
+        private sealed class FloorListRowHandle
+        {
+            public readonly CasinoTable Table;
+            public readonly VisualElement Root;
+            public readonly VisualElement AccentBar;
+            public readonly Label SeatLabel;
+            public readonly Label QueueBadge;
+            public readonly Label StatusPill;
+            public readonly Button SeatButton;
+
+            public FloorListRowHandle(CasinoTable table, VisualElement root, VisualElement accentBar,
+                Label seatLabel, Label queueBadge, Label statusPill, Button seatButton)
+            {
+                Table = table;
+                Root = root;
+                AccentBar = accentBar;
+                SeatLabel = seatLabel;
+                QueueBadge = queueBadge;
+                StatusPill = statusPill;
+                SeatButton = seatButton;
+            }
+        }
+
+        // Persistent Floor UI state (survives same-session page revisit)
+        private FloorViewMode floorViewMode = FloorViewMode.Blueprint;
+        private bool floorOverviewMode;
+        private ClubZone activeFloorZone = ClubZone.MainConcourse;
+        private GameKind? floorGameFilter;
+        private bool floorOnlyOpenSeats;
+        private bool floorOnlyActiveTables;
+
+        // Mounted Floor UI references
         private readonly Dictionary<CasinoTable, BlueprintTableNode> floorMapNodes = new Dictionary<CasinoTable, BlueprintTableNode>();
+        private readonly Dictionary<ClubZone, VisualElement> floorZoneWings = new Dictionary<ClubZone, VisualElement>();
+        private readonly Dictionary<GameKind, VisualElement> floorPitRows = new Dictionary<GameKind, VisualElement>();
         private readonly Dictionary<GameKind, Label> floorPitQueueBadges = new Dictionary<GameKind, Label>();
+        private readonly Dictionary<ClubZone, Button> floorHallButtons = new Dictionary<ClubZone, Button>();
         private readonly Dictionary<GameKind, Button> floorGameButtons = new Dictionary<GameKind, Button>();
+        private readonly List<FloorListRowHandle> floorListRows = new List<FloorListRowHandle>();
         private readonly Dictionary<CasinoPatron, Label> patronLocations = new Dictionary<CasinoPatron, Label>();
+
+        private VisualElement floorBlueprintMap;
+        private VisualElement floorPromenade;
+        private VisualElement floorMapEmptyState;
+        private VisualElement floorListView;
+        private VisualElement floorListEmptyState;
+        private Button floorModeMapBtn;
+        private Button floorModeListBtn;
+        private Button floorOverviewBtn;
+        private Button floorGameAllBtn;
+        private Button floorFilterOpenBtn;
+        private Button floorFilterActiveBtn;
+        private Button floorFilterResetBtn;
+        private Label floorFilterCountLabel;
+
         private Label floorPageSubtitle;
+        private Label floorPreviewTag;
         private Label floorWatchName;
+        private Label floorWatchStatusPill;
         private Label floorWatchMeta;
+        private Label floorMetricStakes;
+        private Label floorMetricSeats;
+        private Label floorMetricExtra;
+        private Label floorTrendSummary;
         private VisualElement floorScene;
         private RoadmapWidget floorRoadmap;
         private Label floorSeatStatus;
         private Button floorJoin;
+        private Button floorSpectateBtn;
         private Button floorCancel;
         private VisualElement floorRosterHost;
-        private CasinoTable lastWatchedTable;
+
+        private CasinoTable hoveredFloorTable;
+        private CasinoTable lastSyncedObservedTable;
+        private CasinoTable lastDisplayedInspectorTable;
         private int observedRevision;
         private int lastFloorPatronCount = -1;
         private VisualElement announcement;
         private Label announcementText;
         private Label tableClock;
 
+        internal FloorViewMode ActiveFloorViewMode => floorViewMode;
+        internal bool IsFloorOverviewMode => floorOverviewMode;
+        internal ClubZone ActiveFloorZone => activeFloorZone;
+
         private void ResetFloorReferences()
         {
             floorMapNodes.Clear();
+            floorZoneWings.Clear();
+            floorPitRows.Clear();
             floorPitQueueBadges.Clear();
+            floorHallButtons.Clear();
             floorGameButtons.Clear();
+            floorListRows.Clear();
             patronLocations.Clear();
+
+            floorBlueprintMap = null;
+            floorPromenade = null;
+            floorMapEmptyState = null;
+            floorListView = null;
+            floorListEmptyState = null;
+            floorModeMapBtn = null;
+            floorModeListBtn = null;
+            floorOverviewBtn = null;
+            floorGameAllBtn = null;
+            floorFilterOpenBtn = null;
+            floorFilterActiveBtn = null;
+            floorFilterResetBtn = null;
+            floorFilterCountLabel = null;
+
             floorPageSubtitle = null;
+            floorPreviewTag = null;
             floorWatchName = null;
+            floorWatchStatusPill = null;
             floorWatchMeta = null;
+            floorMetricStakes = null;
+            floorMetricSeats = null;
+            floorMetricExtra = null;
+            floorTrendSummary = null;
             floorScene = null;
             floorRoadmap = null;
             floorSeatStatus = null;
             floorJoin = null;
+            floorSpectateBtn = null;
             floorCancel = null;
             floorRosterHost = null;
-            lastWatchedTable = null;
+
+            hoveredFloorTable = null;
+            lastSyncedObservedTable = null;
+            lastDisplayedInspectorTable = null;
             observedRevision = -1;
             lastFloorPatronCount = -1;
         }
 
+        internal void SetFloorViewMode(FloorViewMode mode)
+        {
+            floorViewMode = mode;
+            hoveredFloorTable = null;
+            ApplyFloorPresentationState();
+            UpdateFloor();
+        }
+
+        internal void SelectFloorHall(ClubZone zone)
+        {
+            floorOverviewMode = false;
+            activeFloorZone = zone;
+            if (floorGameFilter.HasValue && FloorBlueprint.ZoneFor(floorGameFilter.Value) != zone)
+                floorGameFilter = null;
+            hoveredFloorTable = null;
+            ApplyFloorPresentationState();
+            UpdateFloor();
+        }
+
+        internal void SetFloorOverviewMode(bool overview)
+        {
+            floorOverviewMode = overview;
+            if (overview && floorViewMode != FloorViewMode.Blueprint)
+                floorViewMode = FloorViewMode.Blueprint;
+            hoveredFloorTable = null;
+            ApplyFloorPresentationState();
+            UpdateFloor();
+        }
+
+        internal void SelectFloorGameFilter(GameKind? game)
+        {
+            floorGameFilter = game;
+            hoveredFloorTable = null;
+            if (game.HasValue)
+            {
+                ClubZone targetZone = FloorBlueprint.ZoneFor(game.Value);
+                if (!floorOverviewMode)
+                    activeFloorZone = targetZone;
+
+                ApplyFloorPresentationState();
+                CasinoTable best = controller.Floor.Tables.Where(table => table.Game == game.Value)
+                    .OrderByDescending(table => table.UnclaimedProfit > 0)
+                    .ThenByDescending(table => table.Stakes == null || table.Stakes.Admits(controller.Balance + table.UnclaimedProfit))
+                    .ThenByDescending(table => table.IsBusy)
+                    .ThenByDescending(table => table.Guests.Count)
+                    .FirstOrDefault();
+                if (best != null && best != controller.ObservedTable)
+                {
+                    controller.ObserveTable(best);
+                    return;
+                }
+                UpdateFloor();
+                return;
+            }
+            ApplyFloorPresentationState();
+            UpdateFloor();
+        }
+
+        internal void SetFloorOnlyOpenSeats(bool enabled)
+        {
+            floorOnlyOpenSeats = enabled;
+            hoveredFloorTable = null;
+            ApplyFloorPresentationState();
+            UpdateFloor();
+        }
+
+        internal void SetFloorOnlyActiveTables(bool enabled)
+        {
+            floorOnlyActiveTables = enabled;
+            hoveredFloorTable = null;
+            ApplyFloorPresentationState();
+            UpdateFloor();
+        }
+
+        internal void ResetFloorFilters()
+        {
+            floorGameFilter = null;
+            floorOnlyOpenSeats = false;
+            floorOnlyActiveTables = false;
+            hoveredFloorTable = null;
+            ApplyFloorPresentationState();
+            UpdateFloor();
+        }
+
+        internal void PreviewFloorTable(CasinoTable table)
+        {
+            if (hoveredFloorTable == table)
+                return;
+            hoveredFloorTable = table;
+            UpdateFloorInspector();
+        }
+
         private void BuildFloor(VisualElement page)
         {
-            var heading = Heading("赌场现场 · 俱乐部平面导览",
-                $"{controller.Floor.Tables.Count} 张桌与机器（四区俯视导览） · {controller.Floor.Patrons.Count} 名在场赌客",
-                "CLUB FLOOR BLUEPRINT");
-            floorPageSubtitle = heading.Q<Label>(className: "page-subtitle");
-            page.Add(heading);
+            if (controller.ObservedTable != null)
+            {
+                activeFloorZone = FloorBlueprint.ZoneFor(controller.ObservedTable.Game);
+                lastSyncedObservedTable = controller.ObservedTable;
+            }
 
-            var topBar = Box("floor-top-bar");
-            var games = Box("floor-tabs");
+            // 1. Compact Header Row + Map/List Mode Switcher
+            var headRow = Box("floor-head-row");
+            var headLeft = Box("floor-head-left");
+            headLeft.Add(Txt("CLUB FLOOR · 86 TABLES", "eyebrow"));
+            var titleLine = Box("floor-title-line");
+            titleLine.Add(Txt("赌场现场", "page-title floor-page-title"));
+            floorPageSubtitle = Txt(string.Empty, "page-subtitle floor-page-subtitle");
+            titleLine.Add(floorPageSubtitle);
+            headLeft.Add(titleLine);
+            headRow.Add(headLeft);
+
+            var modeToggle = Box("floor-view-toggle");
+            floorModeMapBtn = Btn("平面图", () => SetFloorViewMode(FloorViewMode.Blueprint),
+                "floor-mode-btn", "floor-mode-map");
+            floorModeListBtn = Btn("列表视图", () => SetFloorViewMode(FloorViewMode.List),
+                "floor-mode-btn", "floor-mode-list");
+            modeToggle.Add(floorModeMapBtn);
+            modeToggle.Add(floorModeListBtn);
+            headRow.Add(modeToggle);
+            page.Add(headRow);
+
+            // 2. Four-Hall Switcher + Overview Switch + Status Legend
+            var hallBar = Box("floor-hall-bar");
+            var hallTabs = Box("floor-hall-tabs");
+            floorHallButtons.Clear();
+            foreach (ClubZone zone in FloorBlueprint.DisplayZoneOrder)
+            {
+                ClubZone capturedZone = zone;
+                ClubZoneDescriptor desc = FloorBlueprint.Describe(zone);
+                var hallBtn = Btn($"{desc.Title} ({desc.ExpectedTables})",
+                    () => SelectFloorHall(capturedZone),
+                    "floor-hall-tab", "floor-hall-" + zone.ToString().ToLowerInvariant());
+                floorHallButtons[zone] = hallBtn;
+                hallTabs.Add(hallBtn);
+            }
+
+            floorOverviewBtn = Btn($"全场总览 ({controller.Floor.Tables.Count})",
+                () => SetFloorOverviewMode(!floorOverviewMode),
+                "floor-hall-tab floor-overview-tab", "floor-hall-overview");
+            hallTabs.Add(floorOverviewBtn);
+            hallBar.Add(hallTabs);
+
+            var legend = Box("blueprint-legend");
+            legend.Add(Txt("■ 下注中", "legend-item legend-betting"));
+            legend.Add(Txt("■ 开牌中", "legend-item legend-reveal"));
+            legend.Add(Txt("◆ 待领赢款", "legend-item legend-unclaimed"));
+            legend.Add(Txt("● 在座/空席", "legend-item legend-guest"));
+            hallBar.Add(legend);
+            page.Add(hallBar);
+
+            // 3. Filter Toolbar (Game Filter + Quick Toggles + Match Counter + Reset)
+            var filterBar = Box("floor-filter-bar");
+            var games = Box("floor-tabs floor-game-filters");
             floorGameButtons.Clear();
+            floorGameAllBtn = Btn("全部玩法", () => SelectFloorGameFilter(null), "floor-tab", "floor-game-all");
+            games.Add(floorGameAllBtn);
             foreach (var group in controller.Floor.Tables.GroupBy(table => table.Game))
             {
                 GameKind kind = group.Key;
-                var filter = Btn(CasinoFloor.GameName(kind), () =>
-                {
-                    CasinoTable target = controller.Floor.Tables.Where(table => table.Game == kind)
-                        .OrderByDescending(table => table.UnclaimedProfit > 0)
-                        .ThenByDescending(table => table.Stakes == null || table.Stakes.Admits(controller.Balance + table.UnclaimedProfit))
-                        .ThenByDescending(table => table.IsBusy).ThenByDescending(table => table.Guests.Count).First();
-                    controller.ObserveTable(target);
-                }, "floor-tab", "floor-game-" + kind.ToString().ToLowerInvariant());
+                var filter = Btn(CasinoFloor.GameName(kind), () => SelectFloorGameFilter(kind),
+                    "floor-tab", "floor-game-" + kind.ToString().ToLowerInvariant());
                 floorGameButtons[kind] = filter;
                 games.Add(filter);
             }
-            topBar.Add(games);
+            filterBar.Add(games);
 
-            var legend = Box("blueprint-legend");
-            legend.Add(Txt("● 在座赌客", "legend-item legend-guest"));
-            legend.Add(Txt("● 空席", "legend-item legend-empty"));
-            legend.Add(Txt("◈ 开奖/进行中微光", "legend-item legend-reveal"));
-            legend.Add(Txt("排N 满座排队", "legend-item legend-queue"));
-            topBar.Add(legend);
-            page.Add(topBar);
+            var quickFilters = Box("floor-quick-filters");
+            floorFilterOpenBtn = Btn("仅看有空位", () => SetFloorOnlyOpenSeats(!floorOnlyOpenSeats),
+                "floor-filter-chip", "floor-filter-open");
+            floorFilterActiveBtn = Btn("仅看活跃桌", () => SetFloorOnlyActiveTables(!floorOnlyActiveTables),
+                "floor-filter-chip", "floor-filter-active");
+            floorFilterCountLabel = Txt(string.Empty, "floor-filter-count");
+            floorFilterCountLabel.name = "floor-filter-count";
+            floorFilterResetBtn = Btn("重置筛选", ResetFloorFilters, "floor-filter-reset", "floor-filter-reset");
+            quickFilters.Add(floorFilterOpenBtn);
+            quickFilters.Add(floorFilterActiveBtn);
+            quickFilters.Add(floorFilterCountLabel);
+            quickFilters.Add(floorFilterResetBtn);
+            filterBar.Add(quickFilters);
+            page.Add(filterBar);
 
+            // 4. Main Split Layout: Left Workspace (Zoomed/Overview Map OR List View) + Right Large Inspector Panel
             var layout = Box("floor-layout");
-            var blueprintMap = BuildClubBlueprintMap();
-            layout.Add(blueprintMap);
 
+            var workspace = Box("floor-workspace");
+            floorBlueprintMap = BuildClubBlueprintMap();
+            workspace.Add(floorBlueprintMap);
+            floorListView = BuildFloorListView();
+            workspace.Add(floorListView);
+            layout.Add(workspace);
+
+            layout.Add(BuildFloorInspectorPanel());
+            page.Add(layout);
+
+            // 5. Resident Patrons Directory below main layout
+            page.Add(Txt("场内赌客与性格画像（点击定位桌台）", "section-title floor-guests-title"));
+            floorRosterHost = Box("floor-guests");
+            page.Add(floorRosterHost);
+
+            ApplyFloorPresentationState();
+            RefreshFloorPage();
+        }
+
+        private VisualElement BuildFloorInspectorPanel()
+        {
             var watch = Box("floor-watch");
-            var title = Box("floor-watch-top");
-            floorWatchName = Txt(string.Empty, "play-title");
-            floorWatchMeta = Txt(string.Empty, "floor-muted");
-            title.Add(floorWatchName);
-            title.Add(floorWatchMeta);
+            watch.name = "floor-inspector-panel";
+
+            var top = Box("floor-watch-top");
+            var topBadges = Box("floor-watch-badge-row");
+            floorPreviewTag = Txt("当前锁定桌情", "floor-preview-tag");
+            floorPreviewTag.name = "floor-preview-tag";
+            topBadges.Add(floorPreviewTag);
+            floorWatchStatusPill = Txt("空席", "floor-watch-status-pill");
+            floorWatchStatusPill.name = "floor-watch-status";
+            topBadges.Add(floorWatchStatusPill);
+            top.Add(topBadges);
+
+            floorWatchName = Txt(string.Empty, "floor-watch-title");
+            floorWatchName.name = "floor-watch-name";
+            top.Add(floorWatchName);
+
+            floorWatchMeta = Txt(string.Empty, "floor-watch-meta");
+            top.Add(floorWatchMeta);
+
+            var metrics = Box("floor-watch-metrics");
+            floorMetricStakes = AddWatchMetricCard(metrics, "限红 / 盲注");
+            floorMetricSeats = AddWatchMetricCard(metrics, "在座 / 排队");
+            floorMetricExtra = AddWatchMetricCard(metrics, "累计 / 赢款");
+            top.Add(metrics);
+
             floorSeatStatus = Txt(string.Empty, "floor-seat-status");
-            title.Add(floorSeatStatus);
-            var actions = Box("floor-actions");
-            floorJoin = Btn("进入牌桌", controller.JoinObservedTable, "button-primary", "floor-join");
+            top.Add(floorSeatStatus);
+
+            var actions = Box("floor-actions floor-watch-actions");
+            floorJoin = Btn("立即入座  ›", controller.JoinObservedTable, "button-primary floor-join-primary", "floor-join");
             actions.Add(floorJoin);
+            floorSpectateBtn = Btn("正在旁观", () =>
+            {
+                hoveredFloorTable = null;
+                UpdateFloorInspector();
+            }, "button-secondary floor-spectate-btn", "floor-spectate");
+            actions.Add(floorSpectateBtn);
             floorCancel = Btn("取消预约", controller.CancelReservation, "button-secondary", "floor-cancel");
             actions.Add(floorCancel);
-            title.Add(actions);
-            watch.Add(title);
+            top.Add(actions);
+            watch.Add(top);
+
+            var trendWrap = Box("floor-trend-wrap");
+            trendWrap.Add(Txt("走势简况", "floor-watch-section-label"));
+            floorTrendSummary = Txt(string.Empty, "floor-trend-summary");
+            floorTrendSummary.name = "floor-trend-summary";
+            trendWrap.Add(floorTrendSummary);
+            var roadmapWrap = Box("floor-roadmap-wrap");
+            floorRoadmap = new RoadmapWidget();
+            roadmapWrap.Add(floorRoadmap);
+            trendWrap.Add(roadmapWrap);
+            watch.Add(trendWrap);
 
             floorScene = Box("floor-scene");
             watch.Add(floorScene);
 
-            var roadmapWrap = Box("floor-roadmap-wrap");
-            floorRoadmap = new RoadmapWidget();
-            roadmapWrap.Add(floorRoadmap);
-            watch.Add(roadmapWrap);
+            return watch;
+        }
 
-            layout.Add(watch);
-            page.Add(layout);
-
-            page.Add(Txt("场内赌客与性格画像", "section-title floor-guests-title"));
-            floorRosterHost = Box("floor-guests");
-            page.Add(floorRosterHost);
-
-            RefreshFloorPage();
+        private static Label AddWatchMetricCard(VisualElement host, string caption)
+        {
+            var card = Box("floor-metric-card");
+            card.Add(Txt(caption, "floor-metric-caption"));
+            var value = Txt("--", "floor-metric-value");
+            card.Add(value);
+            host.Add(card);
+            return value;
         }
 
         private VisualElement BuildClubBlueprintMap()
         {
             floorMapNodes.Clear();
+            floorZoneWings.Clear();
+            floorPitRows.Clear();
             floorPitQueueBadges.Clear();
             IReadOnlyList<BlueprintPlacement> placements = FloorBlueprint.BuildPlacements(controller.Floor.Tables);
 
@@ -379,20 +781,29 @@ namespace Casino
             map.name = "floor-blueprint-map";
 
             var upperRow = Box("blueprint-wings-row");
-            upperRow.Add(BuildPitWing(ClubZone.MainConcourse, placements,
-                new[] { GameKind.Baccarat, GameKind.Roulette, GameKind.Blackjack, GameKind.SicBo }));
-            upperRow.Add(BuildPitWing(ClubZone.PavilionSalon, placements,
-                new[] { GameKind.FanTan, GameKind.Craps, GameKind.StudPoker, GameKind.CasinoWar }));
+            upperRow.Add(BuildPitWing(ClubZone.MainConcourse, placements, FloorBlueprint.GamesInZone(ClubZone.MainConcourse)));
+            upperRow.Add(BuildPitWing(ClubZone.PavilionSalon, placements, FloorBlueprint.GamesInZone(ClubZone.PavilionSalon)));
             map.Add(upperRow);
 
-            var walkway = Box("blueprint-promenade");
-            walkway.Add(Txt("═══  澳门雅局中央黄铜长廊 · GRAND PROMENADE  ═══", "blueprint-promenade-label"));
-            map.Add(walkway);
+            floorPromenade = Box("blueprint-promenade");
+            floorPromenade.Add(Txt("═══  澳门雅局中央黄铜长廊 · GRAND PROMENADE  ═══", "blueprint-promenade-label"));
+            map.Add(floorPromenade);
 
             var lowerRow = Box("blueprint-wings-row");
             lowerRow.Add(BuildSlotsArcadeWing(placements));
             lowerRow.Add(BuildHoldemVipWing(placements));
             map.Add(lowerRow);
+
+            floorMapEmptyState = Box("floor-empty-state");
+            floorMapEmptyState.name = "floor-map-empty";
+            floorMapEmptyState.Add(Txt("当前分厅暂无符合筛选条件的桌台", "floor-empty-title"));
+            floorMapEmptyState.Add(Txt("可切换至「全场总览」查看全部 86 桌，或重置筛选条件。", "floor-empty-desc"));
+            var emptyActions = Box("floor-actions");
+            emptyActions.Add(Btn("切换全场总览", () => SetFloorOverviewMode(true), "button-secondary"));
+            emptyActions.Add(Btn("重置筛选", ResetFloorFilters, "button-primary"));
+            floorMapEmptyState.Add(emptyActions);
+            floorMapEmptyState.style.display = DisplayStyle.None;
+            map.Add(floorMapEmptyState);
 
             return map;
         }
@@ -400,21 +811,24 @@ namespace Casino
         private VisualElement BuildPitWing(ClubZone zone, IReadOnlyList<BlueprintPlacement> placements, GameKind[] gamesOrder)
         {
             ClubZoneDescriptor desc = FloorBlueprint.Describe(zone);
-            var wing = Box("blueprint-wing");
+            var wing = Box("blueprint-wing blueprint-wing-" + zone.ToString().ToLowerInvariant());
             wing.name = "floor-zone-" + zone.ToString().ToLowerInvariant();
+            floorZoneWings[zone] = wing;
 
-            var header = Box("blueprint-wing-header");
-            var left = Box("blueprint-wing-titles");
-            left.Add(Txt(desc.Title, "blueprint-wing-title"));
-            left.Add(Txt(desc.English, "blueprint-wing-en"));
-            header.Add(left);
-            wing.Add(header);
+            wing.Add(BuildWingHeader(zone, desc.Title, desc.Subtitle, null));
 
             foreach (GameKind kind in gamesOrder)
             {
                 var pitRow = Box("blueprint-pit-row");
+                floorPitRows[kind] = pitRow;
+
                 var pitMeta = Box("blueprint-pit-meta");
-                pitMeta.Add(Txt(CasinoFloor.GameName(kind), "blueprint-pit-name"));
+                var leftMeta = Box("blueprint-pit-left");
+                leftMeta.Add(Txt(CasinoFloor.GameName(kind), "blueprint-pit-name"));
+                int minWager = WagerLimits.Minimum(CasinoFloor.PageFor(kind));
+                leftMeta.Add(Txt($"最低 {minWager:N0} QM", "blueprint-pit-min"));
+                pitMeta.Add(leftMeta);
+
                 var qBadge = Txt(string.Empty, "blueprint-pit-queue");
                 qBadge.style.display = DisplayStyle.None;
                 floorPitQueueBadges[kind] = qBadge;
@@ -424,9 +838,8 @@ namespace Casino
                 var nodesRow = Box("blueprint-nodes-strip");
                 foreach (BlueprintPlacement pl in placements.Where(p => p.Zone == zone && p.Table.Game == kind))
                 {
-                    CasinoTable target = pl.Table;
-                    var node = new BlueprintTableNode(pl, () => controller.ObserveTable(target, inspectBlueprint: true));
-                    floorMapNodes[target] = node;
+                    var node = CreateTableNode(pl);
+                    floorMapNodes[pl.Table] = node;
                     nodesRow.Add(node);
                 }
                 pitRow.Add(nodesRow);
@@ -439,21 +852,17 @@ namespace Casino
         private VisualElement BuildSlotsArcadeWing(IReadOnlyList<BlueprintPlacement> placements)
         {
             ClubZoneDescriptor desc = FloorBlueprint.Describe(ClubZone.GoldenReelArcade);
-            var wing = Box("blueprint-wing blueprint-wing-slots");
+            var wing = Box("blueprint-wing blueprint-wing-slots blueprint-wing-goldenreelarcade");
             wing.name = "floor-zone-goldenreelarcade";
-
-            var header = Box("blueprint-wing-header");
-            var left = Box("blueprint-wing-titles");
-            left.Add(Txt(desc.Title, "blueprint-wing-title"));
-            left.Add(Txt("20 台经典三轴老虎机", "blueprint-wing-en"));
-            header.Add(left);
+            floorZoneWings[ClubZone.GoldenReelArcade] = wing;
 
             var qBadge = Txt(string.Empty, "blueprint-pit-queue");
             qBadge.style.display = DisplayStyle.None;
             floorPitQueueBadges[GameKind.Slots] = qBadge;
-            header.Add(qBadge);
-            wing.Add(header);
+            wing.Add(BuildWingHeader(ClubZone.GoldenReelArcade, desc.Title, desc.Subtitle, qBadge));
 
+            var slotsPit = Box("blueprint-slots-container");
+            floorPitRows[GameKind.Slots] = slotsPit;
             var slotPlacements = placements.Where(p => p.Zone == ClubZone.GoldenReelArcade).ToArray();
             for (int row = 0; row < 2; row++)
             {
@@ -464,13 +873,13 @@ namespace Casino
                     if (idx >= slotPlacements.Length)
                         break;
                     BlueprintPlacement pl = slotPlacements[idx];
-                    CasinoTable target = pl.Table;
-                    var node = new BlueprintTableNode(pl, () => controller.ObserveTable(target, inspectBlueprint: true));
-                    floorMapNodes[target] = node;
+                    var node = CreateTableNode(pl);
+                    floorMapNodes[pl.Table] = node;
                     bankRow.Add(node);
                 }
-                wing.Add(bankRow);
+                slotsPit.Add(bankRow);
             }
+            wing.Add(slotsPit);
 
             return wing;
         }
@@ -478,34 +887,31 @@ namespace Casino
         private VisualElement BuildHoldemVipWing(IReadOnlyList<BlueprintPlacement> placements)
         {
             ClubZoneDescriptor desc = FloorBlueprint.Describe(ClubZone.HoldemRooms);
-            var wing = Box("blueprint-wing blueprint-wing-poker");
+            var wing = Box("blueprint-wing blueprint-wing-poker blueprint-wing-holdemrooms");
             wing.name = "floor-zone-holdemrooms";
-
-            var header = Box("blueprint-wing-header");
-            var left = Box("blueprint-wing-titles");
-            left.Add(Txt(desc.Title, "blueprint-wing-title"));
-            left.Add(Txt("五档无限注包厢（10 桌）", "blueprint-wing-en"));
-            header.Add(left);
+            floorZoneWings[ClubZone.HoldemRooms] = wing;
 
             var qBadge = Txt(string.Empty, "blueprint-pit-queue");
             qBadge.style.display = DisplayStyle.None;
             floorPitQueueBadges[GameKind.Holdem] = qBadge;
-            header.Add(qBadge);
-            wing.Add(header);
+            wing.Add(BuildWingHeader(ClubZone.HoldemRooms, desc.Title, desc.Subtitle, qBadge));
 
             var suitesGrid = Box("blueprint-poker-suites");
+            floorPitRows[GameKind.Holdem] = suitesGrid;
             for (int tier = 0; tier < PokerStakes.Levels.Length; tier++)
             {
                 PokerStakes stakes = PokerStakes.Levels[tier];
                 var alcove = Box("blueprint-poker-alcove");
-                alcove.Add(Txt(stakes.Name, "blueprint-alcove-title"));
-                alcove.Add(Txt($"{stakes.SmallBlind}/{stakes.BigBlind}", "blueprint-alcove-blinds"));
+                var alcoveHead = Box("blueprint-alcove-head");
+                alcoveHead.Add(Txt(stakes.Name, "blueprint-alcove-title"));
+                alcoveHead.Add(Txt($"盲注 {stakes.SmallBlind:N0}/{stakes.BigBlind:N0} · 入场 {stakes.Range} QM", "blueprint-alcove-blinds"));
+                alcove.Add(alcoveHead);
+
                 var pair = Box("blueprint-alcove-tables");
                 foreach (BlueprintPlacement pl in placements.Where(p => p.Zone == ClubZone.HoldemRooms && p.Table.Stakes == stakes))
                 {
-                    CasinoTable target = pl.Table;
-                    var node = new BlueprintTableNode(pl, () => controller.ObserveTable(target, inspectBlueprint: true));
-                    floorMapNodes[target] = node;
+                    var node = CreateTableNode(pl);
+                    floorMapNodes[pl.Table] = node;
                     pair.Add(node);
                 }
                 alcove.Add(pair);
@@ -515,28 +921,237 @@ namespace Casino
             return wing;
         }
 
+        private VisualElement BuildWingHeader(ClubZone zone, string title, string subtitle, Label queueBadge)
+        {
+            var header = Box("blueprint-wing-header");
+            ClubZone targetZone = zone;
+            var titleBtn = Btn(string.Empty, () => SelectFloorHall(targetZone), "blueprint-wing-title-btn");
+            titleBtn.tooltip = $"点击放大查看「{title}」";
+            var titles = Box("blueprint-wing-titles");
+            titles.pickingMode = PickingMode.Ignore;
+            titles.Add(Txt(title, "blueprint-wing-title"));
+            titles.Add(Txt(subtitle, "blueprint-wing-en"));
+            titleBtn.Add(titles);
+            header.Add(titleBtn);
+
+            if (queueBadge != null)
+                header.Add(queueBadge);
+            return header;
+        }
+
+        private BlueprintTableNode CreateTableNode(BlueprintPlacement placement)
+        {
+            return new BlueprintTableNode(
+                placement,
+                onSelect: target =>
+                {
+                    hoveredFloorTable = null;
+                    controller.ObserveTable(target, inspectBlueprint: true);
+                },
+                onQuickSeat: target =>
+                {
+                    hoveredFloorTable = null;
+                    controller.QuickSeatTable(target);
+                },
+                onHoverEnter: target => PreviewFloorTable(target),
+                onHoverLeave: target =>
+                {
+                    if (hoveredFloorTable == target)
+                        PreviewFloorTable(null);
+                });
+        }
+
+        private VisualElement BuildFloorListView()
+        {
+            var container = Box("floor-list-view");
+            container.name = "floor-list-view";
+
+            var listScroll = new ScrollView(ScrollViewMode.Vertical);
+            listScroll.AddToClassList("floor-list-scroll");
+            listScroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            listScroll.verticalScrollerVisibility = ScrollerVisibility.Auto;
+
+            floorListRows.Clear();
+            IReadOnlyList<BlueprintPlacement> placements = FloorBlueprint.BuildPlacements(controller.Floor.Tables);
+            foreach (BlueprintPlacement pl in placements)
+            {
+                CasinoTable target = pl.Table;
+                var row = Box("floor-list-row");
+                row.name = "floor-list-row-" + target.Id;
+
+                var accentBar = Box("floor-list-accent");
+                row.Add(accentBar);
+
+                var infoCol = Box("floor-list-info");
+                infoCol.Add(Txt(target.Name, "floor-list-name"));
+                string zoneName = FloorBlueprint.Describe(pl.Zone).Title;
+                infoCol.Add(Txt($"{CasinoFloor.GameName(target.Game)} · {zoneName}", "floor-list-sub"));
+                row.Add(infoCol);
+
+                var stakesCol = Box("floor-list-stakes-col");
+                string stakesMain = target.Stakes != null
+                    ? $"盲注 {target.Stakes.SmallBlind:N0}/{target.Stakes.BigBlind:N0}"
+                    : $"最低 {target.Minimum:N0} QM";
+                string stakesSub = target.Stakes != null
+                    ? $"入场 {target.Stakes.Range} QM"
+                    : $"上限 {target.Capacity} 席";
+                stakesCol.Add(Txt(stakesMain, "floor-list-stakes"));
+                stakesCol.Add(Txt(stakesSub, "floor-list-sub"));
+                row.Add(stakesCol);
+
+                var occCol = Box("floor-list-occ-col");
+                var seatLabel = Txt($"0/{target.Capacity} 席", "floor-list-seats");
+                var qBadge = Txt(string.Empty, "floor-list-queue");
+                qBadge.style.display = DisplayStyle.None;
+                occCol.Add(seatLabel);
+                occCol.Add(qBadge);
+                row.Add(occCol);
+
+                var statusPill = Txt("空席", "floor-list-status");
+                row.Add(statusPill);
+
+                var actionCol = Box("floor-list-actions");
+                var watchBtn = Btn("旁观", () =>
+                {
+                    hoveredFloorTable = null;
+                    controller.ObserveTable(target, inspectBlueprint: true);
+                }, "button-secondary floor-list-btn", "floor-list-watch-" + target.Id);
+                var seatBtn = Btn("一键入座", () =>
+                {
+                    hoveredFloorTable = null;
+                    controller.QuickSeatTable(target);
+                }, "button-primary floor-list-btn", "floor-list-seat-" + target.Id);
+                actionCol.Add(watchBtn);
+                actionCol.Add(seatBtn);
+                row.Add(actionCol);
+
+                row.RegisterCallback<PointerEnterEvent>(_ => PreviewFloorTable(target));
+                row.RegisterCallback<PointerLeaveEvent>(_ =>
+                {
+                    if (hoveredFloorTable == target)
+                        PreviewFloorTable(null);
+                });
+                row.RegisterCallback<MouseDownEvent>(evt =>
+                {
+                    if (evt.button == 0 && !(evt.target is Button))
+                    {
+                        hoveredFloorTable = null;
+                        controller.ObserveTable(target, inspectBlueprint: true);
+                    }
+                });
+
+                listScroll.Add(row);
+                floorListRows.Add(new FloorListRowHandle(target, row, accentBar, seatLabel, qBadge, statusPill, seatBtn));
+            }
+
+            floorListEmptyState = Box("floor-empty-state");
+            floorListEmptyState.name = "floor-list-empty";
+            floorListEmptyState.Add(Txt("没有符合当前筛选条件的桌台", "floor-empty-title"));
+            floorListEmptyState.Add(Txt("请调整分厅范围、玩法或状态筛选开关。", "floor-empty-desc"));
+            floorListEmptyState.Add(Btn("重置全部筛选", ResetFloorFilters, "button-primary"));
+            floorListEmptyState.style.display = DisplayStyle.None;
+            listScroll.Add(floorListEmptyState);
+
+            container.Add(listScroll);
+            return container;
+        }
+
+        private bool MatchesFloorFilters(CasinoTable table, bool applyZoneScope)
+        {
+            if (applyZoneScope && !floorOverviewMode && FloorBlueprint.ZoneFor(table.Game) != activeFloorZone)
+                return false;
+            if (floorGameFilter.HasValue && table.Game != floorGameFilter.Value)
+                return false;
+            if (floorOnlyOpenSeats && table.Guests.Count >= table.Capacity)
+                return false;
+            if (floorOnlyActiveTables && !table.IsBusy && table.Guests.Count == 0 && table.UnclaimedProfit <= 0)
+                return false;
+            return true;
+        }
+
+        private void ApplyFloorPresentationState()
+        {
+            if (floorBlueprintMap == null || floorListView == null)
+                return;
+
+            bool isMap = floorViewMode == FloorViewMode.Blueprint;
+            floorBlueprintMap.style.display = isMap ? DisplayStyle.Flex : DisplayStyle.None;
+            floorListView.style.display = isMap ? DisplayStyle.None : DisplayStyle.Flex;
+
+            floorModeMapBtn?.EnableInClassList("choice-selected", isMap);
+            floorModeListBtn?.EnableInClassList("choice-selected", !isMap);
+
+            foreach (var kv in floorHallButtons)
+                kv.Value.EnableInClassList("choice-selected", !floorOverviewMode && kv.Key == activeFloorZone);
+            floorOverviewBtn?.EnableInClassList("choice-selected", floorOverviewMode);
+
+            floorGameAllBtn?.EnableInClassList("choice-selected", !floorGameFilter.HasValue);
+            foreach (var kv in floorGameButtons)
+                kv.Value.EnableInClassList("choice-selected", floorGameFilter.HasValue && kv.Key == floorGameFilter.Value);
+
+            floorFilterOpenBtn?.EnableInClassList("choice-selected", floorOnlyOpenSeats);
+            floorFilterActiveBtn?.EnableInClassList("choice-selected", floorOnlyActiveTables);
+
+            bool anyFilter = floorGameFilter.HasValue || floorOnlyOpenSeats || floorOnlyActiveTables;
+            if (floorFilterResetBtn != null)
+                floorFilterResetBtn.style.display = anyFilter ? DisplayStyle.Flex : DisplayStyle.None;
+
+            floorBlueprintMap.EnableInClassList("floor-map-overview", floorOverviewMode);
+            floorBlueprintMap.EnableInClassList("floor-map-zoomed", !floorOverviewMode);
+
+            if (floorPromenade != null)
+                floorPromenade.style.display = floorOverviewMode ? DisplayStyle.Flex : DisplayStyle.None;
+
+            foreach (var kv in floorZoneWings)
+            {
+                bool showWing = floorOverviewMode || kv.Key == activeFloorZone;
+                kv.Value.style.display = showWing ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+
+            foreach (BlueprintTableNode node in floorMapNodes.Values)
+                node.SetOverviewMode(floorOverviewMode);
+
+            // Hide sibling wing rows container if both wings inside it are hidden (prevents empty gap in zoomed mode)
+            if (floorBlueprintMap.childCount >= 3)
+            {
+                bool showUpper = floorOverviewMode ||
+                                 activeFloorZone == ClubZone.MainConcourse ||
+                                 activeFloorZone == ClubZone.PavilionSalon;
+                bool showLower = floorOverviewMode ||
+                                 activeFloorZone == ClubZone.GoldenReelArcade ||
+                                 activeFloorZone == ClubZone.HoldemRooms;
+                floorBlueprintMap[0].style.display = showUpper ? DisplayStyle.Flex : DisplayStyle.None;
+                floorBlueprintMap[2].style.display = showLower ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+        }
+
         private void RefreshFloorPage()
         {
             if (floorScene == null)
                 return;
 
             CasinoTable selected = controller.ObservedTable;
-            if (floorPageSubtitle != null)
-                floorPageSubtitle.text = $"{controller.Floor.Tables.Count} 张桌与机器（四区俯视导览） · {controller.Floor.Patrons.Count} 名在场赌客";
-
-            foreach (var kv in floorGameButtons)
-                kv.Value.EnableInClassList("choice-selected", kv.Key == selected.Game);
-
-            if (lastWatchedTable != selected)
+            if (selected != null && selected != lastSyncedObservedTable)
             {
-                lastWatchedTable = selected;
-                observedRevision = -1;
-                floorWatchName.text = selected.Name;
-                ClubZone zone = FloorBlueprint.ZoneFor(selected.Game);
-                string zoneTitle = FloorBlueprint.Describe(zone).Title;
-                floorWatchMeta.text = selected.Stakes != null
-                    ? $"{zoneTitle} · 入场余额 {selected.Stakes.Range} QM 币 · 以全部余额游玩"
-                    : $"{zoneTitle} · 最低 {selected.Minimum:N0} QM 币 · {selected.Capacity} 席";
+                lastSyncedObservedTable = selected;
+                ClubZone observedZone = FloorBlueprint.ZoneFor(selected.Game);
+                if (!floorOverviewMode && activeFloorZone != observedZone)
+                {
+                    activeFloorZone = observedZone;
+                    if (floorGameFilter.HasValue && FloorBlueprint.ZoneFor(floorGameFilter.Value) != observedZone)
+                        floorGameFilter = null;
+                    ApplyFloorPresentationState();
+                }
+            }
+
+            if (floorPageSubtitle != null)
+            {
+                string modeLabel = floorViewMode == FloorViewMode.List
+                    ? "高可读列表视图"
+                    : floorOverviewMode
+                        ? "全场 4 区总览"
+                        : $"{FloorBlueprint.Describe(activeFloorZone).Title} · 放大视图";
+                floorPageSubtitle.text = $"{controller.Floor.Tables.Count} 张桌与机器 · {modeLabel} · {controller.Floor.Patrons.Count} 名在场赌客";
             }
 
             if (lastFloorPatronCount != controller.Floor.Patrons.Count && floorRosterHost != null)
@@ -552,7 +1167,10 @@ namespace Casino
                     var card = Btn(string.Empty, () =>
                     {
                         if (targetGuest.Table != null)
+                        {
+                            hoveredFloorTable = null;
                             controller.ObserveTable(targetGuest.Table);
+                        }
                     }, "floor-guest");
                     card.tooltip = targetGuest.PersonaSummary;
                     card.Add(Avatar(guest.Number.ToString("00")));
@@ -589,12 +1207,18 @@ namespace Casino
                     qEntry.Value.text = $"排队 {qLen}";
             }
 
+            // Update map nodes & filter visibility
+            int visibleInScope = 0;
+            bool anyFilter = floorGameFilter.HasValue || floorOnlyOpenSeats || floorOnlyActiveTables;
+            var visibleCountByGame = new Dictionary<GameKind, int>();
+
             foreach (var kv in floorMapNodes)
             {
                 CasinoTable t = kv.Key;
+                BlueprintTableNode node = kv.Value;
                 int qLen = floor.QueueLength(t.Game);
                 bool showNodeQueue = qLen > 0 && t.Number == 1;
-                kv.Value.SyncState(
+                node.SyncState(
                     t.Guests.Count,
                     t.IsBusy,
                     t.BettingOpen,
@@ -603,28 +1227,268 @@ namespace Casino
                     t.UnclaimedProfit > 0,
                     qLen,
                     showNodeQueue);
+
+                bool matches = MatchesFloorFilters(t, applyZoneScope: !floorOverviewMode);
+                if (matches)
+                {
+                    visibleInScope++;
+                    visibleCountByGame[t.Game] = visibleCountByGame.TryGetValue(t.Game, out int c) ? c + 1 : 1;
+                }
+
+                if (floorOverviewMode)
+                {
+                    node.style.display = DisplayStyle.Flex;
+                    node.SetDimmed(anyFilter && !matches);
+                }
+                else
+                {
+                    node.SetDimmed(false);
+                    bool inActiveZone = FloorBlueprint.ZoneFor(t.Game) == activeFloorZone;
+                    node.style.display = (!inActiveZone || matches) ? DisplayStyle.Flex : DisplayStyle.None;
+                }
+            }
+
+            // Hide empty game pit rows when zoomed and filtered
+            foreach (var kv in floorPitRows)
+            {
+                if (floorOverviewMode)
+                {
+                    kv.Value.style.display = DisplayStyle.Flex;
+                    continue;
+                }
+                bool inActiveZone = FloorBlueprint.ZoneFor(kv.Key) == activeFloorZone;
+                bool hasVisible = visibleCountByGame.TryGetValue(kv.Key, out int count) && count > 0;
+                kv.Value.style.display = (!inActiveZone || hasVisible) ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+
+            if (floorMapEmptyState != null)
+                floorMapEmptyState.style.display = (!floorOverviewMode && visibleInScope == 0) ? DisplayStyle.Flex : DisplayStyle.None;
+
+            // Update list rows
+            int visibleListCount = 0;
+            for (int i = 0; i < floorListRows.Count; i++)
+            {
+                FloorListRowHandle handle = floorListRows[i];
+                CasinoTable t = handle.Table;
+                bool matches = MatchesFloorFilters(t, applyZoneScope: !floorOverviewMode);
+                handle.Root.style.display = matches ? DisplayStyle.Flex : DisplayStyle.None;
+                if (!matches)
+                    continue;
+
+                visibleListCount++;
+                bool unclaimed = t.UnclaimedProfit > 0;
+                bool betting = t.BettingOpen;
+                bool busy = t.IsBusy;
+                int qLen = floor.QueueLength(t.Game);
+
+                handle.Root.EnableInClassList("choice-selected", t == selected);
+                handle.AccentBar.EnableInClassList("list-accent-unclaimed", unclaimed);
+                handle.AccentBar.EnableInClassList("list-accent-betting", !unclaimed && betting);
+                handle.AccentBar.EnableInClassList("list-accent-revealing", !unclaimed && !betting && busy);
+
+                handle.SeatLabel.text = $"{t.Guests.Count}/{t.Capacity} 席";
+                if (qLen > 0)
+                {
+                    handle.QueueBadge.text = $"排队 {qLen}";
+                    handle.QueueBadge.style.display = DisplayStyle.Flex;
+                }
+                else
+                {
+                    handle.QueueBadge.style.display = DisplayStyle.None;
+                }
+
+                string statusLabel = unclaimed ? $"待领 +{Amount(t.UnclaimedProfit)}"
+                    : betting ? "下注中"
+                    : busy ? (t.Poker != null ? "对局中" : "开牌中")
+                    : t.Guests.Count > 0 ? "准备下一局" : "空席";
+                handle.StatusPill.text = statusLabel;
+                handle.StatusPill.EnableInClassList("node-status-unclaimed", unclaimed);
+                handle.StatusPill.EnableInClassList("node-status-betting", !unclaimed && betting);
+                handle.StatusPill.EnableInClassList("node-status-revealing", !unclaimed && !betting && busy);
+                handle.StatusPill.EnableInClassList("node-status-idle", !unclaimed && !betting && !busy);
+
+                bool admits = t.Stakes == null || t.Stakes.Admits(controller.Balance + t.UnclaimedProfit);
+                handle.SeatButton.SetEnabled(admits);
+                handle.SeatButton.text = unclaimed ? "领款入座"
+                    : !admits ? "余额不符"
+                    : t.CanSeatPlayer ? "一键入座" : "预约入座";
+            }
+
+            if (floorListEmptyState != null)
+                floorListEmptyState.style.display = visibleListCount == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+
+            if (floorFilterCountLabel != null)
+            {
+                int shown = floorViewMode == FloorViewMode.List ? visibleListCount : visibleInScope;
+                floorFilterCountLabel.text = $"显示 {shown} / {floor.Tables.Count} 桌";
             }
 
             foreach (var item in patronLocations)
                 item.Value.text = PatronPlace(item.Key);
 
-            bool booked = controller.RequestedTable == selected;
-            floorJoin.SetEnabled(!booked && controller.CanQueueSeat);
-            floorCancel.style.display = controller.RequestedTable != null ? DisplayStyle.Flex : DisplayStyle.None;
-            floorSeatStatus.text = booked ? "本局结束后自动进入" :
-                selected.UnclaimedProfit > 0 ? $"待领赢款 {CoinAmount(selected.UnclaimedProfit)}" :
-                !controller.CanQueueSeat ? (selected.Stakes != null
-                    ? $"请等上一手结算，或确认余额在 {selected.Stakes.Range} QM 之间"
-                    : "请等上一手结算") :
-                selected.Status + $" · 在座 {selected.Guests.Count}/{selected.Capacity} 席 · 可旁观或入座";
+            UpdateFloorInspector();
+        }
 
-            floorRoadmap?.Refresh(selected);
-
-            if (observedRevision == selected.Revision)
+        private void UpdateFloorInspector()
+        {
+            if (floorScene == null)
                 return;
-            observedRevision = selected.Revision;
+
+            CasinoTable locked = controller.ObservedTable;
+            CasinoTable displayed = hoveredFloorTable ?? locked;
+            if (displayed == null)
+                return;
+
+            bool isHoverPreview = hoveredFloorTable != null && hoveredFloorTable != locked;
+            bool unclaimed = displayed.UnclaimedProfit > 0;
+            bool betting = displayed.BettingOpen;
+            bool busy = displayed.IsBusy;
+            int qLen = controller.Floor.QueueLength(displayed.Game);
+
+            if (floorPreviewTag != null)
+            {
+                floorPreviewTag.text = isHoverPreview
+                    ? "悬停预览 · 点击桌台锁定"
+                    : controller.RequestedTable == displayed
+                        ? "已预约本桌 · 即将入座"
+                        : "当前锁定桌情";
+                floorPreviewTag.EnableInClassList("floor-preview-tag-hover", isHoverPreview);
+            }
+
+            if (floorWatchStatusPill != null)
+            {
+                floorWatchStatusPill.text = unclaimed ? "待领赢款"
+                    : betting ? "下注中"
+                    : busy ? (displayed.Poker != null ? "对局中" : "开牌中")
+                    : displayed.Guests.Count > 0 ? "准备下一局" : "空席";
+                floorWatchStatusPill.EnableInClassList("node-status-unclaimed", unclaimed);
+                floorWatchStatusPill.EnableInClassList("node-status-betting", !unclaimed && betting);
+                floorWatchStatusPill.EnableInClassList("node-status-revealing", !unclaimed && !betting && busy);
+                floorWatchStatusPill.EnableInClassList("node-status-idle", !unclaimed && !betting && !busy);
+            }
+
+            if (floorWatchName != null)
+                floorWatchName.text = displayed.Name;
+
+            if (floorWatchMeta != null)
+            {
+                ClubZone zone = FloorBlueprint.ZoneFor(displayed.Game);
+                string zoneTitle = FloorBlueprint.Describe(zone).Title;
+                floorWatchMeta.text = displayed.Stakes != null
+                    ? $"{zoneTitle} · {CasinoFloor.GameName(displayed.Game)} · 全余额游玩（入场 {displayed.Stakes.Range} QM）"
+                    : $"{zoneTitle} · {CasinoFloor.GameName(displayed.Game)} · 最低注 {displayed.Minimum:N0} QM";
+            }
+
+            if (floorMetricStakes != null)
+            {
+                floorMetricStakes.text = displayed.Stakes != null
+                    ? $"{displayed.Stakes.SmallBlind:N0}/{displayed.Stakes.BigBlind:N0}"
+                    : $"{displayed.Minimum:N0} QM";
+            }
+
+            if (floorMetricSeats != null)
+            {
+                floorMetricSeats.text = qLen > 0
+                    ? $"{displayed.Guests.Count}/{displayed.Capacity} · 排{qLen}"
+                    : $"{displayed.Guests.Count}/{displayed.Capacity} 席";
+            }
+
+            if (floorMetricExtra != null)
+            {
+                floorMetricExtra.text = unclaimed
+                    ? $"+{Amount(displayed.UnclaimedProfit)} QM"
+                    : $"已开 {displayed.Rounds} 局";
+                floorMetricExtra.EnableInClassList("floor-metric-gold", unclaimed);
+            }
+
+            if (floorTrendSummary != null)
+                floorTrendSummary.text = BuildTrendSummaryText(displayed);
+
+            // Actions operate on the locked table (or clearly prompt if hovering another table)
+            CasinoTable actionTarget = locked ?? displayed;
+            bool booked = controller.RequestedTable == actionTarget;
+            bool canJoin = !booked && controller.CanQueueSeat;
+            if (floorJoin != null)
+            {
+                floorJoin.SetEnabled(canJoin);
+                floorJoin.text = booked
+                    ? "已预约 · 即将入座"
+                    : actionTarget.UnclaimedProfit > 0
+                        ? "领取赢款并入座  ›"
+                        : !controller.CanQueueSeat
+                            ? "暂不可入座"
+                            : actionTarget.CanSeatPlayer
+                                ? "立即入座  ›"
+                                : "预约下一局入座";
+            }
+
+            if (floorSpectateBtn != null)
+            {
+                floorSpectateBtn.text = isHoverPreview ? "返回锁定桌" : "正在旁观";
+                floorSpectateBtn.SetEnabled(isHoverPreview);
+            }
+
+            if (floorCancel != null)
+                floorCancel.style.display = controller.RequestedTable != null ? DisplayStyle.Flex : DisplayStyle.None;
+
+            if (floorSeatStatus != null)
+            {
+                floorSeatStatus.text = isHoverPreview
+                    ? $"正在预览「{displayed.Name}」· 点击左侧桌台即可锁定并操作"
+                    : booked
+                        ? "已为您预留席位，本局结束后自动进入牌桌"
+                        : actionTarget.UnclaimedProfit > 0
+                            ? $"本桌有待领赢款 {CoinAmount(actionTarget.UnclaimedProfit)}，立即入座自动领取"
+                            : !controller.CanQueueSeat
+                                ? (actionTarget.Stakes != null
+                                    ? $"需余额在 {actionTarget.Stakes.Range} QM 之间，或等待上一手结算"
+                                    : "请等待上一手结算")
+                                : $"{actionTarget.Status} · 在座 {actionTarget.Guests.Count}/{actionTarget.Capacity} 席 · 可直接入座或继续旁观";
+            }
+
+            floorRoadmap?.Refresh(displayed);
+
+            if (lastDisplayedInspectorTable == displayed && observedRevision == displayed.Revision)
+                return;
+            lastDisplayedInspectorTable = displayed;
+            observedRevision = displayed.Revision;
             floorScene.Clear();
-            BuildTableScene(floorScene, selected);
+            BuildTableScene(floorScene, displayed);
+        }
+
+        private static string BuildTrendSummaryText(CasinoTable table)
+        {
+            TableRoadmap road = table.Roadmap;
+            if (road != null && road.TotalRecorded > 0)
+            {
+                switch (table.Game)
+                {
+                    case GameKind.Baccarat:
+                        return $"累计 {road.TotalRecorded} 局 · 庄 {road.BankerWins} / 闲 {road.PlayerWins} / 和 {road.Ties}" +
+                               (road.BankerPairs + road.PlayerPairs > 0
+                                   ? $" · 对子 {road.BankerPairs}/{road.PlayerPairs}"
+                                   : string.Empty);
+                    case GameKind.Roulette:
+                    {
+                        var recent = road.GetRecentRoulette(6)
+                            .Select(r => $"{r.Number}({(r.IsZero ? "绿" : r.IsRed ? "红" : "黑")})");
+                        return $"累计 {road.TotalRecorded} 局（红 {road.RouletteRedCount} / 黑 {road.RouletteBlackCount} / 零 {road.RouletteZeroCount}）· 最近：{string.Join(" · ", recent)}";
+                    }
+                    case GameKind.SicBo:
+                    {
+                        var recent = road.GetRecentSicBo(6).Select(s => $"{s.Badge}{s.Total}");
+                        return $"累计 {road.TotalRecorded} 局（大 {road.SicBoBigCount} / 小 {road.SicBoSmallCount} / 围 {road.SicBoTripleCount}）· 最近：{string.Join(" · ", recent)}";
+                    }
+                    case GameKind.FanTan:
+                        return $"累计 {road.TotalRecorded} 局 · 1番 {road.Fan1Count} / 2番 {road.Fan2Count} / 3番 {road.Fan3Count} / 4番 {road.Fan4Count}";
+                }
+            }
+
+            if (table.History.Count > 0)
+                return $"累计 {table.Rounds} 局 · 最新：{table.History[table.History.Count - 1]}";
+            return table.Guests.Count > 0
+                ? $"累计 {table.Rounds} 局 · 桌内 {table.Guests.Count} 位赌客正在准备中"
+                : "暂无历史牌路 · 随时入座开启新靴";
         }
 
         private void UpdateLive()
@@ -632,6 +1496,8 @@ namespace Casino
             if (root.style.display.value == DisplayStyle.None)
                 return;
             RefreshHeader();
+            if (lastPage == CasinoPage.Lobby)
+                RefreshLobbyLiveStats();
             if (lastPage == CasinoPage.Floor)
                 RefreshFloorPage();
             UpdateTableClock();
@@ -693,6 +1559,8 @@ namespace Casino
 
         private void BuildTableScene(VisualElement scene, CasinoTable table)
         {
+            scene.Add(Txt($"在座 AI 赌客（{table.Guests.Count}/{table.Capacity} 席）", "floor-watch-section-label"));
+
             var seats = Box("floor-seats");
             HoldemRound poker = table.Poker?.Round;
             if (poker != null && (table.IsBusy || table.Guests.Count > 0))
@@ -703,12 +1571,14 @@ namespace Casino
                     CasinoPatron guest = table.Guests.FirstOrDefault(candidate => candidate.Name == seat.Name);
                     var tile = Box("floor-seat");
                     tile.EnableInClassList("choice-selected", poker.Turn == index);
+                    if (guest != null)
+                        tile.tooltip = guest.PersonaSummary;
                     tile.Add(Avatar(guest?.Number.ToString("00") ?? (seat.Name == "你" ? "你" : "–")));
                     tile.Add(Txt(seat.Name, "floor-guest-name"));
                     if (guest != null)
                         tile.Add(Txt(guest.PersonaLabel, "patron-persona-tag"));
-                    tile.Add(Txt(HoldemSeatStatus(poker, index), "floor-muted"));
-                    tile.Add(Txt(PokerAmount(seat.Chips), "floor-muted"));
+                    tile.Add(Txt(HoldemSeatStatus(poker, index), "floor-seat-detail"));
+                    tile.Add(Txt($"筹码 {PokerAmount(seat.Chips)}", "floor-seat-bankroll"));
                     if (!seat.Folded)
                     {
                         var cards = Box("poker-cards floor-hand");
@@ -719,20 +1589,29 @@ namespace Casino
                     seats.Add(tile);
                 }
             }
-            else
+            else if (table.Guests.Count > 0)
             {
                 foreach (CasinoPatron guest in table.Guests)
                 {
                     var tile = Box("floor-seat");
+                    tile.tooltip = guest.PersonaSummary;
                     tile.Add(Avatar(guest.Number.ToString("00")));
                     tile.Add(Txt(guest.Name, "floor-guest-name"));
                     tile.Add(Txt(guest.PersonaLabel, "patron-persona-tag"));
-                    tile.Add(Txt(table.Stakes == null ? "在座" : PokerAmount(guest.PokerChips), "floor-muted"));
+                    string bankrollText = table.Stakes != null
+                        ? $"筹码 {PokerAmount(guest.PokerChips)}"
+                        : $"资金 {Amount(guest.Funds)} QM";
+                    tile.Add(Txt(bankrollText, "floor-seat-bankroll"));
                     seats.Add(tile);
                 }
             }
-            if (seats.childCount > 0)
-                scene.Add(seats);
+            else
+            {
+                var emptySeat = Box("floor-seat-empty");
+                emptySeat.Add(Txt("当前暂无在座赌客 · 点击「立即入座」即可开局", "floor-seat-empty-text"));
+                seats.Add(emptySeat);
+            }
+            scene.Add(seats);
 
             if (poker != null)
             {
@@ -781,7 +1660,7 @@ namespace Casino
                 return;
             var log = Box("floor-feed");
             log.Add(Txt("桌上动态", "strategy-title"));
-            foreach (string line in table.History.Reverse())
+            foreach (string line in table.History.Reverse().Take(6))
                 log.Add(Txt(line, "floor-log-line"));
             scene.Add(log);
         }
@@ -805,15 +1684,11 @@ namespace Casino
 
         private VisualElement BuildAnnouncementBar()
         {
-            // Keep the bar permanently mounted below the header so win notices never shift page layout.
             announcement = Box("win-ticker");
             announcement.name = "win-ticker";
-            announcement.pickingMode = PickingMode.Ignore;
             announcementText = Txt(string.Empty, "win-ticker-text");
             announcementText.name = "win-ticker-text";
-            announcementText.pickingMode = PickingMode.Ignore;
             announcement.Add(announcementText);
-            ShowAnnouncement();
             return announcement;
         }
 
@@ -822,18 +1697,13 @@ namespace Casino
             if (announcementText == null)
                 return;
             WinNotice notice = controller.Floor.Notice;
-            announcementText.text = notice == null
-                ? string.Empty
-                : $"{notice.Winner}  ·  {notice.Table}  ·  净赢 {CoinAmount(notice.Profit)}";
-            announcement?.EnableInClassList("win-ticker-active", notice != null);
+            announcementText.text = notice == null ? string.Empty
+                : $"喜报 · {notice.Winner} 在 {notice.Table} 赢得 {CoinAmount(notice.Profit)}";
         }
 
-        private string PatronPlace(CasinoPatron patron)
-        {
-            int place = controller.Floor.QueuePosition(patron);
-            if (place > 0)
-                return $"排队 · {CasinoFloor.GameName(patron.QueuedFor.Value)} 第 {place} 位";
-            return patron.Table?.Name ?? "休息区";
-        }
+        private static string PatronPlace(CasinoPatron guest) =>
+            guest.Table != null ? $"{guest.Table.Name} · {Amount(guest.Funds)} QM" :
+            guest.QueuedFor is GameKind waiting ? $"排队等待 {CasinoFloor.GameName(waiting)} · {Amount(guest.Funds)} QM" :
+            $"在大厅走动 · {Amount(guest.Funds)} QM";
     }
 }

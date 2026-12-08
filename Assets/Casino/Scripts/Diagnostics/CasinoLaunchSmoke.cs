@@ -10,6 +10,8 @@ namespace Casino
 {
     internal sealed partial class CasinoMenu
     {
+        private bool? launchSmokeFocused;
+
         internal static string SmokeMode(string[] args)
         {
             int index = Array.IndexOf(args, "-casino-smoke");
@@ -46,36 +48,72 @@ namespace Casino
                 Click("party-back");
                 Click("main-solo");
                 RequireSmoke(soloRoot.style.display.value == DisplayStyle.Flex && root.Q("nav-lobby") != null &&
+                    root.Q("nav-collection") != null && root.Q("nav-avatar-capsule") != null &&
                     controller.ActivePage == CasinoPage.Lobby && controller.Floor.Tables.Count == 86 &&
                     controller.Floor.Tables.Select(table => table.Game).Distinct().Count() == 10, "The single-player floor did not mount.");
+                if (!Application.isEditor)
+                {
+                    yield return Until(() => Screen.width == 1440 && Screen.height == 900 && !Screen.fullScreen,
+                        "The standalone layout check did not start in a 1440x900 window.");
+                    yield return VerifySoloFloorLayout("floor-window");
+                    Screen.SetResolution(840, 900, FullScreenMode.Windowed);
+                    yield return Until(() => Screen.width == 840 && Screen.height == 900,
+                        "The standalone layout check could not enter its narrow window.");
+                    yield return VerifySoloFloorLayout("floor-narrow");
+                    DisplayInfo display = Screen.mainWindowDisplayInfo;
+                    controller.SetFullscreen(true);
+                    yield return Until(() => Screen.fullScreenMode == FullScreenMode.FullScreenWindow &&
+                        Screen.width == display.width && Screen.height == display.height,
+                        "The standalone layout check did not enter native borderless fullscreen.");
+                    yield return VerifySoloFloorLayout("floor-fullscreen");
+                    controller.SetFullscreen(false);
+                    yield return Until(() => !Screen.fullScreen, "The standalone layout check did not leave fullscreen.");
+                }
+                Click("nav-avatar-capsule");
                 Click("nav-main-menu");
                 RequireSmoke(menuRoot.name == "main-menu", "The floor could not return to the main menu.");
                 Click("main-settings");
-                RequireSmoke(controller.ActivePage == CasinoPage.Settings, "Settings failed to open from the main menu.");
-                bool blocked = controller.BlockPranks;
-                Click("toggle-pranks");
-                RequireSmoke(controller.BlockPranks != blocked, "The prank preference did not toggle.");
-                Click("nav-main-menu");
+                RequireSmoke(soloRoot.name == "public-settings" && controller.ActivePage == CasinoPage.Settings &&
+                    root.Q("toggle-pranks") == null && root.Q("settings-profile-banner") != null,
+                    "Settings failed to open as a unified public page from the main menu.");
+                bool fourColor = controller.FourColorDeck;
+                Click("toggle-four-color");
+                RequireSmoke(controller.FourColorDeck != fourColor, "The four-color deck preference did not toggle.");
+                Click("settings-tab-solo");
+                Click("settings-tab-lan");
+                bool chatBubbles = controller.ShowLanChatBubbles;
+                Click("toggle-lan-chat-bubbles");
+                RequireSmoke(controller.ShowLanChatBubbles != chatBubbles, "The LAN chat bubbles preference did not toggle.");
+                Click("toggle-lan-chat-bubbles");
+                Click("settings-tab-general");
+                Click("public-back");
+                RequireSmoke(menuRoot.name == "main-menu", "Settings did not return to the main menu.");
                 Click("main-achievements");
-                RequireSmoke(controller.ActivePage == CasinoPage.Achievements, "The hall of honors failed to open from the main menu.");
-                Click("nav-main-menu");
-                int audioSources = UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None).Length;
+                RequireSmoke(soloRoot.name == "public-achievements" && controller.ActivePage == CasinoPage.Achievements,
+                    "The hall of honors failed to open as a unified public page from the main menu.");
+                Click("honor-tier-bronzejade");
+                Click("honor-tier-bronzejade");
+                Click("public-back");
+                RequireSmoke(menuRoot.name == "main-menu", "Hall of honors did not return to the main menu.");
+                int audioSources = UnityEngine.Object.FindObjectsByType<AudioSource>().Length;
                 long memoryBefore = GC.GetTotalMemory(forceFullCollection: true);
                 for (int i = 0; i < 12; i++)
                 {
                     Click("main-solo");
+                    Click("nav-avatar-capsule");
                     Click("nav-main-menu");
                     Click("main-multiplayer");
                     Click("party-back");
                     yield return null;
                     RequireSmoke(root.childCount == 2 && client == null && host == null && beacon == null && discovery == null &&
                         displayed == null && pendingSocial.Count == 0 &&
-                        UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None).Length == audioSources,
+                        UnityEngine.Object.FindObjectsByType<AudioSource>().Length == audioSources,
                         "Repeated mode changes retained a network endpoint, room view, or additional audio source.");
                 }
                 long memoryAfter = GC.GetTotalMemory(forceFullCollection: true);
                 Debug.Log($"CASINO_LAUNCH_SMOKE 12 mode cycles: managed heap {memoryBefore:N0} → {memoryAfter:N0} bytes.");
-                ReportSmoke("solo menu, profiles, 10 games, 86 tables, settings, honors and 12 mode cycles");
+                ReportSmoke("solo menu, profiles, 10 games, 86 tables, settings, honors and 12 mode cycles" +
+                    (Application.isEditor ? string.Empty : ", 1440x900, 840x900, and native fullscreen floor layouts"));
                 yield return null;
                 FinishSmoke();
                 yield break;
@@ -89,6 +127,31 @@ namespace Casino
             decimal soloBalance = controller.Balance;
             int soloHands = controller.RoundsPlayed;
             long soloHonors = controller.Achievements.TotalSettledRounds;
+            if (!owner)
+            {
+                string fixture = Path.Combine(SmokeSavePath(Environment.GetCommandLineArgs()), "lan-avatar-fixture.png");
+                Directory.CreateDirectory(Path.GetDirectoryName(fixture));
+                var image = new Texture2D(36, 20, TextureFormat.RGBA32, false);
+                try
+                {
+                    image.SetPixels32(Enumerable.Range(0, 720).Select(i =>
+                        new Color32((byte)(i % 36 * 7), (byte)(i / 36 * 12), 170, 255)).ToArray());
+                    image.Apply();
+                    File.WriteAllBytes(fixture, image.EncodeToPNG());
+                    RequireSmoke(ImportCustomAvatarFromPath(fixture, out string error), "Could not import test avatar: " + error);
+                }
+                finally
+                {
+                    UnityEngine.Object.Destroy(image);
+                }
+                RequireSmoke(controller.Account.SimulateRecharge("jincan-1280") == AccountResultCode.Success &&
+                    controller.BuyCosmetic("frame-lantern") == AccountResultCode.Success &&
+                    controller.EquipCosmetic("frame-lantern") == AccountResultCode.Success &&
+                    controller.BuyCosmetic("party-effect-dragon") == AccountResultCode.Success &&
+                    controller.EquipCosmetic("party-effect-dragon") == AccountResultCode.Success,
+                    "Could not equip the guest's test cosmetics.");
+            }
+            Click("nav-avatar-capsule");
             Click("nav-main-menu");
             Click("main-multiplayer");
             int soloCues = controller.Audio.CueCount;
@@ -126,6 +189,13 @@ namespace Casino
             }
 
             yield return Until(() => client?.Snapshot?.Seats.Count(seat => seat.Profile != null) == 2, "Two TCP clients did not seat.");
+            yield return Until(() =>
+            {
+                PartyCard guest = client.Snapshot.Seats[1].Profile;
+                return guest?.AvatarHash != null && guest.AvatarFrameId == "frame-lantern" &&
+                    guest.PartyEffectId == "party-effect-dragon" && client.TryGetAvatar(guest.AvatarHash, out byte[] png) &&
+                    png.Length <= PartyAvatar.MaxBytes && (!owner || GetRemoteAvatarTexture(guest.AvatarHash) != null);
+            }, "The guest's custom avatar and equipped cosmetics did not reach the room.");
             if (owner)
             {
                 var chips = root.Q<TextField>("party-starting-chips");
@@ -134,6 +204,9 @@ namespace Casino
                 chips.value = "1375";
                 root.Q<TextField>("party-planned-hands").value = "2";
                 root.Q<DropdownField>("party-blind-interval").index = 1;
+                var nextHandDropdown = root.Q<DropdownField>("party-next-hand-seconds");
+                RequireSmoke(nextHandDropdown != null && nextHandDropdown.choices.Count == 3 && nextHandDropdown.index == 0,
+                    "Host room options did not expose the 5s/8s/manual next-hand dropdown.");
                 Click("party-configure");
             }
 
@@ -182,25 +255,68 @@ namespace Casino
                 RequireSmoke(long.Parse(amount.value) == client.Snapshot.MaximumRaiseTo, "All-in sizing disagrees with the legal maximum.");
                 Click("party-seat-1");
                 RequireSmoke(root.Q<Label>(className: "party-card-stats")?.text == "此玩家隐藏了战绩。", "Guest private career appeared in the name card.");
+                Click("party-mute-player-effects");
+                RequireSmoke(IsPlayerEffectsMuted(client.Snapshot.Seats[1]), "Per-player effect mute toggle did not enable.");
+                Click("party-mute-player-effects");
+                RequireSmoke(!IsPlayerEffectsMuted(client.Snapshot.Seats[1]), "Per-player effect mute toggle did not disable.");
                 yield return CaptureSmoke("lan-card");
                 Click("party-prop-0");
             }
             else
+            {
                 Click("party-phrase-2");
+                Click("party-chat-handle");
+                root.Q<TextField>("party-chat-input").value = "你好牌桌";
+                Click("party-chat-send");
+                Click("party-chat-close");
+            }
 
-            yield return Until(() => flowers && phrase && partyEffects.Q<Label>(className: "party-effect-bubble") != null,
-                "Both clients did not receive and mount the synchronized prop and phrase.");
+            yield return Until(() => flowers && phrase && partyEffects.Q<Label>(className: "party-effect-bubble") != null &&
+                chatHistory.Any(entry => entry.Kind == ChatEntryKind.Player && entry.Text == "你好牌桌"),
+                "Both clients did not receive and mount the synchronized prop, phrase, and free-text chat.");
             if (owner)
+            {
+                launchSmokeFocused = false;
+                RequireSmoke(unreadChatCount > 0, "Collapsed chat drawer did not track unread messages.");
+                Click("party-chat-handle");
+                RequireSmoke(chatDrawerOpen && unreadChatCount == 0, "Opening chat drawer did not clear unread badge.");
+                yield return new WaitForSecondsRealtime(.28f);
+                var chatPanel = chatDrawerWrap.Q(className: "party-chat-panel");
+                Rect chatBounds = chatPanel.worldBound;
+                Rect roomViewport = menuRoot.Q<ScrollView>(className: "party-scroll").worldBound;
+                RequireSmoke(!chatBounds.Overlaps(roomViewport) &&
+                    chatPanel.Contains(menuRoot.panel.Pick(chatBounds.center)),
+                    "The expanded chat drawer overlaps the room viewport or passes pointer events through it.");
+                yield return CaptureSmoke("lan-chat-open");
+                root.Q<TextField>("party-chat-input").value = "欢迎光临";
+                Click("party-chat-send");
+                Click("party-chat-close");
                 yield return CaptureSmoke("lan-social");
+            }
             else
             {
+                yield return Until(() => chatHistory.Any(entry => entry.Kind == ChatEntryKind.Player && entry.Text == "欢迎光临"),
+                    "Guest did not receive host chat reply.");
                 yield return Until(() => now >= nextSocialAt + .15, "The guest's prop cooldown did not expire.");
                 Click("party-seat-0");
                 Click("party-prop-3");
             }
-            yield return Until(() => egg, "The egg prop from the guest was not delivered to both players.");
+            yield return Until(() => egg && (!owner || activeMotions.Count > 0 || partyEffects.Query<Label>(className: "party-effect-bubble").ToList().Any(l => l.text.Contains("扔鸡蛋", StringComparison.Ordinal))),
+                "The egg prop from the guest was not delivered and rendered on both players.");
             if (owner)
             {
+                yield return Until(() => controller.Audio.LastCue == CasinoSoundCue.PartyEgg,
+                    "The live guest prop did not dispatch its sound on the host.");
+                RequireSmoke(backgroundProp is { }, "The unfocused host did not retain the incoming effect.");
+                double visibleUntil = backgroundProp.Value.VisibleUntil;
+                yield return Until(() => now > visibleUntil && !HasPropBubble("扔鸡蛋"),
+                    "The original presentation did not end before the focus-return check.");
+                int beforeReplay = controller.Audio.CueCount;
+                launchSmokeFocused = true;
+                yield return Until(() => HasPropBubble("扔鸡蛋") && controller.Audio.CueCount > beforeReplay &&
+                    controller.Audio.LastCue == CasinoSoundCue.PartyEgg && backgroundProp == null,
+                    "The effect did not replay visually and dispatch sound when the host resumed focus.");
+                launchSmokeFocused = null;
                 root.Q<TextField>("party-raise-amount").value = (client.Snapshot.MinimumRaiseTo + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 Click("party-raise");
             }
@@ -243,28 +359,66 @@ namespace Casino
                     profile.Recent.Any(record => record.Id.EndsWith("-" + expectedHand, StringComparison.Ordinal) && record.Board.Length == 5),
                     "The TCP hand did not reach a zero-rake showdown with a saved hand record.");
 
-                if (hand == 2)
+                if (hand == 1)
+                {
+                    double settledAt = now;
+                    RequireSmoke(settled.Phase == PartyPhase.BetweenHands && settled.NextHandCountdown > 0,
+                        "The first showdown did not open the timed next-hand interval.");
+                    if (!owner)
+                    {
+                        yield return Until(() => now >= nextSocialAt + .1, "The guest prop cooldown did not expire after showdown.");
+                        Click("party-seat-0");
+                        Click("party-prop-4");
+                    }
+                    else
+                        yield return Until(() => HasPropBubble("泼冰水桶") && controller.Audio.LastCue == CasinoSoundCue.PartyIce,
+                            "The guest prop did not render and dispatch sound during the host showdown interval.");
+                    yield return Until(() => client.Snapshot.Hand == 2, "The five-second timer did not deal without confirmations.");
+                    RequireSmoke(now - settledAt >= 4.5, "The five-second timer dealt too early.");
+                }
+                else if (hand == 2)
                 {
                     RequireSmoke(settled.Phase == PartyPhase.Finished && PartyHonors.IsUnlocked("lan_FirstMatch") &&
                         settled.Standings.Length == 2, "Settlement ledger or first-match medal was missing.");
                     if (owner)
                     {
+                        yield return Until(() => HasPropBubble("敬香槟") && controller.Audio.LastCue == CasinoSoundCue.PartyChampagne,
+                            "The guest prop did not render and dispatch sound on the host standings.");
+                        Click("party-seat-1");
+                        Click("party-mute-player-effects");
+                        Click("party-card-close");
+                        yield return Until(() => HasPropBubble("送热咖啡", muted: true),
+                            "The muted guest's standings prop was not recognized as muted.");
+                        yield return new WaitForSecondsRealtime(.55f);
+                        RequireSmoke(controller.Audio.LastCue != CasinoSoundCue.PartyCoffee &&
+                            !scheduledPartySounds.Any(sound => sound.Cue == CasinoSoundCue.PartyCoffee),
+                            "A muted prop still dispatched sound on the host.");
+                        Click("party-seat-1");
+                        Click("party-mute-player-effects");
+                        Click("party-card-close");
                         Click("party-vote-yes");
                         yield return Until(() => client.Snapshot.VoteSeconds >= 0, "The host's vote did not open.");
                         yield return CaptureSmoke("lan-vote");
                     }
                     else
                     {
+                        yield return Until(() => now >= nextSocialAt + .1, "The guest could not send a standings prop.");
+                        Click("party-seat-0");
+                        Click("party-prop-2");
+                        yield return Until(() => now >= nextSocialAt + .2, "The guest could not send the next standings prop.");
+                        Click("party-seat-0");
+                        Click("party-prop-1");
                         yield return Until(() => client.Snapshot.VoteSeconds >= 0 && client.Snapshot.Seats[0].Vote == PartyVote.Yes,
                             "The guest did not see the host's vote.");
                         yield return new WaitForSecondsRealtime(1.1f);
                         Click("party-vote-yes");
                     }
                 }
-                else if (hand < 5 && owner)
+                else if (hand < 5)
                 {
-                    yield return new WaitForSecondsRealtime(.4f);
-                    Click("party-next");
+                    yield return new WaitForSecondsRealtime(.35f);
+                    if (client.Snapshot.Phase == PartyPhase.BetweenHands && !client.Snapshot.Seats[client.Snapshot.Me].NextReady)
+                        Click("party-next");
                 }
             }
 
@@ -279,13 +433,46 @@ namespace Casino
             yield return Until(() => client.Snapshot.Phase == PartyPhase.Waiting && client.Snapshot.Hand == 0 &&
                 client.Snapshot.Seats.Count(seat => seat.Profile != null && seat.Connected && !seat.Ready) == 2,
                 "Clients did not return to the same ready room.");
+            if (owner)
+            {
+                root.Q<DropdownField>("party-next-hand-seconds").index = 2;
+                Click("party-configure");
+            }
+            yield return Until(() => client.Snapshot.Settings.NextHandSeconds == 0, "Manual cadence did not reach both clients.");
             Click("party-ready");
             if (owner)
             {
                 yield return Until(() => root.Q<Button>("party-start")?.enabledInHierarchy == true, "The new match could not ready.");
                 Click("party-start");
-                yield return Until(() => client.Snapshot.Phase == PartyPhase.Playing, "The new match could not deal.");
-                Click("party-call");
+            }
+            yield return Until(() => client.Snapshot.Phase == PartyPhase.Playing, "The manual match could not deal.");
+            while (client.Snapshot.Phase == PartyPhase.Playing)
+            {
+                PartySnapshot state = client.Snapshot;
+                if (state.Turn == state.Me)
+                {
+                    Click(state.ToCall > 0 ? "party-call" : "party-check");
+                    yield return Until(() => client.Snapshot.Revision != state.Revision || client.Snapshot.Phase != PartyPhase.Playing,
+                        "Manual match action did not advance.");
+                }
+                yield return null;
+            }
+            RequireSmoke(client.Snapshot is { Phase: PartyPhase.BetweenHands, NextHandCountdown: -1 },
+                "The manual match installed a countdown.");
+            if (owner)
+                Click("party-next");
+            yield return Until(() => client.Snapshot.Seats[0].NextReady, "The host's manual confirmation was not synchronized.");
+            yield return new WaitForSecondsRealtime(owner ? 5.1f : 5.5f);
+            RequireSmoke(client.Snapshot.Phase == PartyPhase.BetweenHands && client.Snapshot.Hand == 1 &&
+                !client.Snapshot.Seats[1].NextReady, "Manual mode dealt before the guest confirmed.");
+            if (!owner)
+                Click("party-next");
+            yield return Until(() => client.Snapshot is { Phase: PartyPhase.Playing, Hand: 2 },
+                "Manual unanimity did not start the second hand.");
+            if (owner)
+            {
+                if (client.Snapshot.Turn == client.Snapshot.Me)
+                    Click("party-call");
                 yield return Until(() => client.Snapshot.Phase == PartyPhase.Finished && !client.Snapshot.Seats[1].Connected,
                     "Closing the guest on their turn did not settle the hand and match.");
                 RequireSmoke(client.Snapshot.Seats[1].Folded && !client.Snapshot.Showdown && client.Snapshot.Seats[1].Hole == null &&
@@ -310,7 +497,7 @@ namespace Casino
             else
                 yield return Until(() => client.Snapshot.Phase == PartyPhase.Playing && client.Snapshot.Turn == client.Snapshot.Me,
                     "The guest could not close on their own turn.");
-            ReportSmoke(mode + ", profiles 1/2, raise and calls, flowers and egg, +3 vote, blind rise, history and honors, 2,750 conserved chips" +
+            ReportSmoke(mode + ", profiles 1/2, custom avatar and cosmetics, chat, five-second timer and manual unanimity, props and mute, +3 vote, blind rise, history and honors, 2,750 conserved chips" +
                 (owner ? ", guest disconnect, TCP port reuse and solo return" : ", closed on the guest's turn"));
             FinishSmoke();
         }
@@ -322,6 +509,56 @@ namespace Casino
                 yield return null;
             RequireSmoke(ready(), failure);
         }
+
+        private IEnumerator VerifySoloFloorLayout(string captureName)
+        {
+            Click("nav-floor");
+            foreach (string hall in new[] { "mainconcourse", "holdemrooms", "pavilionsalon", "goldenreelarcade", "overview" })
+            {
+                Click("floor-hall-" + hall);
+                yield return new WaitForEndOfFrame();
+                VerifyFloorPanels("floor-blueprint-map");
+                if (hall == "mainconcourse")
+                {
+                    VisualElement selected = root.Query<BlueprintTableNode>(className: "choice-selected").First();
+                    RequireSmoke(selected != null && selected.resolvedStyle.borderTopColor == (Color)new Color32(250, 222, 152, 255),
+                        "The selected table highlight is not applied to its outer border.");
+                }
+                if (hall == "overview")
+                {
+                    foreach (Label blinds in root.Query<Label>(className: "blueprint-alcove-blinds").ToList())
+                        RequireSmoke(blinds.resolvedStyle.whiteSpace == WhiteSpace.Normal,
+                            "Poker stake ranges cannot wrap inside the overview cards.");
+                }
+                if (hall is "mainconcourse" or "overview")
+                    yield return CaptureSmoke(captureName + "-" + hall);
+            }
+            Click("floor-mode-list");
+            yield return new WaitForEndOfFrame();
+            VerifyFloorPanels("floor-list-view");
+            yield return CaptureSmoke(captureName + "-list");
+            Click("floor-mode-map");
+            Click("floor-hall-mainconcourse");
+            Click("nav-lobby");
+            Debug.Log($"CASINO_LAUNCH_SMOKE floor layout {Screen.width} × {Screen.height} ({Screen.fullScreenMode}).");
+        }
+
+        private void VerifyFloorPanels(string viewName)
+        {
+            VisualElement view = root.Q(viewName);
+            VisualElement inspector = root.Q("floor-inspector-panel");
+            Rect workspace = view.worldBound;
+            Rect details = inspector.worldBound;
+            Rect frame = soloRoot.worldBound;
+            RequireSmoke(view.resolvedStyle.display == DisplayStyle.Flex && workspace.width > 0 && details.width > 0 &&
+                !workspace.Overlaps(details) && workspace.xMin >= frame.xMin - 1 && details.xMin >= frame.xMin - 1 &&
+                workspace.xMax <= frame.xMax + 1 && details.xMax <= frame.xMax + 1,
+                $"The {viewName} and inspector overlap or clip horizontally at {Screen.width} × {Screen.height}.");
+        }
+
+        private bool HasPropBubble(string text, bool muted = false) =>
+            partyEffects.Query<Label>(className: muted ? "party-effect-muted" : "party-effect-bubble").ToList()
+                .Any(label => label.text.Contains(text, StringComparison.Ordinal));
 
         private static IEnumerator CaptureSmoke(string name)
         {

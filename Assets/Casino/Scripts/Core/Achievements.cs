@@ -203,6 +203,8 @@ namespace Casino
         private readonly HashSet<int> observedTableIds = new HashSet<int>();
         private readonly Queue<AchievementDefinition> newlyUnlocked = new Queue<AchievementDefinition>();
         private readonly string filePath;
+        private readonly AccountLedger account;
+        private bool pendingHonorRewards;
         private decimal? resetBalance;
         private int[] resetRoadTotals = Array.Empty<int>();
         private int lastReliefClaims;
@@ -224,7 +226,13 @@ namespace Casino
         public string FilePath => filePath;
 
         public AchievementTracker(string saveDirectory = null)
+            : this(saveDirectory, string.IsNullOrWhiteSpace(saveDirectory) ? null : new AccountLedger(saveDirectory))
         {
+        }
+
+        internal AchievementTracker(string saveDirectory, AccountLedger account)
+        {
+            this.account = account;
             byId = Catalog.ToDictionary(d => d.Id, StringComparer.Ordinal);
             if (!string.IsNullOrWhiteSpace(saveDirectory))
             {
@@ -499,6 +507,7 @@ namespace Casino
             unlockedAtById.Clear();
             observedTableIds.Clear();
             newlyUnlocked.Clear();
+            pendingHonorRewards = false;
             TotalSettledRounds = 0;
             TotalWageredQm = 0;
             CurrentWinStreak = 0;
@@ -553,6 +562,7 @@ namespace Casino
             {
                 unlockedAtById[id] = now.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
                 newlyUnlocked.Enqueue(def);
+                pendingHonorRewards = true;
                 changed = true;
             }
             return changed;
@@ -686,6 +696,7 @@ namespace Casino
                     }
                 }
 
+                pendingHonorRewards = unlockedAtById.Count > 0;
                 Revision++;
                 return true;
             }
@@ -714,7 +725,9 @@ namespace Casino
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
             {
                 // Ignore transient disk access issues without interrupting table play.
+                return;
             }
+            TrySettleHonorRewards();
         }
 
         private void LoadFromDisk()
@@ -723,10 +736,27 @@ namespace Casino
                 return;
             try
             {
-                LoadJson(File.ReadAllText(filePath, Encoding.UTF8));
+                if (LoadJson(File.ReadAllText(filePath, Encoding.UTF8)))
+                    TrySettleHonorRewards();
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
             {
+            }
+        }
+
+        private void TrySettleHonorRewards()
+        {
+            if (account == null || !pendingHonorRewards)
+                return;
+            try
+            {
+                AccountResultCode result = account.SettleHonorRewards(unlockedAtById.Keys);
+                pendingHonorRewards = result == AccountResultCode.BalanceOverflow;
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException ||
+                                               exception is InvalidDataException || exception is NotSupportedException)
+            {
+                // Leave the unlocked honor in its save so a later save or load can retry the reward.
             }
         }
 

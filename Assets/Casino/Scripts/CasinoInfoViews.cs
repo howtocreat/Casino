@@ -10,35 +10,77 @@ namespace Casino
     // Rules guide, session history and preferences pages with incremental in-place updates.
     public sealed partial class CasinoView
     {
+        private enum SettingsTab
+        {
+            General = 0,
+            Solo = 1,
+            Lan = 2
+        }
+
         private VisualElement recordsContentHost;
+        private SettingsTab activeSettingsTab = SettingsTab.General;
+        private Button settingsTabGeneralBtn;
+        private Button settingsTabSoloBtn;
+        private Button settingsTabLanBtn;
+        private VisualElement settingsPaneGeneral;
+        private VisualElement settingsPaneSolo;
+        private VisualElement settingsPaneLan;
+
+        // Top Player Name Card Banner in Settings
+        private CasinoAvatar settingsBannerAvatar;
+        private Label settingsBannerName;
+        private Label settingsBannerSlot;
+        private Label settingsBannerTitle;
+
+        // General settings controls
+        private Slider masterVolumeSlider;
+        private Label masterVolumeLabel;
+        private Slider bgmVolumeSlider;
+        private Label bgmVolumeLabel;
+        private Slider sfxVolumeSlider;
+        private Label sfxVolumeLabel;
+        private Button toggleFullscreenBtn;
         private Button toggleAnimationsBtn;
-        private Button togglePranksBtn;
+        private Button toggleFourColorBtn;
+
+        // Solo settings controls
         private Button toggleTipsBtn;
         private Button toggleAdvisorBtn;
         private Button toggleOddsBtn;
-        private Button toggleFullscreenBtn;
-        private Slider masterVolumeSlider;
-        private Label masterVolumeLabel;
-        private Slider sfxVolumeSlider;
-        private Label sfxVolumeLabel;
-        private Slider ambienceVolumeSlider;
-        private Label ambienceVolumeLabel;
+
+        // LAN settings controls
+        private readonly Button[] defaultSlotButtons = new Button[4];
+        private Button togglePublicStatsBtn;
+        private Button toggleLanChatBubblesBtn;
 
         private void ResetInfoReferences()
         {
             recordsContentHost = null;
+            settingsTabGeneralBtn = null;
+            settingsTabSoloBtn = null;
+            settingsTabLanBtn = null;
+            settingsPaneGeneral = null;
+            settingsPaneSolo = null;
+            settingsPaneLan = null;
+            settingsBannerAvatar = null;
+            settingsBannerName = null;
+            settingsBannerSlot = null;
+            settingsBannerTitle = null;
+            masterVolumeSlider = null;
+            masterVolumeLabel = null;
+            bgmVolumeSlider = null;
+            bgmVolumeLabel = null;
+            sfxVolumeSlider = null;
+            sfxVolumeLabel = null;
+            toggleFullscreenBtn = null;
             toggleAnimationsBtn = null;
-            togglePranksBtn = null;
+            toggleFourColorBtn = null;
             toggleTipsBtn = null;
             toggleAdvisorBtn = null;
             toggleOddsBtn = null;
-            toggleFullscreenBtn = null;
-            masterVolumeSlider = null;
-            masterVolumeLabel = null;
-            sfxVolumeSlider = null;
-            sfxVolumeLabel = null;
-            ambienceVolumeSlider = null;
-            ambienceVolumeLabel = null;
+            Array.Clear(defaultSlotButtons, 0, defaultSlotButtons.Length);
+            togglePublicStatsBtn = null;
+            toggleLanChatBubblesBtn = null;
         }
 
         private void BuildRules(VisualElement body)
@@ -216,37 +258,144 @@ namespace Casino
 
         private void BuildSettings(VisualElement body)
         {
-            body.Add(Heading("设置", "调整音效、全屏显示与游戏桌辅助偏好（自动保存至 preferences.json）。", "PREFERENCES"));
+            if (!publicMode)
+            {
+                var links = Box("floor-table-links");
+                CasinoPage target = soloReturnPage == CasinoPage.Settings ? CasinoPage.Lobby : soloReturnPage;
+                links.Add(Btn("‹  返回" + SoloPageLabel(target), () => controller.Navigate(target), "back-button", "settings-return-solo"));
+                body.Add(links);
+            }
+
+            body.Add(Heading("设置", "管理通用音画、单机桌台辅助与联机档案偏好（自动保存至 preferences.json）。", "PREFERENCES"));
+
+            // Top Player Name Card Banner
+            var banner = Btn(string.Empty, OpenProfileFromCurrentContext, "settings-profile-banner", "settings-profile-banner");
+            banner.tooltip = "点击编辑个人名片、称号与自定义八角头像";
+            var bannerLeft = Box("settings-banner-left");
+            bannerLeft.pickingMode = PickingMode.Ignore;
+            settingsBannerAvatar = new CasinoAvatar(0, 0);
+            settingsBannerAvatar.AddToClassList("settings-banner-avatar");
+            bannerLeft.Add(settingsBannerAvatar);
+            var bannerCopy = Box("settings-banner-copy");
+            bannerCopy.pickingMode = PickingMode.Ignore;
+            var bannerTitleRow = Box("settings-banner-name-row");
+            bannerTitleRow.pickingMode = PickingMode.Ignore;
+            settingsBannerName = Txt("雅局玩家", "settings-banner-name");
+            settingsBannerName.name = "settings-banner-name";
+            settingsBannerSlot = Txt("档案 1", "settings-banner-slot");
+            settingsBannerSlot.name = "settings-banner-slot";
+            bannerTitleRow.Add(settingsBannerName);
+            bannerTitleRow.Add(settingsBannerSlot);
+            bannerCopy.Add(bannerTitleRow);
+            settingsBannerTitle = Txt("暂未佩戴成就称号", "settings-banner-subtitle");
+            settingsBannerTitle.name = "settings-banner-title";
+            bannerCopy.Add(settingsBannerTitle);
+            bannerLeft.Add(bannerCopy);
+            banner.Add(bannerLeft);
+            banner.Add(Txt("编辑名片与头像  ›", "settings-banner-cta"));
+            if (identity?.OpenProfileEditor == null)
+                banner.SetEnabled(false);
+            body.Add(banner);
+
+            // 3-Tab Switcher
+            var tabs = Box("settings-tabs");
+            settingsTabGeneralBtn = Btn("通用设置", () => SelectSettingsTab(SettingsTab.General), "floor-tab settings-tab", "settings-tab-general");
+            settingsTabSoloBtn = Btn("单机设置", () => SelectSettingsTab(SettingsTab.Solo), "floor-tab settings-tab", "settings-tab-solo");
+            settingsTabLanBtn = Btn("联机设置", () => SelectSettingsTab(SettingsTab.Lan), "floor-tab settings-tab", "settings-tab-lan");
+            tabs.Add(settingsTabGeneralBtn);
+            tabs.Add(settingsTabSoloBtn);
+            tabs.Add(settingsTabLanBtn);
+            body.Add(tabs);
+
             var settings = Box("settings-panel");
 
-            settings.Add(VolumeSetting("主音量", "全局控制筹码音效与俱乐部环境音总输出。",
+            // Pane 1: General Settings
+            settingsPaneGeneral = Box("settings-pane");
+            settingsPaneGeneral.name = "settings-pane-general";
+            settingsPaneGeneral.Add(VolumeSetting("主音量", "全局控制背景音乐与牌桌音效总输出。",
                 controller.MasterVolume, controller.SetMasterVolume, "slider-master-volume", out masterVolumeSlider, out masterVolumeLabel));
-            settings.Add(VolumeSetting("牌桌音效音量", "陶瓷筹码碰撞、贵宾方牌落桌、发牌翻牌、骰盅、轮盘滚珠与转轴音效。",
+            settingsPaneGeneral.Add(VolumeSetting("背景音乐（BGM）",
+                $"澳门经典酒廊爵士原创配乐（当前曲目：{CasinoAudio.BgmStyleName(controller.BgmStyle)}），调至 0% 可静音。",
+                controller.BgmVolume, controller.SetBgmVolume, "slider-bgm-volume", out bgmVolumeSlider, out bgmVolumeLabel));
+            settingsPaneGeneral.Add(VolumeSetting("牌桌音效（SFX）", "陶瓷筹码碰撞、贵宾方牌落桌、发牌翻牌、骰盅、轮盘滚珠与转轴音效。",
                 controller.SfxVolume, controller.SetSfxVolume, "slider-sfx-volume", out sfxVolumeSlider, out sfxVolumeLabel));
-            settings.Add(VolumeSetting("俱乐部环境音", "柔和低频雅局环境底噪，调至 0% 可完全静音。",
-                controller.AmbienceVolume, controller.SetAmbienceVolume, "slider-ambience-volume", out ambienceVolumeSlider, out ambienceVolumeLabel));
-
-            settings.Add(ToggleSetting("全屏显示", "切换窗口模式与桌面原生无边框全屏（也可按 Alt + Enter 切换，无需切换显示分辨率）。",
+            settingsPaneGeneral.Add(ToggleSetting("全屏显示", "切换窗口模式与桌面原生无边框全屏（也可按 Alt + Enter 切换，无需切换显示分辨率）。",
                 () => controller.SetFullscreen(!controller.Fullscreen), "toggle-fullscreen", out toggleFullscreenBtn));
-            settings.Add(ToggleSetting("精简动画", "立即揭晓牌面、骰子、轮盘和转轴结果。",
+            settingsPaneGeneral.Add(ToggleSetting("精简动画", "立即揭晓牌面、骰子、轮盘和转轴结果。",
                 () => controller.SetAnimations(!controller.CompactAnimations), "toggle-animations", out toggleAnimationsBtn));
-            settings.Add(ToggleSetting("屏蔽整蛊动效", "将联机牌桌的鸡蛋、冰水和折扇改为无声文字提示。",
-                () => controller.SetBlockPranks(!controller.BlockPranks), "toggle-pranks", out togglePranksBtn));
-            settings.Add(ToggleSetting("显示规则提示", "在游戏桌下方显示简要规则和玩法入口。",
+            var fourColor = ToggleSetting("专业四色扑克牌面", "黑桃黑、红桃红、方块蓝、梅花绿，提升多花色牌局辨识度。",
+                () => controller.SetFourColorDeck(!controller.FourColorDeck), "toggle-four-color", out toggleFourColorBtn);
+            fourColor.AddToClassList("setting-last");
+            settingsPaneGeneral.Add(fourColor);
+            settings.Add(settingsPaneGeneral);
+
+            // Pane 2: Solo Settings
+            settingsPaneSolo = Box("settings-pane");
+            settingsPaneSolo.name = "settings-pane-solo";
+            settingsPaneSolo.Add(ToggleSetting("显示规则提示", "在单人游戏桌下方显示简要规则和玩法入口。",
                 () => controller.SetShowTips(!controller.ShowTips), "toggle-tips", out toggleTipsBtn));
-            settings.Add(ToggleSetting("AI 策略助手", "显示选注或当前行动的期望收益与建议。",
+            settingsPaneSolo.Add(ToggleSetting("AI 策略助手", "显示选注或当前行动的期望收益与建议。",
                 () => controller.SetShowAdvisor(!controller.ShowAdvisor), "toggle-advisor", out toggleAdvisorBtn));
             var odds = ToggleSetting("赔率与概率", "显示本桌派彩、命中概率和动态结算说明。",
                 () => controller.SetShowOdds(!controller.ShowOdds), "toggle-odds", out toggleOddsBtn);
             odds.AddToClassList("setting-last");
-            settings.Add(odds);
+            settingsPaneSolo.Add(odds);
+            settings.Add(settingsPaneSolo);
+
+            // Pane 3: LAN Settings
+            settingsPaneLan = Box("settings-pane");
+            settingsPaneLan.name = "settings-pane-lan";
+            var slotRow = SettingRow("默认联机档案槽", "选择启动游戏与单机/联机默认使用的名片档案（命令行 -profile 参数优先）。");
+            var slotChoices = Box("settings-slot-group");
+            for (int i = 0; i < 4; i++)
+            {
+                int slotNumber = i + 1;
+                var slotBtn = Btn("档案 " + slotNumber, () =>
+                {
+                    if (identity?.SetDefaultSlot != null)
+                        identity.SetDefaultSlot(slotNumber);
+                    else
+                        controller.SetDefaultProfileSlot(slotNumber);
+                    RefreshSettings();
+                }, "floor-tab settings-slot-btn", "settings-default-slot-" + slotNumber);
+                defaultSlotButtons[i] = slotBtn;
+                slotChoices.Add(slotBtn);
+            }
+            slotRow.Add(slotChoices);
+            settingsPaneLan.Add(slotRow);
+
+            var publicStatsRow = ToggleSetting("公开战绩", "快捷切换当前名片档案在联机房间中的战绩公开状态；隐藏时他人仅可见你的名片与头像。",
+                () =>
+                {
+                    PartyProfile active = identity?.GetActiveProfile?.Invoke();
+                    bool next = !(active?.PublicStats ?? false);
+                    identity?.SetPublicStats?.Invoke(next);
+                    RefreshSettings();
+                }, "toggle-public-stats", out togglePublicStatsBtn);
+            if (identity?.SetPublicStats == null)
+                togglePublicStatsBtn.SetEnabled(false);
+            settingsPaneLan.Add(publicStatsRow);
+
+            var chatBubblesRow = ToggleSetting("牌桌聊天座位气泡", "联机牌桌收到玩家自由发言时，在对应座位旁弹出简短气泡；关闭后仅在右侧聊天抽屉中查看。",
+                () => controller.SetShowLanChatBubbles(!controller.ShowLanChatBubbles),
+                "toggle-lan-chat-bubbles", out toggleLanChatBubblesBtn);
+            chatBubblesRow.AddToClassList("setting-last");
+            settingsPaneLan.Add(chatBubblesRow);
+            settings.Add(settingsPaneLan);
+
             body.Add(settings);
 
             var about = Box("about-panel");
             about.Add(Txt("澳门雅局 · v" + CasinoController.Version, "history-title"));
-            about.Add(Txt("每次启动从 10,000 QM 币和空白记录开始。商店以模拟美元定价，实际扣款 USD 0.00。", "rule-paragraph"));
+            about.Add(Txt("每次启动单机从 10,000 QM 币和空白记录开始；金灿、外观珍藏与藏宝阁保底永久保存于 account.json。商店以模拟美元定价，实际扣款 USD 0.00。", "rule-paragraph"));
             body.Add(about);
 
+            RefreshSettings();
+        }
+
+        private void SelectSettingsTab(SettingsTab tab)
+        {
+            activeSettingsTab = tab;
             RefreshSettings();
         }
 
@@ -299,28 +448,61 @@ namespace Casino
 
         private void RefreshSettings()
         {
+            // Refresh Top Player Name Card Banner
+            (string nickname, int emblem, int frame, Texture2D customTex, int slotNum, string title) = GetActiveIdentity();
+            settingsBannerAvatar?.SetArt(emblem, frame, customTex);
+            if (settingsBannerName != null)
+                settingsBannerName.text = nickname;
+            if (settingsBannerSlot != null)
+                settingsBannerSlot.text = $"档案 {slotNum}";
+            if (settingsBannerTitle != null)
+                settingsBannerTitle.text = string.IsNullOrEmpty(title)
+                    ? $"头像框：{CasinoAvatar.Frames[Math.Clamp(frame, 0, CasinoAvatar.Frames.Length - 1)]} · 暂未佩戴成就称号"
+                    : $"佩戴称号：{title} · 头像框：{CasinoAvatar.Frames[Math.Clamp(frame, 0, CasinoAvatar.Frames.Length - 1)]}";
+
+            // Refresh 3-tab active states & pane visibility
+            settingsTabGeneralBtn?.EnableInClassList("choice-selected", activeSettingsTab == SettingsTab.General);
+            settingsTabSoloBtn?.EnableInClassList("choice-selected", activeSettingsTab == SettingsTab.Solo);
+            settingsTabLanBtn?.EnableInClassList("choice-selected", activeSettingsTab == SettingsTab.Lan);
+            if (settingsPaneGeneral != null)
+                settingsPaneGeneral.style.display = activeSettingsTab == SettingsTab.General ? DisplayStyle.Flex : DisplayStyle.None;
+            if (settingsPaneSolo != null)
+                settingsPaneSolo.style.display = activeSettingsTab == SettingsTab.Solo ? DisplayStyle.Flex : DisplayStyle.None;
+            if (settingsPaneLan != null)
+                settingsPaneLan.style.display = activeSettingsTab == SettingsTab.Lan ? DisplayStyle.Flex : DisplayStyle.None;
+
+            // Refresh General toggles & sliders
             UpdateToggleBtn(toggleFullscreenBtn, controller.Fullscreen);
             UpdateToggleBtn(toggleAnimationsBtn, controller.CompactAnimations);
-            UpdateToggleBtn(togglePranksBtn, controller.BlockPranks);
-            UpdateToggleBtn(toggleTipsBtn, controller.ShowTips);
-            UpdateToggleBtn(toggleAdvisorBtn, controller.ShowAdvisor);
-            UpdateToggleBtn(toggleOddsBtn, controller.ShowOdds);
-
+            UpdateToggleBtn(toggleFourColorBtn, controller.FourColorDeck);
             if (masterVolumeSlider != null)
             {
                 masterVolumeSlider.SetValueWithoutNotify(controller.MasterVolume);
                 masterVolumeLabel.text = FormatPercent(controller.MasterVolume);
+            }
+            if (bgmVolumeSlider != null)
+            {
+                bgmVolumeSlider.SetValueWithoutNotify(controller.BgmVolume);
+                bgmVolumeLabel.text = FormatPercent(controller.BgmVolume);
             }
             if (sfxVolumeSlider != null)
             {
                 sfxVolumeSlider.SetValueWithoutNotify(controller.SfxVolume);
                 sfxVolumeLabel.text = FormatPercent(controller.SfxVolume);
             }
-            if (ambienceVolumeSlider != null)
-            {
-                ambienceVolumeSlider.SetValueWithoutNotify(controller.AmbienceVolume);
-                ambienceVolumeLabel.text = FormatPercent(controller.AmbienceVolume);
-            }
+
+            // Refresh Solo toggles
+            UpdateToggleBtn(toggleTipsBtn, controller.ShowTips);
+            UpdateToggleBtn(toggleAdvisorBtn, controller.ShowAdvisor);
+            UpdateToggleBtn(toggleOddsBtn, controller.ShowOdds);
+
+            // Refresh LAN controls
+            int defaultSlot = controller.DefaultProfileSlot;
+            for (int i = 0; i < defaultSlotButtons.Length; i++)
+                defaultSlotButtons[i]?.EnableInClassList("choice-selected", i + 1 == defaultSlot);
+            PartyProfile activeProfile = identity?.GetActiveProfile?.Invoke();
+            UpdateToggleBtn(togglePublicStatsBtn, activeProfile?.PublicStats ?? false);
+            UpdateToggleBtn(toggleLanChatBubblesBtn, controller.ShowLanChatBubbles);
         }
 
         private static void UpdateToggleBtn(Button btn, bool enabled)

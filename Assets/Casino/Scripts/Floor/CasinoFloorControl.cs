@@ -106,6 +106,32 @@ namespace Casino
                 Notify();
         }
 
+        internal void QuickSeatGame(CasinoPage page)
+        {
+            CasinoTable target = Floor.Tables
+                .Where(candidate => CasinoFloor.PageFor(candidate.Game) == page)
+                .OrderByDescending(candidate => candidate.UnclaimedProfit > 0)
+                .ThenByDescending(candidate => candidate.Stakes == null || candidate.Stakes.Admits(Balance + candidate.UnclaimedProfit))
+                .ThenByDescending(candidate => candidate.CanSeatPlayer)
+                .ThenBy(candidate => candidate.Guests.Count >= candidate.Capacity ? 1 : 0)
+                .ThenByDescending(candidate => candidate.Guests.Count)
+                .FirstOrDefault();
+            if (target == null)
+                return;
+            ObserveTable(target);
+            if (CanQueueSeat)
+                JoinObservedTable();
+        }
+
+        internal void QuickSeatTable(CasinoTable table)
+        {
+            if (table == null)
+                return;
+            ObserveTable(table, inspectBlueprint: true);
+            if (CanQueueSeat)
+                JoinObservedTable();
+        }
+
         internal void CancelReservation()
         {
             if (RequestedTable != null)

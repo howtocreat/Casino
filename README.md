@@ -1,18 +1,20 @@
-# Casino
+# Casino 3.0.0
 
-Casino is a 2D, Chinese-language simulation of a Macau-style casino. **Play Texas Hold'em with 2–8 players over LAN**, or explore the full casino in single-player. Casino uses virtual QM chips, and the in-game shop simulates purchases at USD 0.00.
+Casino is a 2D, Chinese-language simulation of a Macau-style casino. Play **Texas Hold'em with 2–8 players over LAN** or explore **10 casino games across 86 tables and machines** in single-player. QM chips and JinCan are virtual currencies. The in-game shop simulates purchases at USD 0.00.
 
-**Current version** 2.2.1 · **Unity** 6000.6.9f1 · **Desktop build** Windows x64
+**Source and local Windows x64 build** 3.0.0 · **Unity** 6000.6.9f1 · **Public Windows download** 2.2.1
+
+The 3.0.0 source and local build are awaiting public release. See the [3.0.0 release notes and verification record](Versions/3.0.0/README.md).
 
 ## Download and play
 
-[**Download Casino 2.2.1 for Windows x64**](https://github.com/howtocreat/Casino/releases/download/v2.2.1/Casino-2.2.1-Windows-x64.exe) · [Release notes](https://github.com/howtocreat/Casino/releases/tag/v2.2.1) · [Usage and rights](USAGE.md)
+[**Download Casino 2.2.1 for Windows x64**](https://github.com/howtocreat/Casino/releases/download/v2.2.1/Casino-2.2.1-Windows-x64.exe) · [Public release notes](https://github.com/howtocreat/Casino/releases/tag/v2.2.1) · [Usage and rights](USAGE.md)
 
 Double-click the downloaded EXE. The portable package includes the game runtime and prepares it automatically on first launch. Select **单人畅玩** to enter the solo casino or follow the steps below to join a friend.
 
 ## LAN quick start
 
-1. **Connect to the same local network.** Run **Casino 2.2.1** on every PC. Wi-Fi and Ethernet can share the same router.
+1. **Connect to the same local network.** Run the same Casino build on every PC. Wi-Fi and Ethernet can share the same router.
 2. **Host a room.** Select **多人联机 → 创建德州房间** and leave the room open while players join.
 3. **Join a room.** On each guest PC, open **多人联机** and choose the host's room under **附近的德州扑克房间**. If discovery does not list it, enter the host's LAN IPv4 address and the port shown in the room under **手动直连**, for example `192.168.1.20:27777`, then select **加入房间**.
 4. **Start the match.** Everyone selects **我已准备**, then the host selects **开始第一手**.
@@ -38,19 +40,26 @@ Windows executables, Android test APKs, and local archive ZIPs are stored outsid
 
 ## Gameplay
 
-- Explore **86 tables and machines with 346 seats** across four areas on a live, interactive floor map. The simulation starts with 30 AI patrons and supports up to 519.
+- Choose a game and take a seat from the solo lobby. Explore **86 tables and machines with 346 seats** across 主厅综合区, 贵宾扑克厅, 传统骰轮厅, and 电子机台廊. Switch between the hall maps, full-floor overview, and table list. Use the table inspector to preview seats, AI bankrolls and personas, and recent trends. The simulation starts with 30 AI patrons and supports up to 519.
 - Play baccarat, European roulette, blackjack, sic bo, fan-tan, craps, Caribbean stud, casino war, three-reel slots, and no-limit Texas Hold'em. The game includes optional odds and strategy hints.
-- Follow staged reveals, animated chips, procedural audio, and Macau baccarat roadmaps. Enable reduced animations to reveal results immediately.
-- Browse 32 single-player honors and nine LAN honors, monitor the floor's wealth rankings, and adjust the patron population. New solo sessions start with 10,000 QM and can restore a saved checkpoint.
+- Follow staged reveals, animated chips, and Macau baccarat roadmaps. Choose from three original procedural Macau jazz tracks (葡京雅韵, 路氹夜色, 南湾爵士) and adjust master, BGM, and SFX volume separately. Enable reduced animations for immediate reveals.
+- Browse 32 solo honors and nine LAN honors by 青铜, 白银, 鎏金, or 黑金. Preview and equip 25 cosmetics across seven slots in the Collection Hall. The main menu and solo lobby share the settings, honors, collection, and store pages. Profile identity, including the nickname, badge or custom image, frame, and title, is shared across solo and LAN.
 
-Version 2.0.2 restores proportional UI scaling and native borderless fullscreen on Windows. Use **Alt + Enter** or the in-game fullscreen toggle. See the [2.0.2 release notes](Versions/2.0.2/README.md), [version index](Versions/README.md), and [gameplay rules in Chinese](Docs/GAMEPLAY.md).
+Use **Alt + Enter** or the in-game fullscreen toggle to enter native borderless fullscreen on Windows. See the [version index](Versions/README.md) and [gameplay rules in Chinese](Docs/GAMEPLAY.md).
+
+## Wallet and saves
 
 On Windows, preferences, checkpoints, achievement progress, and exported records are stored under **%USERPROFILE%\AppData\LocalLow\MacauTableLab\Casino**.
 
+New solo launches start at **10,000 QM**. Exchange **1 JinCan for 10 QM** using the top-right QM `+` button. The store offers simulated JinCan packs, direct cosmetic sales, and single or five-pull Treasure Pavilion draws. The tenth consecutive pull without a legendary theme is guaranteed legendary. Eligible unowned legendary themes take priority, and duplicates return JinCan.
+
+The separate **account.json** ledger keeps your JinCan, owned and equipped cosmetics, draw guarantee progress, and honor reward receipts between sessions. A progress reset clears solo and LAN honors and preserves those receipts. See the [account and economy reference](Docs/ACCOUNT-ECONOMY.md).
+
 ## LAN Texas Hold'em
 
-- The host configures the buy-in, blinds, optional blind increases, planned hands, and action timer. Chip inputs accept positive integers such as `1375` and `1,000,000`. Room connections default to **27777/TCP**, and discovery uses **27778/UDP**.
-- The host deals each subsequent hand. Click an avatar for that player's name card and six free props. Eight quick phrases are available at the table, including from spectator seats. Props and phrases share a two-second cooldown. **屏蔽整蛊动效** in settings keeps egg, ice-water, and fan interactions as silent text.
+- The host configures the buy-in, blinds, optional blind increases, planned hands, action timer, and next-hand cadence (`5 秒（默认）` / `8 秒` / `手动`). Chip inputs accept positive integers such as `1375` and `1,000,000`. Room connections default to **27777/TCP**, and discovery uses **27778/UDP**.
+- Between hands, every connected seat can select **下一手**. Unanimous confirmation deals immediately. In timed rooms the countdown can also deal the hand. Unanimity in manual rooms is recalculated when a seat disconnects. Click an opponent's avatar for their name card, six props, and the room-scoped **屏蔽此玩家动效** toggle.
+- Open the chat drawer with **T** or the handle. It includes quick phrases, free-text messages of up to 80 characters, blind and pot updates, and unread counts. Seat chat bubbles can be turned off in LAN settings. Free-text chat has its own 1.2-second cooldown, and props and quick phrases share a two-second cooldown. Custom image avatars and room-enabled cosmetics synchronize across seats.
 - When the planned hands end or only one eligible stack remains, the standings show each player's final stack and net result. **发起加赛 +3 局** opens a 15-second vote. Every seated, connected player with chips must agree, and at least two must remain eligible. A player who declines can select **离座观战** and keep their existing stack frozen for the match. The next hand carries forward the stack values, dealer rotation, and blind schedule. **返回房间准备厅** recalls everyone to the same room and lets the host set up a fresh match. When one player holds every chip, the room can start a fresh match.
 
 At the table, hover over a physical chip column for denomination and count. When raising is legal, a chip click adds its denomination to the current raise target. The pot presets calculate the increment from the pot after calling. The slider and amount field fine-tune the target, and **加注到** submits it.
@@ -70,7 +79,7 @@ The script uses the root portable executable, or builds and packages it when the
 .\Casino-Portable.exe -profile 2
 ```
 
-The launcher accepts slots **1–8**. Each slot has its own career, last 30 hands, and **联机雅局** medals under **Multiplayer/**. Career stats are hidden by default. A public name card displays career totals, rates, and the equipped medal. Recent hand records go only to the player who played the hand. The host deals and settles each hand and sends each seat its own view. LAN play uses plain TCP and UDP discovery and assumes a trusted private network and host. Existing 2.1.0 and 2.2.0 profiles load directly. Use 2.2.1 for both the host and guests because the LAN protocol changed.
+The launcher accepts slots **1–8**. Each slot has its own career, last 30 hands, and **联机雅局** medals under **Multiplayer/**. Career stats are hidden by default. A public name card displays career totals, rates, and the equipped medal. Recent hand records go only to the player who played the hand. The host deals and settles each hand and sends each seat its own view. LAN play uses plain TCP and UDP discovery and assumes a trusted private network and host. Existing LAN profiles load directly. Version 3.0.0 uses protocol v4. Use 3.0.0 on each PC for the full feature set, or use the same public 2.2.1 release on all PCs.
 
 ## Tests
 
@@ -81,7 +90,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestCore.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestFloor.ps1
 ```
 
-The core suites cover chip conservation, eight-player side pots, per-recipient wire privacy, transport deadlines, spectator interactions and cooldown, vote expiry and repeated extensions, blind continuity, room reset, and per-profile medals. The floor smoke test writes to **Logs/floor-smoke.log**. Run `Play-Casino.cmd -casino-smoke solo` to verify Unity Play Mode. Run `Tools/LaunchDualLanTest.ps1 -Smoke` for an automated match between two Windows processes using profiles 1 and 2. Add `-Direct` to exercise IPv4 loopback instead of discovery. Both runs check closing a guest during their turn and reusing the room port. Automated launch checks use isolated saves under **Logs/**.
+The core suites cover chip conservation, eight-player side pots, per-recipient wire privacy, transport deadlines, spectator interactions and cooldown, vote expiry and repeated extensions, blind continuity, room reset, and per-profile medals. They also verify permanent account recovery, exchange, purchases and loadout, honor reward deduplication, and atomic Treasure draws. The floor smoke test writes to **Logs/floor-smoke.log**. Run `Play-Casino.cmd -casino-smoke solo` to verify Unity Play Mode. Run `Tools/LaunchDualLanTest.ps1 -Smoke` for an automated match between two Windows processes using profiles 1 and 2. Add `-Direct` to exercise IPv4 loopback instead of discovery. Both runs check closing a guest during their turn and reusing the room port. Automated launch checks use isolated saves under **Logs/**.
 
 ## Project layout
 

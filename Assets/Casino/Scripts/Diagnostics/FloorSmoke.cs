@@ -19,8 +19,12 @@ namespace Casino
             TestFocusControlsAndResume();
             TestIncrementalUiFeltRoadmapsAndSettings();
             TestV200SequencerBlueprintHonorsAndPersonas();
+            TestV230ShellBgmSettingsAvatarAndHonors();
+            TestV241DualCurrencyShopCollectionAndCosmetics();
+            TestV250LobbyAndFloorClarityRefactor();
+            TestV261Phase4bLanPresentationAndPreferences();
             TestReleaseBoundaries();
-            UnityEngine.Debug.Log($"CASINO_FLOOR_SMOKE PASS: {CasinoController.Version} verified, 9 suites.");
+            UnityEngine.Debug.Log($"CASINO_FLOOR_SMOKE PASS: {CasinoController.Version} verified, 13 suites.");
         }
 
         private static void Require(bool condition, string message)
@@ -500,24 +504,27 @@ namespace Casino
                 Directory.CreateDirectory(directory);
                 string preferencesPath = Path.Combine(directory, "preferences.json");
                 File.WriteAllText(preferencesPath,
-                    "{\"fullscreen\":true,\"resolutionWidth\":1920,\"resolutionHeight\":1080}");
+                    "{\"fullscreen\":true,\"ambienceVolume\":0.33,\"blockPranks\":true,\"resolutionWidth\":1920,\"resolutionHeight\":1080}");
                 using var game = new CasinoController(null, directory, 170);
-                Require(game.Fullscreen,
-                    "Legacy preferences.json with resolution keys must still load fullscreen state cleanly.");
+                Require(game.Fullscreen && Math.Abs(game.BgmVolume - 0.33f) < 0.001f,
+                    "Legacy preferences.json with ambienceVolume/blockPranks/resolution keys must migrate cleanly.");
                 game.SetAnimations(true);
                 using var view = new CasinoView(root, game);
                 view.Render();
 
-                // 1. Store 8-tier USD 0.00 simulated top-up & 777 gift code preserved
-                Require(CasinoController.Version == UnityEngine.Application.version && CasinoController.Packs.Count == 8,
-                    "The app and Unity bundle versions must match, and the QM store must retain all eight packs.");
+                // 1. Store 7-tier USD 0.00 simulated JinCan recharge + 1:10 QM exchange & 777 gift code preserved
+                Require(CasinoController.Version == UnityEngine.Application.version && CasinoController.Packs.Count == 7,
+                    "The app and Unity bundle versions must match, and the JinCan store must expose all seven packs.");
                 VisualElement persistentHeader = root[0];
                 VisualElement persistentTicker = root[1];
                 game.Navigate(CasinoPage.Store);
-                Require(root.Q("shop-pack-qm-10000") != null, "Store 8th pack missing.");
-                game.SelectPack("qm-10000");
+                Require(root.Q("shop-pack-jincan-6480") != null, "Store 7th JinCan pack missing.");
+                game.SelectPack("jincan-6480");
                 game.ConfirmCheckout();
-                Require(game.Balance == 30_000m && root.Q("shop-receipt") != null, "USD 0.00 simulated checkout failed.");
+                Require(game.JincanBalance >= 6480 && root.Q("shop-receipt") != null, "USD 0.00 simulated JinCan checkout failed.");
+                JincanExchangeResult exRes = game.ExchangeJincanToQm(2000);
+                Require(exRes.Code == AccountResultCode.Success && game.Balance == 30_000m,
+                    "1:10 JinCan-to-QM exchange did not credit expected QM balance.");
                 game.Navigate(CasinoPage.Lobby);
                 game.Redeem("777");
                 Require(game.Balance == 30_777m, "777 promo code failed.");
@@ -637,37 +644,50 @@ namespace Casino
                 Require(root.Q<FanTanSilverCup>() != null && root.Q("fantan-felt") != null && root.Q("roadmap-big-road") != null,
                     "Fan-Tan table is missing Silver Cup, interactive felt, or Big Road.");
 
-                // 6. Audio and native fullscreen toggle persist without display resolution switching.
+                // 6. Audio (Master/BGM/SFX), 3-tab settings, 4-color deck, and native fullscreen toggle persist cleanly.
                 game.Navigate(CasinoPage.Settings);
                 Require(root.Q<Slider>("slider-master-volume") != null &&
+                        root.Q<Slider>("slider-bgm-volume") != null &&
                         root.Q<Slider>("slider-sfx-volume") != null &&
-                        root.Q<Slider>("slider-ambience-volume") != null &&
+                        root.Q("settings-profile-banner") != null &&
+                        root.Q("settings-tab-general") != null &&
+                        root.Q("settings-tab-solo") != null &&
+                        root.Q("settings-tab-lan") != null &&
+                        root.Q("toggle-pranks") == null &&
                         root.Q("dropdown-resolution") == null &&
                         root.Q("dropdown-ui-scale") == null &&
-                        root.Q<Button>("toggle-fullscreen") != null,
-                    "Settings page must expose audio sliders and fullscreen toggle without any display resolution selector.");
+                        root.Q<Button>("toggle-fullscreen") != null &&
+                        root.Q<Button>("toggle-four-color") != null,
+                    "Settings page must expose 3-tab architecture, profile banner, Master/BGM/SFX sliders, 4-color deck, and fullscreen without prank toggle or resolution selector.");
 
                 game.SetMasterVolume(0.62f);
                 game.SetSfxVolume(0.74f);
-                game.SetAmbienceVolume(0.28f);
+                game.SetBgmVolume(0.28f);
+                game.SetFourColorDeck(true);
+                game.SetDefaultProfileSlot(3);
                 game.SetFullscreen(false);
-                Require(root.Q<Button>("toggle-fullscreen").text == "已关闭",
-                    "Settings fullscreen toggle did not update to off.");
+                Require(root.Q<Button>("toggle-fullscreen").text == "已关闭" &&
+                        root.Q<Button>("toggle-four-color").text == "已开启",
+                    "Settings toggles did not update.");
                 game.SetFullscreen(true);
                 Require(root.Q<Button>("toggle-fullscreen").text == "已开启",
                     "Settings fullscreen toggle did not update to on.");
 
                 string savedPrefsJson = File.ReadAllText(preferencesPath);
                 Require(!savedPrefsJson.Contains("resolutionWidth", StringComparison.Ordinal) &&
-                        !savedPrefsJson.Contains("resolutionHeight", StringComparison.Ordinal),
-                    "Saved preferences.json must not retain obsolete display resolution fields.");
+                        !savedPrefsJson.Contains("resolutionHeight", StringComparison.Ordinal) &&
+                        !savedPrefsJson.Contains("blockPranks", StringComparison.Ordinal) &&
+                        savedPrefsJson.Contains("\"bgmVolume\"", StringComparison.Ordinal),
+                    "Saved preferences.json must persist bgmVolume and drop obsolete resolution/blockPranks fields.");
 
                 using var reloaded = new CasinoController(null, directory, 171);
                 Require(Math.Abs(reloaded.MasterVolume - 0.62f) < 0.001f &&
                         Math.Abs(reloaded.SfxVolume - 0.74f) < 0.001f &&
-                        Math.Abs(reloaded.AmbienceVolume - 0.28f) < 0.001f &&
+                        Math.Abs(reloaded.BgmVolume - 0.28f) < 0.001f &&
+                        reloaded.FourColorDeck &&
+                        reloaded.DefaultProfileSlot == 3 &&
                         reloaded.Fullscreen,
-                    "Audio volumes and fullscreen preference were not persisted to preferences.json.");
+                    "Audio volumes, four-color deck, default profile slot, and fullscreen preference were not persisted to preferences.json.");
             }
             finally
             {
@@ -815,14 +835,16 @@ namespace Casino
                         root.Query<Label>(className: "patron-persona-tag").ToList().Count >= 30,
                     "Focus page is missing real-time wealth rank banner or patron persona tags.");
 
-                // Top up in simulated store to surpass richest patron (> 230,000 QM) and verify #1 Rank + cl_richest_on_floor
-                game.Navigate(CasinoPage.Store);
-                for (int topUp = 0; topUp < 12; topUp++)
+                // Top up JinCan in simulated store and exchange 1:10 to surpass richest patron (> 230,000 QM)
+                game.OpenStoreTab(StoreTab.Recharge);
+                for (int topUp = 0; topUp < 4; topUp++)
                 {
-                    game.SelectPack("qm-10000");
+                    game.SelectPack("jincan-6480");
                     game.ConfirmCheckout();
                     game.CancelCheckout();
                 }
+                Require(game.ExchangeJincanToQm(24_000).Code == AccountResultCode.Success,
+                    "Exchanging 24,000 JinCan to 240,000 QM failed.");
                 game.Navigate(CasinoPage.Focus);
                 Require(game.Floor.ComputeWealthStanding(game.Balance).IsFirstOverall &&
                         root.Q<Label>("focus-wealth-badge")?.text == "#1" &&
@@ -857,6 +879,615 @@ namespace Casino
                     Require(game.Achievements.UnlockedCount == 0 && afterReset.Achievements.UnlockedCount == 0,
                         "ResetAchievements did not wipe both live state and achievements.json.");
                 }
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, true);
+            }
+        }
+
+        private static void TestV230ShellBgmSettingsAvatarAndHonors()
+        {
+            string directory = Path.Combine(Directory.GetCurrentDirectory(), "Logs", "v230-smoke-" + Guid.NewGuid().ToString("N"));
+            var root = new VisualElement();
+            try
+            {
+                // 1. Procedural Macau lounge jazz BGM synthesis quality & seamlessness
+                float[] bgm = CasinoAudio.SynthesizeBgmBuffer(CasinoBgmStyle.LisboaLounge, out int sr, out float dur);
+                Require(sr == 44100 && dur >= 32f && dur <= 48.5f && bgm.Length > sr * 32,
+                    "Default LisboaLounge BGM must synthesize a 32-48 second clip at 44.1 kHz.");
+                double sumSq = 0;
+                float peak = 0;
+                double goertzel55Sin = 0, goertzel55Cos = 0;
+                for (int i = 0; i < bgm.Length; i++)
+                {
+                    float s = bgm[i];
+                    sumSq += s * s;
+                    float a = Math.Abs(s);
+                    if (a > peak) peak = a;
+                    if (i < sr * 4)
+                    {
+                        double angle = 2.0 * Math.PI * 55.0 * i / sr;
+                        goertzel55Sin += s * Math.Sin(angle);
+                        goertzel55Cos += s * Math.Cos(angle);
+                    }
+                }
+                double rms = Math.Sqrt(sumSq / bgm.Length);
+                double mag55 = Math.Sqrt(goertzel55Sin * goertzel55Sin + goertzel55Cos * goertzel55Cos) / (sr * 2.0);
+                Require(rms > 0.02 && peak <= 0.90f && Math.Abs(bgm[0] - bgm[bgm.Length - 1]) < 0.08f && mag55 < 0.015,
+                    $"BGM spectral/loop check failed (rms={rms:F4}, peak={peak:F3}, mag55={mag55:F4}).");
+
+                // 2. Slimmed 5-item top nav, avatar capsule dropdown, Collection placeholder, and hidden Lobby resume button
+                using var game = new CasinoController(null, directory, 230);
+                game.Redeem("777");
+                using var restarted = new CasinoController(null, directory, 231);
+                Require(restarted.CanResumeSession, "Expected saved checkpoint to exist.");
+                using var view = new CasinoView(root, restarted);
+                view.Render();
+
+                Require(root.Q("nav-lobby") != null &&
+                        root.Q("nav-floor") != null &&
+                        root.Q("nav-store") != null &&
+                        root.Q("nav-collection") != null &&
+                        root.Q("nav-achievements") != null &&
+                        root.Q("nav-avatar-capsule") != null &&
+                        root.Q("resume-session") == null,
+                    "Solo top bar must show 5 primary entries + avatar capsule, and lobby resume button must stay hidden.");
+
+                restarted.Navigate(CasinoPage.Collection);
+                Require(root.Q("collection-view") != null && root.Q("collection-preview-panel") != null,
+                    "Collection Hall did not mount.");
+
+                // 3. Four-color deck styling on VectorPlayingCard
+                var diamondCard = new VectorPlayingCard();
+                var clubCard = new VectorPlayingCard();
+                root.Add(diamondCard);
+                root.Add(clubCard);
+                restarted.SetFourColorDeck(false);
+                diamondCard.SetFace(new Card(1, Suit.Diamonds));
+                clubCard.SetFace(new Card(13, Suit.Clubs));
+                Require(diamondCard.ClassListContains("card-red") && !diamondCard.ClassListContains("card-blue") &&
+                        !clubCard.ClassListContains("card-green"),
+                    "Classic two-color deck classes failed.");
+                restarted.SetFourColorDeck(true);
+                diamondCard.RefreshPalette();
+                clubCard.RefreshPalette();
+                Require(!diamondCard.ClassListContains("card-red") && diamondCard.ClassListContains("card-blue") &&
+                        clubCard.ClassListContains("card-green"),
+                    "Four-color deck did not apply blue diamonds and green clubs.");
+                diamondCard.RemoveFromHierarchy();
+                clubCard.RemoveFromHierarchy();
+
+                // 4. Custom image avatar center-crop, 128x128 PNG persistence, and octagonal alpha mask
+                string srcPath = Path.Combine(directory, "source-photo.png");
+                string dstPath = Path.Combine(directory, "Multiplayer", "avatars", "profile-1.png");
+                Directory.CreateDirectory(directory);
+                var raw = new UnityEngine.Texture2D(200, 120, UnityEngine.TextureFormat.RGBA32, false);
+                try
+                {
+                    var fill = new UnityEngine.Color32[200 * 120];
+                    for (int i = 0; i < fill.Length; i++)
+                        fill[i] = new UnityEngine.Color32(180, 120, 60, 255);
+                    raw.SetPixels32(fill);
+                    raw.Apply(false, false);
+                    File.WriteAllBytes(srcPath, UnityEngine.ImageConversion.EncodeToPNG(raw));
+                }
+                finally
+                {
+                    CasinoAvatarImage.DestroyTexture(raw);
+                }
+
+                Require(CasinoAvatarImage.ImportAndSave(srcPath, dstPath, out UnityEngine.Texture2D masked, out string err) &&
+                        string.IsNullOrEmpty(err) && File.Exists(dstPath) && masked != null,
+                    "Custom avatar import/save failed: " + err);
+                try
+                {
+                    Require(masked.width == 128 && masked.height == 128, "Masked avatar texture must be 128x128.");
+                    // Verify saved PNG on disk is square 128x128
+                    var verifyDisk = new UnityEngine.Texture2D(2, 2, UnityEngine.TextureFormat.RGBA32, false);
+                    try
+                    {
+                        Require(UnityEngine.ImageConversion.LoadImage(verifyDisk, File.ReadAllBytes(dstPath), false) &&
+                                verifyDisk.width == 128 && verifyDisk.height == 128,
+                            "Persisted profile-1.png must be compressed/resized to 128x128.");
+                    }
+                    finally
+                    {
+                        CasinoAvatarImage.DestroyTexture(verifyDisk);
+                    }
+
+                    // Verify reload produces valid masked texture
+                    UnityEngine.Texture2D reloadedTex = CasinoAvatarImage.LoadMaskedAvatar(dstPath);
+                    Require(reloadedTex != null && reloadedTex.width == 128 && reloadedTex.height == 128,
+                        "Reloaded custom avatar texture failed.");
+                    CasinoAvatarImage.DestroyTexture(reloadedTex);
+                }
+                finally
+                {
+                    CasinoAvatarImage.DestroyTexture(masked);
+                }
+
+                // 5. Hall of Honors 4-tier clickable filter buttons + full solo & LAN profile achievement reset
+                var mpStore = new PartyProfileStore(Path.Combine(directory, "Multiplayer"));
+                AchievementTracker lanSlot1 = mpStore.Honors(1);
+                AchievementTracker lanSlot3 = mpStore.Honors(3);
+                lanSlot1.RecordPartyHonor(new PartyHonorProgress { Honor = PartyHonor.FirstMatch, Value = 1 });
+                lanSlot3.RecordPartyHonor(new PartyHonorProgress { Honor = PartyHonor.FirstPot, Value = 1 });
+                Require(lanSlot1.UnlockedCount == 1 && lanSlot3.UnlockedCount == 1,
+                    "Failed to seed LAN honors across slots 1 and 3.");
+
+                restarted.Navigate(CasinoPage.Achievements);
+                var tierButtons = Enum.GetValues(typeof(AchievementTier)).Cast<AchievementTier>()
+                    .ToDictionary(tier => tier, tier => root.Q<Button>("honor-tier-" + tier.ToString().ToLowerInvariant()));
+                Require(tierButtons.Count == 4 && tierButtons.Values.All(button => button != null),
+                    "Missing a clickable tier filter button.");
+                foreach (AchievementTier tier in tierButtons.Keys)
+                {
+                    view.ToggleHonorTierFilter(tier);
+                    Require(tierButtons.All(entry => entry.Value.ClassListContains("honors-tier-selected") == (entry.Key == tier)) &&
+                        AchievementTracker.Catalog.All(definition =>
+                            (root.Q("honor-card-" + definition.Id)?.style.display == DisplayStyle.Flex) == (definition.Tier == tier)),
+                        $"Honor cards or filter selection did not match {tier}.");
+                }
+
+                view.ToggleHonorTierFilter(tierButtons.Keys.Last());
+                int visibleAfterClear = AchievementTracker.Catalog.Count(d =>
+                    root.Q("honor-card-" + d.Id)?.style.display == DisplayStyle.Flex);
+                Require(tierButtons.Values.All(button => !button.ClassListContains("honors-tier-selected")) &&
+                    visibleAfterClear == AchievementTracker.Catalog.Count,
+                    "Clicking the active tier pill again did not clear the tier filter.");
+
+                // Full reset wipes solo AND all LAN profile honor directories
+                restarted.ResetAchievements();
+                Require(restarted.Achievements.UnlockedCount == 0 &&
+                        mpStore.Honors(1).UnlockedCount == 0 &&
+                        mpStore.Honors(3).UnlockedCount == 0,
+                    "ResetAchievements must wipe both solo achievements and all LAN profile honor slots.");
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, true);
+            }
+        }
+
+        private static void TestV241DualCurrencyShopCollectionAndCosmetics()
+        {
+            string directory = Path.Combine(Directory.GetCurrentDirectory(), "Logs", "v241-smoke-" + Guid.NewGuid().ToString("N"));
+            var root = new VisualElement();
+            try
+            {
+                // 1. All 3 original procedural Macau jazz BGM tracks synthesize cleanly and differ acoustically
+                double[] trackRms = new double[3];
+                CasinoBgmStyle[] styles = { CasinoBgmStyle.LisboaLounge, CasinoBgmStyle.MidnightVelvet, CasinoBgmStyle.JadePavilion };
+                for (int sIdx = 0; sIdx < styles.Length; sIdx++)
+                {
+                    float[] buf = CasinoAudio.SynthesizeBgmBuffer(styles[sIdx], out int sr, out float dur);
+                    Require(sr == 44100 && dur >= 32f && dur <= 48.5f && buf.Length > sr * 32,
+                        $"BGM style {styles[sIdx]} produced invalid duration {dur:F2}s.");
+                    double sumSq = 0;
+                    float peak = 0;
+                    for (int i = 0; i < buf.Length; i++)
+                    {
+                        sumSq += buf[i] * buf[i];
+                        float abs = Math.Abs(buf[i]);
+                        if (abs > peak) peak = abs;
+                    }
+                    trackRms[sIdx] = Math.Sqrt(sumSq / buf.Length);
+                    Require(trackRms[sIdx] > 0.02 && peak <= 0.90f && Math.Abs(buf[0] - buf[buf.Length - 1]) < 0.08f,
+                        $"BGM style {styles[sIdx]} failed audio quality/loop check.");
+                }
+                Require(CasinoAudio.BgmStyleName(CasinoBgmStyle.LisboaLounge) == "葡京雅韵" &&
+                        CasinoAudio.BgmStyleName(CasinoBgmStyle.MidnightVelvet) == "路氹夜色" &&
+                        CasinoAudio.BgmStyleName(CasinoBgmStyle.JadePavilion) == "南湾爵士",
+                    "BGM track display names do not match Phase 2B Macau jazz catalog.");
+
+                using var game = new CasinoController(null, directory, 241);
+                game.SetAnimations(true);
+                using var view = new CasinoView(root, game);
+                view.Render();
+
+                // 2. Dual-currency top bar capsules & quick exchange modal with insufficient JinCan auto-jump
+                Require(root.Q<Label>("jincan-balance")?.text == "0" &&
+                        root.Q<Button>("jincan-plus") != null &&
+                        root.Q<Label>("chip-balance")?.text == "10,000" &&
+                        root.Q<Button>("qm-plus") != null,
+                    "Top-right dual-currency capsules (JinCan & QM) with '+' triggers are missing.");
+
+                VisualElement modal = root.Q("qm-exchange-modal");
+                Require(modal != null && modal.style.display == DisplayStyle.None, "Exchange modal must start hidden.");
+                view.OpenExchangeModal();
+                Require(modal.style.display == DisplayStyle.Flex &&
+                        root.Q("exchange-preset-10") != null &&
+                        root.Q("exchange-preset-50") != null &&
+                        root.Q("exchange-preset-100") != null &&
+                        root.Q("exchange-preset-500") != null,
+                    "Exchange modal failed to open or is missing presets.");
+
+                // Confirming with 0 JinCan must auto-close modal & jump to Store Recharge tab!
+                view.SetExchangeDraft(50);
+                view.ConfirmExchangeModal();
+                Require(modal.style.display == DisplayStyle.None &&
+                        game.ActivePage == CasinoPage.Store &&
+                        game.ActiveStoreTab == StoreTab.Recharge &&
+                        !string.IsNullOrEmpty(game.StoreFeedback),
+                    "Insufficient JinCan during QM exchange did not auto-close modal and jump to Store Recharge tab.");
+
+                // 3. Store 3-tab structure: Recharge -> DirectSale -> Treasure (including insufficient JinCan auto-jumps)
+                Require(root.Q("store-tab-recharge") != null &&
+                        root.Q("store-tab-directsale") != null &&
+                        root.Q("store-tab-treasure") != null,
+                    "Store is missing one of the three Phase 2B tabs.");
+
+                // Attempting to buy a Direct Sale item or draw Treasure with 0 JinCan must auto-jump to Recharge
+                game.SelectStoreTab(StoreTab.DirectSale);
+                Require(root.Q("store-directsale-grid") != null, "Direct Sale grid did not mount.");
+                Require(game.BuyCosmetic("card-back-lotus") == AccountResultCode.InsufficientJincan &&
+                        game.ActiveStoreTab == StoreTab.Recharge,
+                    "Buying a Direct Sale cosmetic with insufficient JinCan did not auto-jump to Recharge.");
+
+                game.SelectStoreTab(StoreTab.Treasure);
+                Require(root.Q("treasure-odds-panel") != null &&
+                        root.Q<Label>("treasure-pity-label")?.text.Contains("距必得传说还差 10 抽", StringComparison.Ordinal) == true,
+                    "Treasure tab is missing disclosed odds or pity counter text.");
+                TreasureDrawResult lowDraw = game.DrawTreasure(1, new Random(241));
+                Require(lowDraw.Code == AccountResultCode.InsufficientJincan &&
+                        game.ActiveStoreTab == StoreTab.Recharge,
+                    "Treasure draw with insufficient JinCan did not auto-jump to Recharge.");
+
+                // Simulate USD 0.00 JinCan recharge (jincan-1280) + verify honor unlock toast displays +XX 金灿
+                game.SelectPack("jincan-1280");
+                game.ConfirmCheckout();
+                Require(game.ReceiptId.StartsWith("JC-SIM-", StringComparison.Ordinal) &&
+                        game.JincanBalance >= 1280 &&
+                        root.Q<Label>("jincan-balance")?.text == game.JincanBalance.ToString("#,0", System.Globalization.CultureInfo.InvariantCulture),
+                    "Simulated JinCan recharge did not credit account or update top bar.");
+                Require(game.ActiveHonorToast != null &&
+                        root.Q<Label>("honor-toast-reward")?.text.Contains("金灿", StringComparison.Ordinal) == true,
+                    "Honor unlock toast did not display the awarded +XX 金灿 badge.");
+                game.CancelCheckout();
+
+                // Now exchange 50 JinCan -> +500 QM via modal
+                long jincanBeforeEx = game.JincanBalance;
+                view.OpenExchangeModal();
+                view.SetExchangeDraft(50);
+                view.ConfirmExchangeModal();
+                view.ConfirmExchangeModal();
+                Require(modal.style.display == DisplayStyle.None &&
+                        game.JincanBalance == jincanBeforeEx - 50 &&
+                        game.Balance == 10_500m,
+                    "Modal JinCan-to-QM exchange did not deduct 50 JinCan and credit 500 QM.");
+
+                // 4. Direct Sale purchase & equip across CardBack, CardFace, ChipStyle, AvatarFrame, PartyEffect, BgmTrack
+                game.SelectStoreTab(StoreTab.DirectSale);
+                Require(game.BuyCosmetic("card-back-porcelain") == AccountResultCode.Success &&
+                        game.BuyCosmetic("faces-black-gold") == AccountResultCode.Success &&
+                        game.BuyCosmetic("chips-obsidian") == AccountResultCode.Success &&
+                        game.BuyCosmetic("bgm-cotai") == AccountResultCode.Success,
+                    "Direct Sale cosmetic purchases failed.");
+
+                // 5. Treasure single draw (60) & five-pull (270) with deterministic RNG
+                game.SelectStoreTab(StoreTab.Treasure);
+                long jincanBeforeDraw = game.JincanBalance;
+                TreasureDrawResult single = game.DrawTreasure(1, new Random(7));
+                Require(single.Code == AccountResultCode.Success && single.JincanSpent == 60 &&
+                        single.Prizes.Count == 1 && root.Q("treasure-results-panel") != null,
+                    "Treasure single draw failed.");
+                TreasureDrawResult five = game.DrawTreasure(5, new Random(8));
+                Require(five.Code == AccountResultCode.Success && five.JincanSpent == 270 &&
+                        five.Prizes.Count == 5 &&
+                        game.JincanBalance == jincanBeforeDraw - 330 + single.JincanReturned + five.JincanReturned,
+                    "Treasure five-pull draw failed or did not conserve JinCan with rebates.");
+                int drawRevision = game.TreasureDrawRevision;
+                view.RequestTreasureDraw(1);
+                view.RequestTreasureDraw(5);
+                Require(game.TreasureDrawRevision == drawRevision + 1,
+                    "Rapid clicks across the two Treasure buttons placed more than one order.");
+
+                // 6. Collection Hall: all 7 tabs, owned/locked rendering, preview & live equip propagation
+                game.Navigate(CasinoPage.Collection);
+                foreach (CosmeticCategory cat in Enum.GetValues(typeof(CosmeticCategory)))
+                {
+                    Require(root.Q("collection-tab-" + cat.ToString().ToLowerInvariant()) != null,
+                        $"Collection Hall missing category tab {cat}.");
+                }
+                view.SelectCollectionCategory(CosmeticCategory.CardBack);
+                Require(root.Q("collection-card-card-back-porcelain") != null &&
+                        root.Q("collection-card-card-back-porcelain").ClassListContains("cosmetic-owned") &&
+                        root.Q("collection-card-card-back-lotus").ClassListContains("cosmetic-locked") &&
+                        root.Q("collection-goto-card-back-lotus") != null,
+                    "Collection Hall did not distinguish owned vs locked items or mount direct store link.");
+
+                Require(game.EquipCosmetic("card-back-porcelain") == AccountResultCode.Success &&
+                        game.EquipCosmetic("faces-black-gold") == AccountResultCode.Success &&
+                        game.EquipCosmetic("chips-obsidian") == AccountResultCode.Success &&
+                        game.EquipCosmetic("bgm-cotai") == AccountResultCode.Success,
+                    "Equipping purchased cosmetics failed.");
+                Require(VectorPlayingCard.ActiveBackSkin == "card-back-porcelain" &&
+                        VectorPlayingCard.ActiveFaceSkin == "faces-black-gold" &&
+                        CasinoChipGraphic.ActiveChipStyle == "chips-obsidian" &&
+                        game.Audio.CurrentBgmStyle == CasinoBgmStyle.MidnightVelvet,
+                    "Equipped cosmetics did not propagate to VectorPlayingCard, CasinoChipGraphic, and CasinoAudio.");
+
+                var blackGoldCard = new VectorPlayingCard();
+                root.Add(blackGoldCard);
+                blackGoldCard.SetFace(new Card(1, Suit.Spades));
+                Require(blackGoldCard.ClassListContains("card-face-black-gold"),
+                    "VectorPlayingCard did not apply Black Gold card face class.");
+                blackGoldCard.RemoveFromHierarchy();
+
+                // 7. Persistence across restart: solo QM resets to 10,000 while JinCan & equipped cosmetics persist permanently
+                long persistedJincan = game.JincanBalance;
+                using (var restarted = new CasinoController(null, directory, 242))
+                {
+                    Require(restarted.Balance == Session.StartingChips &&
+                            restarted.JincanBalance == persistedJincan &&
+                            restarted.IsCosmeticEquipped("card-back-porcelain") &&
+                            restarted.IsCosmeticEquipped("faces-black-gold") &&
+                            restarted.IsCosmeticEquipped("chips-obsidian") &&
+                            restarted.IsCosmeticEquipped("bgm-cotai") &&
+                            VectorPlayingCard.ActiveBackSkin == "card-back-porcelain" &&
+                            VectorPlayingCard.ActiveFaceSkin == "faces-black-gold" &&
+                            CasinoChipGraphic.ActiveChipStyle == "chips-obsidian" &&
+                            restarted.Audio.CurrentBgmStyle == CasinoBgmStyle.MidnightVelvet,
+                        "Restart did not reset solo QM to 10,000 while preserving permanent JinCan and equipped cosmetics.");
+                }
+            }
+            finally
+            {
+                // Restore default static visual states for subsequent smoke suites
+                VectorPlayingCard.SetSkins("card-back-crimson", "faces-ivory");
+                VectorPlayingCard.SetFourColorMode(false);
+                CasinoChipGraphic.SetChipStyle("chips-ceramic");
+                CasinoTableThemeStyle.SetTheme("table-green-felt", false);
+                CasinoAvatar.SetCosmeticFrame("frame-classic");
+                PartyMotion.SetEquippedEffect("party-effect-standard");
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, true);
+            }
+        }
+
+        private static void TestV250LobbyAndFloorClarityRefactor()
+        {
+            string directory = Path.Combine(Directory.GetCurrentDirectory(), "Logs", "v250-smoke-" + Guid.NewGuid().ToString("N"));
+            var root = new VisualElement();
+            try
+            {
+                using var game = new CasinoController(null, directory, 250);
+                game.SetAnimations(true);
+                using var view = new CasinoView(root, game);
+                view.Render();
+
+                // 1. Compact Lobby Hero, Quick Gift & 4-Category Macau Game Filtering (10 / 5 / 4 / 1)
+                Require(root.Q<Button>("lobby-enter-floor") != null &&
+                        root.Q<Button>("lobby-quick-gift") != null &&
+                        root.Q<TextField>("gift-code-input") != null &&
+                        root.Q<Button>("gift-code-submit") != null &&
+                        root.Q<Button>("lobby-cat-all") != null &&
+                        root.Q<Button>("lobby-cat-pokercards") != null &&
+                        root.Q<Button>("lobby-cat-dicewheel") != null &&
+                        root.Q<Button>("lobby-cat-electronic") != null,
+                    "Lobby is missing compact hero actions, gift dock, or 4 Macau category filter tabs.");
+
+                int CountVisibleLobbyCards() => root.Query<VisualElement>(className: "game-card").ToList()
+                    .Count(c => c.style.display != DisplayStyle.None);
+
+                Require(CountVisibleLobbyCards() == 10, "Lobby '全部 (10)' must display all 10 games.");
+
+                view.SelectLobbyCategory(LobbyGameCategory.PokerCards);
+                Require(CountVisibleLobbyCards() == 5 &&
+                        root.Q("lobby-card-holdem")?.style.display == DisplayStyle.Flex &&
+                        root.Q("lobby-card-baccarat")?.style.display == DisplayStyle.Flex &&
+                        root.Q("lobby-card-blackjack")?.style.display == DisplayStyle.Flex &&
+                        root.Q("lobby-card-studpoker")?.style.display == DisplayStyle.Flex &&
+                        root.Q("lobby-card-casinowar")?.style.display == DisplayStyle.Flex &&
+                        root.Q("lobby-card-roulette")?.style.display == DisplayStyle.None,
+                    "Lobby '扑克牌类' filter must display exactly Hold'em, Baccarat, Blackjack, Caribbean Stud, and Casino War.");
+
+                view.SelectLobbyCategory(LobbyGameCategory.DiceWheel);
+                Require(CountVisibleLobbyCards() == 4 &&
+                        root.Q("lobby-card-roulette")?.style.display == DisplayStyle.Flex &&
+                        root.Q("lobby-card-sicbo")?.style.display == DisplayStyle.Flex &&
+                        root.Q("lobby-card-craps")?.style.display == DisplayStyle.Flex &&
+                        root.Q("lobby-card-fantan")?.style.display == DisplayStyle.Flex &&
+                        root.Q("lobby-card-slots")?.style.display == DisplayStyle.None,
+                    "Lobby '骰轮传统' filter must display exactly Roulette, Sic Bo, Craps, and Fan-Tan.");
+
+                view.SelectLobbyCategory(LobbyGameCategory.Electronic);
+                Require(CountVisibleLobbyCards() == 1 &&
+                        root.Q("lobby-card-slots")?.style.display == DisplayStyle.Flex,
+                    "Lobby '电子机台' filter must display only Classic Slots.");
+
+                view.SelectLobbyCategory(LobbyGameCategory.All);
+                Require(CountVisibleLobbyCards() == 10, "Returning to '全部 (10)' did not restore all 10 game cards.");
+
+                // 2. 86-Table Floor: Default 4-Hall Zoomed View, Hall Tabs, Overview Toggle & Decluttered Mode
+                game.Navigate(CasinoPage.Floor);
+                double time = 0;
+                for (int t = 0; t < 16; t++)
+                    game.TickFloor(time += 0.35);
+
+                VisualElement map = root.Q("floor-blueprint-map");
+                VisualElement list = root.Q("floor-list-view");
+                Require(map != null && list != null &&
+                        view.ActiveFloorViewMode == FloorViewMode.Blueprint &&
+                        !view.IsFloorOverviewMode &&
+                        map.ClassListContains("floor-map-zoomed") &&
+                        map.style.display == DisplayStyle.Flex &&
+                        list.style.display == DisplayStyle.None,
+                    "Casino Floor must default to 4-hall zoomed blueprint view.");
+
+                Require(root.Q<Button>("floor-hall-mainconcourse")?.text.Contains("主厅综合区", StringComparison.Ordinal) == true &&
+                        root.Q<Button>("floor-hall-holdemrooms")?.text.Contains("贵宾扑克厅", StringComparison.Ordinal) == true &&
+                        root.Q<Button>("floor-hall-pavilionsalon")?.text.Contains("传统骰轮厅", StringComparison.Ordinal) == true &&
+                        root.Q<Button>("floor-hall-goldenreelarcade")?.text.Contains("电子机台廊", StringComparison.Ordinal) == true &&
+                        root.Q<Button>("floor-hall-overview")?.text.Contains("全场总览", StringComparison.Ordinal) == true,
+                    "Casino Floor is missing one of the 4 Macau hall tabs or the Full Overview toggle.");
+
+                // Switch halls and verify only the active hall wing is displayed in zoomed mode
+                view.SelectFloorHall(ClubZone.HoldemRooms);
+                Require(view.ActiveFloorZone == ClubZone.HoldemRooms &&
+                        root.Q("floor-zone-holdemrooms")?.style.display == DisplayStyle.Flex &&
+                        root.Q("floor-zone-mainconcourse")?.style.display == DisplayStyle.None &&
+                        root.Q("floor-zone-pavilionsalon")?.style.display == DisplayStyle.None &&
+                        root.Q("floor-zone-goldenreelarcade")?.style.display == DisplayStyle.None,
+                    "Selecting '贵宾扑克厅' in zoomed mode must display only the Hold'em VIP wing.");
+
+                // Toggle Full Overview -> all 4 wings visible and nodes switch to compact overview class
+                view.SetFloorOverviewMode(true);
+                Require(view.IsFloorOverviewMode &&
+                        map.ClassListContains("floor-map-overview") &&
+                        root.Q("floor-zone-mainconcourse")?.style.display == DisplayStyle.Flex &&
+                        root.Q("floor-zone-holdemrooms")?.style.display == DisplayStyle.Flex &&
+                        root.Q("floor-zone-pavilionsalon")?.style.display == DisplayStyle.Flex &&
+                        root.Q("floor-zone-goldenreelarcade")?.style.display == DisplayStyle.Flex &&
+                        root.Query<BlueprintTableNode>().ToList().All(n => n.ClassListContains("blueprint-node-overview")),
+                    "Full Overview mode must display all 4 zone wings with decluttered overview nodes.");
+
+                // 3. One-Click Blueprint / List View Switching & Filter Toolbar (Game + Open Seats + Active Tables)
+                view.SetFloorViewMode(FloorViewMode.List);
+                Require(view.ActiveFloorViewMode == FloorViewMode.List &&
+                        map.style.display == DisplayStyle.None &&
+                        list.style.display == DisplayStyle.Flex &&
+                        list.Query<VisualElement>(className: "floor-list-row").ToList().Count == 86,
+                    "List view must mount all 86 high-readability table rows.");
+
+                view.SelectFloorGameFilter(GameKind.Roulette);
+                int rouletteRows = list.Query<VisualElement>(className: "floor-list-row").ToList()
+                    .Count(r => r.style.display == DisplayStyle.Flex);
+                Require(rouletteRows == 7, $"Filtering by Roulette in List view should show 7 tables, saw {rouletteRows}.");
+
+                view.SetFloorOnlyOpenSeats(true);
+                view.SetFloorOnlyActiveTables(true);
+                int expectedFiltered = game.Floor.Tables.Count(t =>
+                    t.Game == GameKind.Roulette &&
+                    t.Guests.Count < t.Capacity &&
+                    (t.IsBusy || t.Guests.Count > 0 || t.UnclaimedProfit > 0));
+                int visibleFiltered = list.Query<VisualElement>(className: "floor-list-row").ToList()
+                    .Count(r => r.style.display == DisplayStyle.Flex);
+                Require(visibleFiltered == expectedFiltered &&
+                        root.Q<Button>("floor-filter-reset")?.style.display == DisplayStyle.Flex,
+                    $"Combined open-seat & active filter mismatch (expected {expectedFiltered}, saw {visibleFiltered}).");
+
+                view.ResetFloorFilters();
+                view.SetFloorOverviewMode(true);
+                view.SetFloorViewMode(FloorViewMode.List);
+                int allRowsAfterReset = list.Query<VisualElement>(className: "floor-list-row").ToList()
+                    .Count(r => r.style.display == DisplayStyle.Flex);
+                Require(allRowsAfterReset == 86, "Resetting filters in Overview List view did not restore all 86 rows.");
+
+                // 4. Right Inspector Panel: Hover Preview vs Locked Table, AI Patron Bankrolls & Trend Summary
+                CasinoTable occupiedTable = game.Floor.Tables.FirstOrDefault(t => t.Guests.Count > 0 && t != game.ObservedTable)
+                    ?? game.Floor.Tables[10];
+                view.PreviewFloorTable(occupiedTable);
+                Require(root.Q<Label>("floor-watch-name")?.text == occupiedTable.Name &&
+                        root.Q<Label>("floor-preview-tag")?.text.Contains("悬停预览", StringComparison.Ordinal) == true &&
+                        !string.IsNullOrEmpty(root.Q<Label>("floor-trend-summary")?.text),
+                    "Hover preview did not immediately update right inspector title, preview tag, and trend summary.");
+
+                if (occupiedTable.Guests.Count > 0)
+                {
+                    Require(root.Q("floor-inspector-panel").Query<Label>(className: "floor-seat-bankroll").ToList().Count >= occupiedTable.Guests.Count,
+                        "Right inspector must show bankroll/chips for each seated AI patron.");
+                }
+
+                view.PreviewFloorTable(null);
+                Require(root.Q<Label>("floor-watch-name")?.text == game.ObservedTable.Name &&
+                        root.Q<Label>("floor-preview-tag")?.text.Contains("锁定", StringComparison.Ordinal) == true,
+                    "Leaving hover did not restore the locked table on the right inspector.");
+
+                // 5. Lobby One-Click Seating (QuickSeatGame) enters an open table cleanly
+                game.Navigate(CasinoPage.Lobby);
+                game.QuickSeatGame(CasinoPage.Baccarat);
+                Require(game.ActivePage == CasinoPage.Baccarat || game.RequestedTable?.Game == GameKind.Baccarat,
+                    "QuickSeatGame(Baccarat) did not immediately seat or queue the player at a Baccarat table.");
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, true);
+            }
+        }
+
+        private static void TestV261Phase4bLanPresentationAndPreferences()
+        {
+            string directory = Path.Combine(Directory.GetCurrentDirectory(), "Logs", "v261-smoke-" + Guid.NewGuid().ToString("N"));
+            var root = new VisualElement();
+            try
+            {
+                // 1. ShowLanChatBubbles default true, toggle + persistence in preferences.json, Settings LAN tab toggle
+                using (var game = new CasinoController(null, directory, 261))
+                {
+                    Require(game.ShowLanChatBubbles, "ShowLanChatBubbles should default to true.");
+                    using var view = new CasinoView(root, game);
+                    game.Navigate(CasinoPage.Settings);
+                    view.Render();
+                    Button bubbleToggle = root.Q<Button>("toggle-lan-chat-bubbles");
+                    Require(bubbleToggle != null && bubbleToggle.text == "已开启",
+                        "Settings LAN tab must expose toggle-lan-chat-bubbles defaulting to enabled.");
+                    game.SetShowLanChatBubbles(false);
+                    Require(!game.ShowLanChatBubbles && root.Q<Button>("toggle-lan-chat-bubbles")?.text == "已关闭",
+                        "Toggling ShowLanChatBubbles did not update state or UI.");
+                }
+
+                using (var reloaded = new CasinoController(null, directory, 261))
+                {
+                    Require(!reloaded.ShowLanChatBubbles, "ShowLanChatBubbles preference did not persist across reload.");
+                    reloaded.SetShowLanChatBubbles(true);
+                }
+
+                // 2. Network avatar strict PNG encoder (<= 12 KiB, passes PartyAvatar.Create) & masked decode fallback
+                Directory.CreateDirectory(directory);
+                string noisyAvatarPath = Path.Combine(directory, "noisy-avatar.png");
+                var noisyTex = new UnityEngine.Texture2D(128, 128, UnityEngine.TextureFormat.RGBA32, false);
+                try
+                {
+                    var pixels = new UnityEngine.Color32[128 * 128];
+                    uint rng = 0x1234ABCDu;
+                    for (int i = 0; i < pixels.Length; i++)
+                    {
+                        rng = rng * 1664525u + 1013904223u;
+                        pixels[i] = new UnityEngine.Color32((byte)(rng >> 24), (byte)(rng >> 16), (byte)(rng >> 8), 255);
+                    }
+                    noisyTex.SetPixels32(pixels);
+                    noisyTex.Apply(false, false);
+                    File.WriteAllBytes(noisyAvatarPath, UnityEngine.ImageConversion.EncodeToPNG(noisyTex));
+                }
+                finally
+                {
+                    CasinoAvatarImage.DestroyTexture(noisyTex);
+                }
+
+                byte[] netPng = CasinoAvatarImage.LoadNetworkAvatarPng(noisyAvatarPath);
+                Require(netPng != null && netPng.Length <= PartyAvatar.MaxBytes && PartyAvatar.Create(netPng) != null,
+                    "LoadNetworkAvatarPng must produce a valid protocol-v4 PNG within 12 KiB even for noisy photos.");
+
+                UnityEngine.Texture2D decoded = CasinoAvatarImage.LoadMaskedAvatarFromBytes(netPng);
+                try
+                {
+                    Require(decoded != null && decoded.width == CasinoAvatarImage.TargetSize && decoded.height == CasinoAvatarImage.TargetSize,
+                        "LoadMaskedAvatarFromBytes failed to decode a valid network avatar PNG.");
+                }
+                finally
+                {
+                    CasinoAvatarImage.DestroyTexture(decoded);
+                }
+
+                Require(CasinoAvatarImage.LoadMaskedAvatarFromBytes(new byte[] { 1, 2, 3, 4 }) == null,
+                    "LoadMaskedAvatarFromBytes must return null gracefully on corrupt bytes.");
+
+                // 3. Card flip highlight & LAN cosmetic graphics instantiation
+                var card = new VectorPlayingCard("card-back-porcelain", "faces-four-color");
+                card.SetFlipHighlight(true);
+                Require(card.ClassListContains("party-card-flipping"), "Card flip highlight did not apply class.");
+                card.SetFlipHighlight(false);
+                Require(!card.ClassListContains("party-card-flipping"), "Card flip highlight did not clear class.");
+
+                var felt = new PartyFelt("table-golden-banquet");
+                var dragon = new PartyMotion(UnityEngine.Vector2.zero, new UnityEngine.Vector2(100, 100), PartyMotionKind.Flowers, 1.5f, "party-effect-dragon");
+                var champagne = new PartyMotion(UnityEngine.Vector2.zero, new UnityEngine.Vector2(100, 100), PartyMotionKind.Payout, 1.0f, "party-effect-champagne");
+                Require(felt != null && !dragon.IsFinished && !champagne.IsFinished, "LAN cosmetic felt or motion failed to initialize.");
             }
             finally
             {
@@ -994,33 +1625,36 @@ namespace Casino
         private static void TestStoreAndReset(string directory)
         {
             using var game = new CasinoController(null, directory, 64);
-            game.Navigate(CasinoPage.Store);
-            foreach (QmPack pack in CasinoController.Packs)
+            game.OpenStoreTab(StoreTab.Recharge);
+            foreach (JincanPack pack in CasinoController.Packs)
             {
-                decimal before = game.Balance;
+                long before = game.JincanBalance;
                 game.SelectPack(pack.Id);
                 game.CancelCheckout();
                 game.ConfirmCheckout();
-                Require(game.Balance == before, "A cancelled checkout must not issue funds.");
+                Require(game.JincanBalance == before, "A cancelled checkout must not issue JinCan.");
                 game.SelectPack(pack.Id);
-                game.SelectPayment(pack.BonusCoins > 0 ? CheckoutMethod.TestWallet : CheckoutMethod.TestCard);
+                game.SelectPayment(pack.BonusJincan > 0 ? CheckoutMethod.TestWallet : CheckoutMethod.TestCard);
                 game.ConfirmCheckout();
                 string receipt = game.ReceiptId;
                 game.ConfirmCheckout();
-                Require(game.Balance == before + pack.Coins && game.ReceiptId == receipt && receipt.StartsWith("QM-SIM-"),
-                    "A repeated confirmation must preserve one simulated receipt and one credit.");
+                Require(game.JincanBalance >= before + pack.TotalJincan && game.ReceiptId == receipt && receipt.StartsWith("JC-SIM-"),
+                    "A repeated confirmation must preserve one simulated receipt and one JinCan credit.");
                 game.CancelCheckout();
             }
 
             game.ResetAchievements();
             decimal balance = game.Balance;
+            long jincanAfterReset = game.JincanBalance;
             game.TickFloor(0.25);
-            Require(game.Balance == balance && game.Achievements.UnlockedCount == 0 && game.ActiveHonorToast == null,
-                "Debug reset must preserve cash and suppress stale unlocks on the next floor tick.");
+            Require(game.Balance == balance && game.JincanBalance == jincanAfterReset &&
+                    game.Achievements.UnlockedCount == 0 && game.ActiveHonorToast == null,
+                "Debug reset must preserve cash and JinCan, and suppress stale unlocks on the next floor tick.");
             game.Navigate(CasinoPage.Lobby);
             game.Redeem("777");
-            Require(game.Achievements.IsUnlocked("cc_gift_or_store") && game.ActiveHonorToast != null,
-                "A new qualifying action after reset must be able to unlock achievements again.");
+            Require(game.Achievements.IsUnlocked("cc_gift_or_store") && game.ActiveHonorToast != null &&
+                    game.JincanBalance == jincanAfterReset,
+                "A new qualifying action after reset must unlock achievements again without double-crediting claimed honor JinCan.");
         }
     }
 }

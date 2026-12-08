@@ -54,9 +54,18 @@ namespace Casino
             public bool showOdds = true;
             public float masterVolume = 0.80f;
             public float sfxVolume = 0.85f;
-            public float ambienceVolume = 0.40f;
+            public float bgmVolume = 0.45f;
             public bool fullscreen;
-            public bool blockPranks;
+            public bool fourColorDeck;
+            public int defaultProfileSlot = 1;
+            public int bgmStyle;
+            public bool showLanChatBubbles = true;
+        }
+
+        [Serializable]
+        private sealed class LegacyAudioPreferences
+        {
+            public float ambienceVolume = -1f;
         }
 
         [Serializable]
@@ -95,9 +104,12 @@ namespace Casino
         internal bool ShowOdds => preferences.showOdds;
         internal float MasterVolume => Mathf.Clamp01(preferences.masterVolume);
         internal float SfxVolume => Mathf.Clamp01(preferences.sfxVolume);
-        internal float AmbienceVolume => Mathf.Clamp01(preferences.ambienceVolume);
+        internal float BgmVolume => Mathf.Clamp01(preferences.bgmVolume);
         internal bool Fullscreen => preferences.fullscreen;
-        internal bool BlockPranks => preferences.blockPranks;
+        internal bool FourColorDeck => preferences.fourColorDeck;
+        internal int DefaultProfileSlot => Mathf.Clamp(preferences.defaultProfileSlot, 1, 4);
+        internal int BgmStyle => preferences.bgmStyle;
+        internal bool ShowLanChatBubbles => preferences.showLanChatBubbles;
         internal IReadOnlyList<RoundRecord> Rounds => rounds;
         internal decimal NetProfit { get; private set; }
         internal decimal TotalWagered { get; private set; }
@@ -115,12 +127,19 @@ namespace Casino
                 ReadPreferences(Path.Combine(directory, "session.json.bak")) ?? new Preferences();
             preferences.masterVolume = Mathf.Clamp01(preferences.masterVolume);
             preferences.sfxVolume = Mathf.Clamp01(preferences.sfxVolume);
-            preferences.ambienceVolume = Mathf.Clamp01(preferences.ambienceVolume);
+            preferences.bgmVolume = Mathf.Clamp01(preferences.bgmVolume);
+            preferences.defaultProfileSlot = Mathf.Clamp(preferences.defaultProfileSlot, 1, 4);
         }
 
         internal void Credit(decimal coins)
         {
             Balance += coins;
+            SaveCheckpoint();
+        }
+
+        internal void SetBalance(decimal balance)
+        {
+            Balance = Math.Max(0m, balance);
             SaveCheckpoint();
         }
 
@@ -140,9 +159,27 @@ namespace Casino
             SavePreferences();
         }
 
-        internal void SetBlockPranks(bool block)
+        internal void SetFourColorDeck(bool enabled)
         {
-            preferences.blockPranks = block;
+            preferences.fourColorDeck = enabled;
+            SavePreferences();
+        }
+
+        internal void SetDefaultProfileSlot(int slot)
+        {
+            preferences.defaultProfileSlot = Mathf.Clamp(slot, 1, 4);
+            SavePreferences();
+        }
+
+        internal void SetBgmStyle(int style)
+        {
+            preferences.bgmStyle = style;
+            SavePreferences();
+        }
+
+        internal void SetShowLanChatBubbles(bool enabled)
+        {
+            preferences.showLanChatBubbles = enabled;
             SavePreferences();
         }
 
@@ -176,9 +213,9 @@ namespace Casino
             SavePreferences();
         }
 
-        internal void SetAmbienceVolume(float volume)
+        internal void SetBgmVolume(float volume)
         {
-            preferences.ambienceVolume = Mathf.Clamp01(volume);
+            preferences.bgmVolume = Mathf.Clamp01(volume);
             SavePreferences();
         }
 
@@ -331,8 +368,16 @@ namespace Casino
                 if (!File.Exists(path))
                     return null;
 
-                var saved = new Preferences();
-                JsonUtility.FromJsonOverwrite(File.ReadAllText(path), saved);
+                string raw = File.ReadAllText(path);
+                var saved = new Preferences { bgmVolume = -1f };
+                JsonUtility.FromJsonOverwrite(raw, saved);
+                if (saved.bgmVolume < 0f)
+                {
+                    var legacy = new LegacyAudioPreferences();
+                    JsonUtility.FromJsonOverwrite(raw, legacy);
+                    saved.bgmVolume = legacy.ambienceVolume >= 0f ? legacy.ambienceVolume : 0.45f;
+                }
+                saved.defaultProfileSlot = Mathf.Clamp(saved.defaultProfileSlot, 1, 4);
                 return saved;
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException ||

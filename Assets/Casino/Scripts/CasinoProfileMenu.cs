@@ -1,15 +1,36 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Casino
 {
+    internal sealed class CasinoIdentityBridge
+    {
+        public Func<int> GetActiveSlot;
+        public Func<PartyProfile> GetActiveProfile;
+        public Func<Texture2D> GetActiveAvatarTexture;
+        public Func<string> GetActiveTitle;
+        public Action<Action, string> OpenProfileEditor;
+        public Func<int, bool> SetDefaultSlot;
+        public Func<bool, bool> SetPublicStats;
+        public event Action Changed;
+
+        public void NotifyChanged() => Changed?.Invoke();
+    }
+
     internal sealed partial class CasinoMenu
     {
-        private void OpenProfile()
+        private void OpenProfile() => OpenProfile("返回主菜单", ShowMenu);
+
+        private void OpenProfile(string backLabel, Action onBack)
         {
-            ShowPage("player-profile", "个人名片", "返回主菜单", ShowMenu);
+            profileBackText = string.IsNullOrWhiteSpace(backLabel) ? "返回主菜单" : backLabel;
+            profileBackAction = onBack ?? ShowMenu;
+            controller.SetSoloPresentation(false);
+            ShowPage("player-profile", "个人名片", profileBackText, profileBackAction);
+
             var slots = Box("party-row party-tabs");
             for (int index = 1; index <= 4; index++)
             {
@@ -55,23 +76,82 @@ namespace Casino
             identity.Add(fields);
             panel.Add(identity);
 
-            panel.Add(Label("徽章头像", "party-section-title"));
-            var choices = Box("party-row party-avatar-options");
-            var avatarButtons = new Button[CasinoAvatar.Names.Length];
             int avatarIndex = Math.Clamp(profile.Avatar, 0, CasinoAvatar.Names.Length - 1);
             int frameIndex = frameField.index;
+            bool useCustomAvatar = profile.CustomAvatar && GetAvatarTexture(slot, profile) != null;
+
+            // Custom local image avatar import & one-click switch back to vector emblem
+            panel.Add(Label("自定义图片头像", "party-section-title"));
+            var customRow = Box("party-row party-avatar-import-row");
+            var avatarModeLabel = Label(string.Empty, "party-muted party-wrap");
+            avatarModeLabel.name = "profile-avatar-mode";
+            Button useVectorBtn = null;
+            var avatarButtons = new Button[CasinoAvatar.Names.Length];
+
+            void RefreshAvatarPreview()
+            {
+                Texture2D customTex = useCustomAvatar ? GetAvatarTexture(slot, profile) : null;
+                if (useCustomAvatar && customTex == null)
+                    useCustomAvatar = false;
+                emblem.SetArt(avatarIndex, frameIndex, customTex);
+                for (int i = 0; i < avatarButtons.Length; i++)
+                    avatarButtons[i]?.EnableInClassList("party-picked", !useCustomAvatar && i == avatarIndex);
+                avatarModeLabel.text = useCustomAvatar
+                    ? "当前使用本地自定义图片（自动居中裁切为 128×128，已套用八角头像框）。"
+                    : $"当前使用矢量徽章「{CasinoAvatar.Names[avatarIndex]}」。支持导入 PNG / JPG 本地图片。";
+                useVectorBtn?.SetEnabled(useCustomAvatar);
+            }
+
+            customRow.Add(Button("导入本地图片…", () =>
+            {
+                if (pendingRecords.Count > 0)
+                {
+                    SetStatus(recordError);
+                    return;
+                }
+                string pickedPath = CasinoAvatarImage.PickImageFile();
+                if (string.IsNullOrWhiteSpace(pickedPath))
+                    return;
+                if (!ImportCustomAvatarFromPath(pickedPath, out string error))
+                {
+                    SetStatus(error);
+                    return;
+                }
+                useCustomAvatar = true;
+                RefreshAvatarPreview();
+                SetStatus("已导入自定义头像并保存至本地档案。");
+            }, "profile-import-avatar"));
+
+            useVectorBtn = Button("切回矢量徽章", () =>
+            {
+                if (!useCustomAvatar)
+                    return;
+                if (profile.CustomAvatar && !PersistCustomAvatarFlag(false, out string error))
+                {
+                    SetStatus(error);
+                    return;
+                }
+                useCustomAvatar = false;
+                RefreshAvatarPreview();
+                SetStatus("已切回矢量徽章头像。");
+            }, "profile-use-vector");
+            customRow.Add(useVectorBtn);
+            panel.Add(customRow);
+            panel.Add(avatarModeLabel);
+
+            panel.Add(Label("徽章头像（12 款）", "party-section-title"));
+            var choices = Box("party-row party-avatar-options");
             for (int index = 0; index < avatarButtons.Length; index++)
             {
                 int selected = index;
                 var tile = Button(string.Empty, () =>
                 {
-                    avatarButtons[avatarIndex].RemoveFromClassList("party-picked");
                     avatarIndex = selected;
-                    avatarButtons[avatarIndex].AddToClassList("party-picked");
-                    emblem.SetArt(avatarIndex, frameIndex);
+                    useCustomAvatar = false;
+                    RefreshAvatarPreview();
                 }, "profile-avatar-" + (index + 1));
                 tile.AddToClassList("party-avatar-option");
-                tile.EnableInClassList("party-picked", index == avatarIndex);
+                tile.EnableInClassList("party-picked", !useCustomAvatar && index == avatarIndex);
                 tile.Add(Avatar(index, 0));
                 tile.Add(Label(CasinoAvatar.Names[index], "party-avatar-name"));
                 avatarButtons[index] = tile;
@@ -80,9 +160,11 @@ namespace Casino
             frameField.RegisterValueChangedCallback(_ =>
             {
                 frameIndex = frameField.index;
-                emblem.SetArt(avatarIndex, frameIndex);
+                RefreshAvatarPreview();
             });
+            RefreshAvatarPreview();
             panel.Add(choices);
+
             var actions = Box("party-row party-profile-actions");
             actions.Add(Button("保存名片", () =>
             {
@@ -99,14 +181,21 @@ namespace Casino
                 }
                 var updated = new PartyProfile
                 {
-                    PlayerId = profile.PlayerId, Nickname = name, Avatar = avatarIndex, Frame = frameIndex,
-                    Title = titleField.index <= 0 ? null : titles[titleField.index - 1].Id, PublicStats = privacy.value,
-                    Career = profile.Career, Recent = profile.Recent
+                    PlayerId = profile.PlayerId,
+                    Nickname = name,
+                    Avatar = avatarIndex,
+                    Frame = frameIndex,
+                    CustomAvatar = useCustomAvatar,
+                    Title = titleField.index <= 0 ? null : titles[titleField.index - 1].Id,
+                    PublicStats = privacy.value,
+                    Career = profile.Career,
+                    Recent = profile.Recent
                 };
                 try
                 {
                     profiles.Save(slot, updated);
                     profile = updated;
+                    identityBridge.NotifyChanged();
                     SetStatus("个人名片已保存。");
                 }
                 catch (Exception error) when (IsSaveError(error))
@@ -135,6 +224,52 @@ namespace Casino
             content.Add(records);
         }
 
+        internal bool ImportCustomAvatarFromPath(string sourcePath, out string error)
+        {
+            error = null;
+            if (!LoadProfile())
+            {
+                error = "无法读取当前档案。";
+                return false;
+            }
+            string destination = profiles.AvatarPathFor(slot);
+            if (!CasinoAvatarImage.ImportAndSave(sourcePath, destination, out Texture2D masked, out error))
+                return false;
+            ReplaceAvatarTextureCache(slot, masked);
+            return PersistCustomAvatarFlag(true, out error);
+        }
+
+        private bool PersistCustomAvatarFlag(bool enabled, out string error)
+        {
+            error = null;
+            if (profile.CustomAvatar == enabled)
+                return true;
+            var updated = new PartyProfile
+            {
+                PlayerId = profile.PlayerId,
+                Nickname = profile.Nickname,
+                Title = profile.Title,
+                Avatar = profile.Avatar,
+                Frame = profile.Frame,
+                CustomAvatar = enabled,
+                PublicStats = profile.PublicStats,
+                Career = profile.Career,
+                Recent = profile.Recent
+            };
+            try
+            {
+                profiles.Save(slot, updated);
+                profile = updated;
+                identityBridge.NotifyChanged();
+                return true;
+            }
+            catch (Exception exception) when (IsSaveError(exception))
+            {
+                error = "无法保存头像设置 · " + exception.Message;
+                return false;
+            }
+        }
+
         private void SwitchSlot(int selected)
         {
             if (selected == slot)
@@ -147,7 +282,9 @@ namespace Casino
             slot = selected;
             profile = null;
             partyHonors = null;
-            OpenProfile();
+            LoadProfile();
+            identityBridge.NotifyChanged();
+            OpenProfile(profileBackText, profileBackAction);
         }
 
         private static string CareerLine(PartyCareer career) =>

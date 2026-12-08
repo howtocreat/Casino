@@ -11,6 +11,7 @@ namespace Casino
         public const int DefaultWindowHeight = 900;
 
         private readonly MonoBehaviour host;
+        private readonly string saveDirectory;
         private readonly Session session;
         private Vector2Int lastWindowSize = new Vector2Int(DefaultWindowWidth, DefaultWindowHeight);
         private float ignoreScreenSyncUntil;
@@ -38,6 +39,7 @@ namespace Casino
         public event Action Changed;
         internal event Action HonorToastChanged;
         internal event Action AnimationFrame;
+        internal Action ExternalHonorsReset;
 
         public CasinoAudio Audio { get; }
         public AchievementTracker Achievements { get; }
@@ -62,17 +64,17 @@ namespace Casino
         public string GiftFeedback { get; private set; } = string.Empty;
         public string TableFeedback { get; private set; } = string.Empty;
         public bool CompactAnimations => session.CompactAnimations;
-        public bool BlockPranks => session.BlockPranks;
-
-        public void SetBlockPranks(bool block)
-        {
-            session.SetBlockPranks(block);
-            Notify();
-        }
+        public bool FourColorDeck => session.FourColorDeck;
+        public int DefaultProfileSlot => session.DefaultProfileSlot;
+        public bool ShowLanChatBubbles => session.ShowLanChatBubbles;
+        public CasinoBgmStyle BgmStyle => Enum.IsDefined(typeof(CasinoBgmStyle), session.BgmStyle)
+            ? (CasinoBgmStyle)session.BgmStyle
+            : CasinoBgmStyle.LisboaLounge;
         public bool ShowTips => session.ShowTips;
         public float MasterVolume => session.MasterVolume;
         public float SfxVolume => session.SfxVolume;
-        public float AmbienceVolume => session.AmbienceVolume;
+        public float BgmVolume => session.BgmVolume;
+        public float AmbienceVolume => session.BgmVolume;
         public bool Fullscreen => session.Fullscreen;
         public bool IsRevealing => (isQueuedReveal && soloTable != null && soloTable == SeatedTable) ||
             (slotSpin != null && soloTable != null && soloTable == SeatedTable) ||
@@ -113,10 +115,15 @@ namespace Casino
         internal CasinoController(MonoBehaviour host, string saveDirectory, int? floorSeed = null)
         {
             this.host = host;
+            this.saveDirectory = saveDirectory;
             Floor = new CasinoFloor(floorSeed);
             session = new Session(saveDirectory);
             Achievements = new AchievementTracker(saveDirectory);
-            Audio = new CasinoAudio(host, session.MasterVolume, session.SfxVolume, session.AmbienceVolume);
+            VectorPlayingCard.SetFourColorMode(session.FourColorDeck);
+            InitializeAccount(saveDirectory);
+            CasinoBgmStyle initialBgm = BgmStyleForTrackId(EquippedCosmetic(CosmeticCategory.BgmTrack));
+            session.SetBgmStyle((int)initialBgm);
+            Audio = new CasinoAudio(host, session.MasterVolume, session.SfxVolume, session.BgmVolume, initialBgm);
             Sequencer = new DealSequencer(Audio, NotifyVisualStep, () => AnimationFrame?.Invoke());
             ObservedTable = Floor.Tables[0];
         }
@@ -133,6 +140,14 @@ namespace Casino
         {
             if (page == ActivePage || !Enum.IsDefined(typeof(CasinoPage), page))
                 return;
+
+            if (ActivePage == CasinoPage.Collection)
+                StopBgmPreview(notify: false);
+            if (ActivePage == CasinoPage.Store)
+            {
+                CheckoutPack = null;
+                ReceiptId = string.Empty;
+            }
 
             CasinoTable table = Floor.Tables.Where(candidate => CasinoFloor.PageFor(candidate.Game) == page)
                 .OrderByDescending(candidate => candidate.UnclaimedProfit > 0)
@@ -162,6 +177,7 @@ namespace Casino
                 Achievements.RecordGiftOrStore();
                 Achievements.ObserveBalanceAndFloor(Balance, Floor);
                 PumpHonorToast(FloorTime);
+                RefreshAccountAssets();
             }
             Notify();
         }
@@ -539,6 +555,7 @@ namespace Casino
         public void SetAnimations(bool compact)
         {
             session.SetAnimations(compact);
+            CasinoTableThemeStyle.SetCompactAnimations(compact);
             if (compact)
             {
                 Audio.CancelSlotSequence();
@@ -560,21 +577,51 @@ namespace Casino
         public void SetMasterVolume(float volume)
         {
             session.SetMasterVolume(volume);
-            Audio.SetVolumes(session.MasterVolume, session.SfxVolume, session.AmbienceVolume);
+            Audio.SetVolumes(session.MasterVolume, session.SfxVolume, session.BgmVolume);
             Notify();
         }
 
         public void SetSfxVolume(float volume)
         {
             session.SetSfxVolume(volume);
-            Audio.SetVolumes(session.MasterVolume, session.SfxVolume, session.AmbienceVolume);
+            Audio.SetVolumes(session.MasterVolume, session.SfxVolume, session.BgmVolume);
             Notify();
         }
 
-        public void SetAmbienceVolume(float volume)
+        public void SetBgmVolume(float volume)
         {
-            session.SetAmbienceVolume(volume);
-            Audio.SetVolumes(session.MasterVolume, session.SfxVolume, session.AmbienceVolume);
+            session.SetBgmVolume(volume);
+            Audio.SetVolumes(session.MasterVolume, session.SfxVolume, session.BgmVolume);
+            Notify();
+        }
+
+        public void SetAmbienceVolume(float volume) => SetBgmVolume(volume);
+
+        public void SetBgmStyle(CasinoBgmStyle style)
+        {
+            if (!Enum.IsDefined(typeof(CasinoBgmStyle), style))
+                return;
+            session.SetBgmStyle((int)style);
+            Audio.SetBgmStyle(style);
+            Notify();
+        }
+
+        public void SetFourColorDeck(bool enabled)
+        {
+            session.SetFourColorDeck(enabled);
+            VectorPlayingCard.SetFourColorMode(enabled);
+            Notify();
+        }
+
+        public void SetDefaultProfileSlot(int slot)
+        {
+            session.SetDefaultProfileSlot(slot);
+            Notify();
+        }
+
+        public void SetShowLanChatBubbles(bool enabled)
+        {
+            session.SetShowLanChatBubbles(enabled);
             Notify();
         }
 
@@ -953,6 +1000,7 @@ namespace Casino
             Achievements.RecordRound(achievementCtx);
             Achievements.ObserveBalanceAndFloor(Balance, Floor);
             PumpHonorToast(FloorTime);
+            RefreshAccountAssets();
 
             if (table != SeatedTable)
                 return;
@@ -988,6 +1036,7 @@ namespace Casino
             {
                 ActiveHonorToast = Achievements.DequeueNewlyUnlocked();
                 HonorToastEndsAt = now + 3.6;
+                RefreshAccountAssets();
                 Audio?.Play(CasinoSoundCue.HonorUnlock, 0.90f);
                 HonorToastChanged?.Invoke();
             }

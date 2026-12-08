@@ -16,6 +16,7 @@ namespace Casino
         private VisualElement roomOptions;
         private PartySnapshot displayed;
         private Button start;
+        private Button nextHandButton;
         private bool optionsDirty;
 
         private void ResetRoom()
@@ -28,13 +29,17 @@ namespace Casino
             inspectedSeat = -1;
             clock = null;
             start = null;
+            nextHandButton = null;
             optionsDirty = false;
             ResetPartyEffects();
+            ResetCardFlips();
+            UnmountChatDrawer();
         }
 
         private void RenderRoom(PartySnapshot state)
         {
-            if (roomBody == null || (displayed.Phase == PartyPhase.Waiting) != (state.Phase == PartyPhase.Waiting))
+            bool phaseSwitched = displayed != null && (displayed.Phase == PartyPhase.Waiting) != (state.Phase == PartyPhase.Waiting);
+            if (roomBody == null)
             {
                 ResetRoom();
                 ShowPage("lan-room", state.Phase == PartyPhase.Waiting ? "德州扑克 · 房间准备" : "德州扑克 · 局域网牌桌",
@@ -51,11 +56,45 @@ namespace Casino
                 content.Add(roomBody);
                 MountPartyOverlays();
             }
+            else if (phaseSwitched)
+            {
+                if (pageTitleLabel != null)
+                    pageTitleLabel.text = state.Phase == PartyPhase.Waiting ? "德州扑克 · 房间准备" : "德州扑克 · 局域网牌桌";
+                content.EnableInClassList("party-game-page", state.Phase != PartyPhase.Waiting);
+                bool showOptions = state.Phase == PartyPhase.Waiting && state.Seats[state.Me].Host;
+                if (showOptions)
+                {
+                    if (roomOptions == null)
+                    {
+                        roomOptions = Box("party-panel party-options");
+                        int bodyIndex = content.IndexOf(roomBody);
+                        if (bodyIndex >= 0)
+                            content.Insert(bodyIndex, roomOptions);
+                        else
+                            content.Add(roomOptions);
+                    }
+                    roomOptions.style.display = DisplayStyle.Flex;
+                    BuildOptions(state.Settings);
+                }
+                else if (roomOptions != null)
+                {
+                    roomOptions.style.display = DisplayStyle.None;
+                    optionsDirty = false;
+                }
+                if (state.Phase == PartyPhase.Waiting)
+                    ResetCardFlips();
+            }
 
-            if (roomOptions != null && (displayed == null || !SameSettings(displayed.Settings, state.Settings)))
+            if (roomOptions != null && state.Phase == PartyPhase.Waiting &&
+                (displayed == null || !SameSettings(displayed.Settings, state.Settings)))
                 BuildOptions(state.Settings);
+
+            CaptureLiveAnchors();
             PartySnapshot previous = displayed;
             displayed = state;
+            PruneMutedPlayers(state);
+            SyncCardFlipSchedule(previous, state);
+
             roomInfo.style.display = state.Phase == PartyPhase.Waiting ? DisplayStyle.Flex : DisplayStyle.None;
             roomInfo.text = SettingsLine(state.Settings) + (state.Settings.TurnSeconds == 0
                 ? " · 不限时" : $" · 每次行动 {state.Settings.TurnSeconds} 秒");
@@ -63,8 +102,11 @@ namespace Casino
                 roomInfo.text += "\n直连端口 " + host.Port +
                     (string.IsNullOrWhiteSpace(localAddress) ? "" : " · 本机 " + localAddress) +
                     (discoveryNotice == null ? "" : "\n" + discoveryNotice);
+
             roomBody.Clear();
+            activeCardFlips.Clear();
             clock = null;
+            nextHandButton = null;
             voteClock = null;
             start = null;
 
@@ -74,6 +116,7 @@ namespace Casino
                 RenderTable(state);
             RefreshDetails();
             QueueTableEffects(previous, state);
+            partyEffects?.BringToFront();
         }
 
         private void ConfirmLeave()
@@ -133,13 +176,20 @@ namespace Casino
             int[] intervals = { 0, 2, 3, 5 };
             string[] timerLabels = { "15 秒", "25 秒", "不限时" };
             int[] timers = { 15, 25, 0 };
-            var interval = new DropdownField("自动涨盲（锦标赛）", intervalLabels.ToList(), Array.IndexOf(intervals, settings.BlindInterval))
+            string[] nextHandLabels = { "5 秒（默认）", "8 秒", "手动" };
+            int[] nextHandValues = { 5, 8, 0 };
+            var interval = new DropdownField("自动涨盲（锦标赛）", intervalLabels.ToList(), Math.Max(0, Array.IndexOf(intervals, settings.BlindInterval)))
             {
                 name = "party-blind-interval"
             };
-            var timer = new DropdownField("行动倒计时", timerLabels.ToList(), Array.IndexOf(timers, settings.TurnSeconds));
+            var timer = new DropdownField("行动倒计时", timerLabels.ToList(), Math.Max(0, Array.IndexOf(timers, settings.TurnSeconds)));
+            var nextHand = new DropdownField("下一手发牌节奏", nextHandLabels.ToList(), Math.Max(0, Array.IndexOf(nextHandValues, settings.NextHandSeconds)))
+            {
+                name = "party-next-hand-seconds"
+            };
             interval.AddToClassList("party-field");
             timer.AddToClassList("party-field");
+            nextHand.AddToClassList("party-field");
             var left = Box("party-option-group");
             left.Add(chips);
             left.Add(Presets(chips, 2000, 5000, 10000, 50000));
@@ -157,6 +207,9 @@ namespace Casino
             rhythm.Add(interval);
             rhythm.Add(timer);
             right.Add(rhythm);
+            var dealRhythm = Box("party-row party-blind-inputs");
+            dealRhythm.Add(nextHand);
+            right.Add(dealRhythm);
             fields.Add(right);
             roomOptions.Add(fields);
 
@@ -187,6 +240,7 @@ namespace Casino
             hands.RegisterValueChangedCallback(_ => Refresh());
             interval.RegisterValueChangedCallback(_ => Refresh());
             timer.RegisterValueChangedCallback(_ => Refresh());
+            nextHand.RegisterValueChangedCallback(_ => Refresh());
             Refresh();
 
             bool Read(out PartySettings draft)
@@ -198,7 +252,9 @@ namespace Casino
                 draft = new PartySettings
                 {
                     StartingChips = buyIn, SmallBlind = little, BigBlind = large, Hands = count,
-                    BlindInterval = intervals[interval.index], TurnSeconds = timers[timer.index]
+                    BlindInterval = intervals[Math.Clamp(interval.index, 0, intervals.Length - 1)],
+                    TurnSeconds = timers[Math.Clamp(timer.index, 0, timers.Length - 1)],
+                    NextHandSeconds = nextHandValues[Math.Clamp(nextHand.index, 0, nextHandValues.Length - 1)]
                 };
                 return startingOk && smallOk && bigOk && handsOk && draft.IsValid;
             }
@@ -253,7 +309,24 @@ namespace Casino
 
         private static bool SameSettings(PartySettings a, PartySettings b) =>
             a.StartingChips == b.StartingChips && a.SmallBlind == b.SmallBlind && a.BigBlind == b.BigBlind &&
-            a.Hands == b.Hands && a.BlindInterval == b.BlindInterval && a.TurnSeconds == b.TurnSeconds;
+            a.Hands == b.Hands && a.BlindInterval == b.BlindInterval && a.TurnSeconds == b.TurnSeconds &&
+            a.NextHandSeconds == b.NextHandSeconds;
+
+        private static string ResolveTableTheme(PartySnapshot state)
+        {
+            string hostTheme = state?.Seats != null && state.Seats.Length > 0 ? state.Seats[0].Profile?.TableThemeId : null;
+            if (!string.IsNullOrEmpty(hostTheme) && hostTheme != "table-green-felt")
+                return hostTheme;
+            return null;
+        }
+
+        private static string ResolveTableCardBack(PartySnapshot state)
+        {
+            string hostBack = state?.Seats != null && state.Seats.Length > 0 ? state.Seats[0].Profile?.CardBackId : null;
+            if (!string.IsNullOrEmpty(hostBack) && hostBack != "card-back-crimson")
+                return hostBack;
+            return null;
+        }
 
         private void RenderTable(PartySnapshot state)
         {
@@ -269,7 +342,7 @@ namespace Casino
                 RenderStandings(state);
 
             var felt = Box("party-ring");
-            felt.Add(new PartyFelt());
+            felt.Add(new PartyFelt(ResolveTableTheme(state)));
             for (int seat = 0; seat < state.Seats.Length; seat++)
             {
                 VisualElement seated = Seat(state.Seats[seat], state, true);
@@ -285,8 +358,11 @@ namespace Casino
             string street = new[] { "翻牌前", "翻牌", "转牌", "河牌" }[state.Street];
             table.Add(Label(street, "party-table-street"));
             var cards = Box("party-row party-board-cards");
+            string tableBack = ResolveTableCardBack(state);
             for (int index = 0; index < 5; index++)
-                cards.Add(index < state.Board.Length ? CardTile(state.Board[index], false) : Label("·", "party-card party-card-empty"));
+                cards.Add(index < state.Board.Length
+                    ? CardTileWithFlip(state.Board[index], false, tableBack, "board-" + index)
+                    : Label("·", "party-card party-card-empty"));
             table.Add(cards);
             table.Add(Label($"底池 {state.Pot:N0} · 零抽水", "party-pot"));
             felt.Add(table);
@@ -310,12 +386,15 @@ namespace Casino
             {
                 string result = state.Showdown ? "摊牌结算" : "弃牌结算";
                 actions.Add(Label(result + " · 你本手 " + Signed(me.Net), "party-name"));
-                if (state.Phase == PartyPhase.BetweenHands && me.Host)
-                    actions.Add(Button("发下一手", () => client.Send(new PartyMessage
+                if (state.Phase == PartyPhase.BetweenHands && me.Connected)
+                {
+                    nextHandButton = Button(FormatNextHandButtonText(state, me), () => client.Send(new PartyMessage
                         { Kind = PartyMessageKind.Next, Match = state.Match, Hand = state.Hand }),
-                        "party-next", primary: true));
-                if (state.Phase == PartyPhase.BetweenHands && !me.Host)
-                    actions.Add(Label("等待房主发牌", "party-muted"));
+                        "party-next", primary: !me.NextReady);
+                    nextHandButton.EnableInClassList("party-next-confirmed", me.NextReady);
+                    nextHandButton.SetEnabled(!me.NextReady);
+                    actions.Add(nextHandButton);
+                }
             }
             rail.Insert(0, actions);
             if (state.Pots.Length > 0)
@@ -410,16 +489,41 @@ namespace Casino
             }
         }
 
+        private string FormatNextHandButtonText(PartySnapshot state, PartySeatView me)
+        {
+            int online = state.Seats.Count(seat => seat.Profile != null && seat.Connected);
+            int confirmed = state.Seats.Count(seat => seat.Profile != null && seat.Connected && seat.NextReady);
+            string detail;
+            if (state.Settings.NextHandSeconds > 0 && state.NextHandCountdown >= 0)
+            {
+                int remaining = (int)Math.Ceiling(Math.Clamp(state.NextHandCountdown - (now - client.SnapshotAt), 0, state.Settings.NextHandSeconds));
+                detail = $"({confirmed}/{online} · {remaining} 秒)";
+            }
+            else
+                detail = $"({confirmed}/{online} · 手动)";
+            return (me.NextReady ? "已确认下一手 " : "下一手 ") + detail;
+        }
+
         private void UpdateClock()
         {
-            if (clock == null || client.Snapshot.SecondsLeft < 0)
+            if (client?.Snapshot == null)
                 return;
             PartySnapshot state = client.Snapshot;
-            string name = state.Turn == state.Me ? "轮到你行动" : "轮到 " + state.Seats[state.Turn].Profile.Nickname;
-            int remaining = (int)Math.Ceiling(Math.Clamp(state.SecondsLeft - (now - client.SnapshotAt), 0, state.Settings.TurnSeconds));
-            string updated = name + " · " + remaining + " 秒";
-            if (clock.text != updated)
-                clock.text = updated;
+            if (clock != null && state.SecondsLeft >= 0 && state.Phase == PartyPhase.Playing && state.Turn >= 0 && state.Seats[state.Turn].Profile != null)
+            {
+                string name = state.Turn == state.Me ? "轮到你行动" : "轮到 " + state.Seats[state.Turn].Profile.Nickname;
+                int remaining = (int)Math.Ceiling(Math.Clamp(state.SecondsLeft - (now - client.SnapshotAt), 0, state.Settings.TurnSeconds));
+                string updated = name + " · " + remaining + " 秒";
+                if (clock.text != updated)
+                    clock.text = updated;
+            }
+            if (nextHandButton != null && nextHandButton.panel != null && state.Phase == PartyPhase.BetweenHands)
+            {
+                PartySeatView me = state.Seats[state.Me];
+                string nextText = FormatNextHandButtonText(state, me);
+                if (nextHandButton.text != nextText)
+                    nextHandButton.text = nextText;
+            }
         }
 
         private VisualElement Seat(PartySeatView seat, PartySnapshot state, bool playing)
@@ -473,16 +577,25 @@ namespace Casino
             if (!seat.Watching || seat.Hole != null)
             {
                 var cards = Box("party-row party-seat-cards");
+                string seatBack = seat.Profile.CardBackId;
                 if (seat.Hole != null)
-                    foreach (int code in seat.Hole) cards.Add(CardTile(code, true));
+                {
+                    for (int i = 0; i < seat.Hole.Length; i++)
+                        cards.Add(CardTileWithFlip(seat.Hole[i], true, seatBack, $"hole-{seat.Seat}-{i}"));
+                }
                 else if (!seat.Folded)
-                    for (int count = 0; count < 2; count++) cards.Add(Label("◇", "party-card party-card-back party-card-small"));
+                    for (int count = 0; count < 2; count++) cards.Add(BackCardTile(true, seatBack));
                 slotElement.Add(cards);
             }
             if (!string.IsNullOrEmpty(seat.HandName))
                 slotElement.Add(Label(seat.HandName, "party-muted"));
             if (seat.Award > 0)
                 slotElement.Add(Label("赢池 " + seat.Award.ToString("N0"), "party-changed"));
+            if (state.Phase == PartyPhase.BetweenHands && seat.Connected && seat.NextReady)
+            {
+                slotElement.AddToClassList("party-seat-next-ready");
+                slotElement.Add(Label("✓ 已确认下一手", "party-next-badge"));
+            }
             return slotElement;
         }
 
@@ -517,6 +630,21 @@ namespace Casino
                 if (honor != null)
                     card.Add(new AchievementMedalGraphic(honor.Tier, honor.Emblem, true, mini: true));
             }
+            if (seat.Seat != displayed.Me)
+            {
+                bool isMuted = IsPlayerEffectsMuted(seat);
+                var muteRow = Box("party-row party-card-mute-row");
+                Button muteBtn = Button(isMuted ? "屏蔽此玩家动效：已开启" : "屏蔽此玩家动效：已关闭", () =>
+                {
+                    SetPlayerEffectsMuted(seat, !isMuted);
+                    RefreshDetails();
+                }, "party-mute-player-effects");
+                muteBtn.EnableInClassList("party-mute-active", isMuted);
+                muteRow.Add(muteBtn);
+                muteRow.Add(Label(isMuted ? "已在本房间内静默屏蔽其所有互动道具动画与音效" : "默认关闭，仅在本房间内生效，可随时取消",
+                    "party-muted party-wrap"));
+                card.Add(muteRow);
+            }
             if (seat.Connected && seat.Seat != displayed.Me)
             {
                 var props = Box("party-row party-card-props");
@@ -536,12 +664,25 @@ namespace Casino
             }
         }
 
-        private static Label CardTile(int code, bool mini)
+        private static VectorPlayingCard CardTile(int code, bool mini, string backSkinId = null)
         {
             Card card = HoldemPartyServer.Unpack(code);
-            var label = Label(card.RankText + card.SuitSymbol, mini ? "party-card party-card-small" : "party-card");
-            label.EnableInClassList("party-card-red", card.IsRed);
-            return label;
+            var tile = new VectorPlayingCard(overrideBackId: backSkinId);
+            tile.AddToClassList("party-card");
+            if (mini)
+                tile.AddToClassList("party-card-small");
+            tile.SetFace(card);
+            return tile;
+        }
+
+        private static VectorPlayingCard BackCardTile(bool mini, string backSkinId = null)
+        {
+            var tile = new VectorPlayingCard(overrideBackId: backSkinId);
+            tile.AddToClassList("party-card");
+            if (mini)
+                tile.AddToClassList("party-card-small");
+            tile.SetBack();
+            return tile;
         }
 
         private void FillRack(VisualElement row, long[] counts, bool all, Action<int> add = null)

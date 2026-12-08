@@ -7,33 +7,99 @@ namespace Casino
 {
     /// <summary>
     /// Vector-drawn playing card using UI Toolkit MeshGenerationContext (Painter2D):
-    /// - Double antique-gold inner frame
-    /// - Custom Bézier suits (Spades, Hearts, Diamonds, Clubs)
-    /// - J / Q / K royal court crests & ornate Ace centerpiece
-    /// - Crimson-brass diamond lattice card back
-    /// Supports in-place updates without recreating elements.
+    /// - 4 card back skins: card-back-crimson (雅局绛红), card-back-lotus (翡翠莲印),
+    ///   card-back-lisboa (葡京金殿), card-back-porcelain (海丝青花)
+    /// - 3 card face styles: faces-ivory (经典象牙), faces-four-color (专业四色牌),
+    ///   faces-black-gold (黑金尊享)
+    /// Shared across all single-player card games and LAN Texas Hold'em.
+    /// Supports per-instance skin overrides for Shop thumbnails & Collection previews.
     /// </summary>
     public sealed class VectorPlayingCard : VisualElement
     {
         private static readonly Color32 IvoryPaper = new Color32(246, 234, 210, 255);
+        private static readonly Color32 TournamentPaper = new Color32(250, 246, 236, 255);
+        private static readonly Color32 ObsidianPaper = new Color32(22, 24, 31, 255);
+        private static readonly Color32 ObsidianInner = new Color32(31, 34, 44, 255);
         private static readonly Color32 GoldOuter = new Color32(198, 160, 94, 235);
         private static readonly Color32 GoldInner = new Color32(174, 136, 74, 165);
+        private static readonly Color32 GoldBright = new Color32(244, 206, 122, 255);
         private static readonly Color32 SuitRed = new Color32(162, 42, 49, 255);
+        private static readonly Color32 SuitRuby = new Color32(236, 88, 96, 255);
+        private static readonly Color32 SuitBlue = new Color32(28, 92, 168, 255);
+        private static readonly Color32 SuitGreen = new Color32(24, 122, 68, 255);
         private static readonly Color32 SuitDark = new Color32(25, 39, 34, 255);
+
         private static readonly Color32 BackCrimson = new Color32(106, 42, 47, 255);
         private static readonly Color32 BackCrimsonDeep = new Color32(78, 28, 33, 255);
         private static readonly Color32 BackGold = new Color32(214, 177, 112, 210);
         private static readonly Color32 BackLattice = new Color32(196, 157, 94, 92);
+
+        private static bool fourColorMode;
+        private static string activeBackSkin = "card-back-crimson";
+        private static string activeFaceSkin = "faces-ivory";
+        private static event Action PaletteChanged;
+
+        public static bool FourColorMode => fourColorMode;
+        public static string ActiveBackSkin => activeBackSkin;
+        public static string ActiveFaceSkin => activeFaceSkin;
+
+        public static void SetFourColorMode(bool enabled)
+        {
+            if (fourColorMode == enabled)
+                return;
+            fourColorMode = enabled;
+            PaletteChanged?.Invoke();
+        }
+
+        public static void SetSkins(string backSkinId, string faceSkinId)
+        {
+            string normBack = NormalizeBackSkin(backSkinId);
+            string normFace = NormalizeFaceSkin(faceSkinId);
+            if (activeBackSkin == normBack && activeFaceSkin == normFace)
+                return;
+            activeBackSkin = normBack;
+            activeFaceSkin = normFace;
+            PaletteChanged?.Invoke();
+        }
+
+        public static string NormalizeBackSkin(string id) => id switch
+        {
+            "card-back-lotus" => "card-back-lotus",
+            "card-back-lisboa" => "card-back-lisboa",
+            "card-back-porcelain" => "card-back-porcelain",
+            _ => "card-back-crimson"
+        };
+
+        public static string NormalizeFaceSkin(string id) => id switch
+        {
+            "faces-four-color" => "faces-four-color",
+            "faces-black-gold" => "faces-black-gold",
+            _ => "faces-ivory"
+        };
 
         private readonly Label topRank;
         private readonly Label bottomRank;
         private readonly Label backMonogram;
         private bool isEmptySlot;
         private bool isBack = true;
+        private bool renderedFourColor;
+        private string renderedBackSkin;
+        private string renderedFaceSkin;
+        private string overrideBackSkin;
+        private string overrideFaceSkin;
+        private bool flipHighlight;
         private Card card;
 
-        public VectorPlayingCard()
+        private string EffectiveBackSkin => string.IsNullOrEmpty(overrideBackSkin) ? activeBackSkin : overrideBackSkin;
+        private string EffectiveFaceSkin => string.IsNullOrEmpty(overrideFaceSkin) ? activeFaceSkin : overrideFaceSkin;
+        private bool EffectiveFourColor => EffectiveFaceSkin == "faces-four-color" || (string.IsNullOrEmpty(overrideFaceSkin) && fourColorMode);
+        private bool EffectiveBlackGold => EffectiveFaceSkin == "faces-black-gold";
+
+        public VectorPlayingCard(string overrideBackId = null, string overrideFaceId = null)
         {
+            overrideBackSkin = string.IsNullOrEmpty(overrideBackId) ? null : NormalizeBackSkin(overrideBackId);
+            overrideFaceSkin = string.IsNullOrEmpty(overrideFaceId) ? null : NormalizeFaceSkin(overrideFaceId);
+
             AddToClassList("playing-card");
             pickingMode = PickingMode.Ignore;
 
@@ -54,7 +120,84 @@ namespace Casino
 
             generateVisualContent += OnGenerateVisualContent;
             RegisterCallback<GeometryChangedEvent>(_ => RefreshBottomRank());
+            RegisterCallback<AttachToPanelEvent>(_ => { PaletteChanged += OnPaletteChanged; RefreshPalette(); });
+            RegisterCallback<DetachFromPanelEvent>(_ => PaletteChanged -= OnPaletteChanged);
             SetBack();
+        }
+
+        public void SetSkinOverride(string backId, string faceId)
+        {
+            overrideBackSkin = string.IsNullOrEmpty(backId) ? null : NormalizeBackSkin(backId);
+            overrideFaceSkin = string.IsNullOrEmpty(faceId) ? null : NormalizeFaceSkin(faceId);
+            RefreshPalette();
+        }
+
+        public void SetFlipHighlight(bool active)
+        {
+            if (flipHighlight == active)
+                return;
+            flipHighlight = active;
+            EnableInClassList("party-card-flipping", active);
+            MarkDirtyRepaint();
+        }
+
+        private void OnPaletteChanged() => RefreshPalette();
+
+        internal void RefreshPalette()
+        {
+            if (isEmptySlot)
+                return;
+            renderedFourColor = EffectiveFourColor;
+            renderedBackSkin = EffectiveBackSkin;
+            renderedFaceSkin = EffectiveFaceSkin;
+            ApplySuitClasses();
+            if (isBack)
+                RefreshBackMonogram();
+            MarkDirtyRepaint();
+        }
+
+        private void RefreshBackMonogram()
+        {
+            string skin = EffectiveBackSkin;
+            bool showM = isBack && !isEmptySlot && (skin == "card-back-crimson" || skin == "card-back-lisboa");
+            backMonogram.style.display = showM ? DisplayStyle.Flex : DisplayStyle.None;
+            backMonogram.EnableInClassList("vector-card-monogram-lisboa", skin == "card-back-lisboa");
+        }
+
+        private void ApplySuitClasses()
+        {
+            bool front = !isEmptySlot && !isBack;
+            bool blackGold = front && EffectiveBlackGold;
+            bool useFour = front && !blackGold && EffectiveFourColor;
+            bool isRed = front && (card.Suit == Suit.Hearts || (!useFour && card.Suit == Suit.Diamonds));
+            bool isBlue = front && useFour && card.Suit == Suit.Diamonds;
+            bool isGreen = front && useFour && card.Suit == Suit.Clubs;
+
+            EnableInClassList("card-face-black-gold", blackGold);
+            EnableInClassList("card-red", isRed);
+            EnableInClassList("card-blue", isBlue);
+            EnableInClassList("card-green", isGreen);
+        }
+
+        private Color32 SuitColorFor(Suit suit)
+        {
+            if (EffectiveBlackGold)
+            {
+                return suit switch
+                {
+                    Suit.Hearts or Suit.Diamonds => SuitRuby,
+                    _ => GoldBright
+                };
+            }
+
+            bool useFour = EffectiveFourColor;
+            return suit switch
+            {
+                Suit.Hearts => SuitRed,
+                Suit.Diamonds => useFour ? SuitBlue : SuitRed,
+                Suit.Clubs => useFour ? SuitGreen : SuitDark,
+                _ => SuitDark
+            };
         }
 
         public void SetEmptySlot()
@@ -65,7 +208,7 @@ namespace Casino
             EnableInClassList("poker-empty-card", true);
             EnableInClassList("card-front", false);
             EnableInClassList("card-back", false);
-            EnableInClassList("card-red", false);
+            ApplySuitClasses();
             topRank.style.display = DisplayStyle.None;
             bottomRank.style.display = DisplayStyle.None;
             backMonogram.style.display = DisplayStyle.None;
@@ -74,31 +217,38 @@ namespace Casino
 
         public void SetBack()
         {
-            if (!isEmptySlot && isBack && ClassListContains("card-back"))
+            string backSkin = EffectiveBackSkin;
+            if (!isEmptySlot && isBack && ClassListContains("card-back") && renderedBackSkin == backSkin)
                 return;
             isEmptySlot = false;
             isBack = true;
+            renderedBackSkin = backSkin;
             EnableInClassList("poker-empty-card", false);
             EnableInClassList("card-back", true);
             EnableInClassList("card-front", false);
-            EnableInClassList("card-red", false);
+            ApplySuitClasses();
             topRank.style.display = DisplayStyle.None;
             bottomRank.style.display = DisplayStyle.None;
-            backMonogram.style.display = DisplayStyle.Flex;
+            RefreshBackMonogram();
             MarkDirtyRepaint();
         }
 
         public void SetFace(Card next)
         {
-            if (!isEmptySlot && !isBack && card.Rank == next.Rank && card.Suit == next.Suit && ClassListContains("card-front"))
+            string faceSkin = EffectiveFaceSkin;
+            bool useFour = EffectiveFourColor;
+            if (!isEmptySlot && !isBack && card.Rank == next.Rank && card.Suit == next.Suit &&
+                renderedFourColor == useFour && renderedFaceSkin == faceSkin && ClassListContains("card-front"))
                 return;
             isEmptySlot = false;
             isBack = false;
+            renderedFourColor = useFour;
+            renderedFaceSkin = faceSkin;
             card = next;
             EnableInClassList("poker-empty-card", false);
             EnableInClassList("card-back", false);
             EnableInClassList("card-front", true);
-            EnableInClassList("card-red", next.IsRed);
+            ApplySuitClasses();
             topRank.text = next.RankText;
             bottomRank.text = next.RankText;
             topRank.style.display = DisplayStyle.Flex;
@@ -118,12 +268,17 @@ namespace Casino
             float h = rect.height;
             bool compact = w < 44f;
             if (isBack)
-            {
-                DrawCardBack(p, w, h, compact);
-                return;
-            }
+                DrawCardBack(p, w, h, compact, EffectiveBackSkin);
+            else
+                DrawCardFront(p, w, h, compact);
 
-            DrawCardFront(p, w, h, compact);
+            if (flipHighlight)
+            {
+                p.strokeColor = new Color32(255, 224, 138, 250);
+                p.lineWidth = compact ? 1.8f : 2.4f;
+                DrawRoundedRect(p, 1.0f, 1.0f, w - 2.0f, h - 2.0f, compact ? 3.5f : 5.0f);
+                p.Stroke();
+            }
         }
 
         private void RefreshBottomRank()
@@ -133,9 +288,27 @@ namespace Casino
                 bottomRank.style.display = display;
         }
 
-        private static void DrawCardBack(Painter2D p, float w, float h, bool compact)
+        private static void DrawCardBack(Painter2D p, float w, float h, bool compact, string skinId)
         {
-            // Base deep crimson fill
+            switch (skinId)
+            {
+                case "card-back-lotus":
+                    DrawCardBackLotus(p, w, h, compact);
+                    return;
+                case "card-back-lisboa":
+                    DrawCardBackLisboa(p, w, h, compact);
+                    return;
+                case "card-back-porcelain":
+                    DrawCardBackPorcelain(p, w, h, compact);
+                    return;
+                default:
+                    DrawCardBackCrimson(p, w, h, compact);
+                    return;
+            }
+        }
+
+        private static void DrawCardBackCrimson(Painter2D p, float w, float h, bool compact)
+        {
             p.fillColor = BackCrimson;
             DrawRoundedRect(p, 0.5f, 0.5f, w - 1f, h - 1f, 4.5f);
             p.Fill();
@@ -147,7 +320,6 @@ namespace Casino
             DrawRoundedRect(p, inset2, inset2, w - inset2 * 2f, h - inset2 * 2f, 2f);
             p.Fill();
 
-            // Diamond lattice pattern inside inner frame
             float left = inset2 + 1.5f;
             float right = w - inset2 - 1.5f;
             float top = inset2 + 1.5f;
@@ -164,7 +336,6 @@ namespace Casino
             }
             p.Stroke();
 
-            // Double antique-gold frame
             p.strokeColor = BackGold;
             p.lineWidth = 1.1f;
             DrawRoundedRect(p, inset1, inset1, w - inset1 * 2f, h - inset1 * 2f, 3f);
@@ -174,7 +345,6 @@ namespace Casino
             DrawRoundedRect(p, inset2, inset2, w - inset2 * 2f, h - inset2 * 2f, 2f);
             p.Stroke();
 
-            // Central diamond medallion behind 'M'
             float cx = w * 0.5f;
             float cy = h * 0.5f;
             float rx = Mathf.Min(w * 0.28f, compact ? 9f : 13f);
@@ -193,45 +363,306 @@ namespace Casino
             p.Stroke();
         }
 
-        private void DrawCardFront(Painter2D p, float w, float h, bool compact)
+        private static void DrawCardBackLotus(Painter2D p, float w, float h, bool compact)
         {
-            p.fillColor = IvoryPaper;
+            var jadeOuter = new Color32(20, 78, 60, 255);
+            var jadeDeep = new Color32(13, 52, 42, 255);
+            var jadeMint = new Color32(138, 212, 178, 215);
+            var jadeGold = new Color32(226, 194, 126, 225);
+
+            p.fillColor = jadeOuter;
             DrawRoundedRect(p, 0.5f, 0.5f, w - 1f, h - 1f, 4.5f);
             p.Fill();
 
-            // Double gold hairline inner border
+            float inset1 = compact ? 2.4f : 3.6f;
+            float inset2 = compact ? 4.0f : 5.8f;
+
+            p.fillColor = jadeDeep;
+            DrawRoundedRect(p, inset2, inset2, w - inset2 * 2f, h - inset2 * 2f, 2.2f);
+            p.Fill();
+
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            float r = Mathf.Min(w, h) * 0.30f;
+
+            // Subtle jade pond ripple circles
+            p.strokeColor = new Color32(124, 196, 164, 72);
+            p.lineWidth = 0.85f;
+            for (int ring = 1; ring <= 2; ring++)
+            {
+                p.BeginPath();
+                p.Arc(new Vector2(cx, cy), r * (0.85f + ring * 0.35f), 0f, 360f);
+                p.Stroke();
+            }
+
+            // Double celadon-gold frame
+            p.strokeColor = jadeGold;
+            p.lineWidth = 1.1f;
+            DrawRoundedRect(p, inset1, inset1, w - inset1 * 2f, h - inset1 * 2f, 3f);
+            p.Stroke();
+
+            p.strokeColor = jadeMint;
+            p.lineWidth = 0.75f;
+            DrawRoundedRect(p, inset2, inset2, w - inset2 * 2f, h - inset2 * 2f, 2f);
+            p.Stroke();
+
+            // Multi-petal Imperial Jade Lotus Emblem (翡翠莲印)
+            // Side petals
+            for (int side = -1; side <= 1; side += 2)
+            {
+                p.fillColor = new Color32(84, 172, 138, 225);
+                p.strokeColor = jadeGold;
+                p.lineWidth = 0.85f;
+                p.BeginPath();
+                p.MoveTo(new Vector2(cx, cy + r * 0.65f));
+                p.BezierCurveTo(
+                    new Vector2(cx + side * r * 1.15f, cy + r * 0.35f),
+                    new Vector2(cx + side * r * 1.05f, cy - r * 0.45f),
+                    new Vector2(cx + side * r * 0.30f, cy - r * 0.62f));
+                p.BezierCurveTo(
+                    new Vector2(cx + side * r * 0.45f, cy + r * 0.05f),
+                    new Vector2(cx + side * r * 0.35f, cy + r * 0.45f),
+                    new Vector2(cx, cy + r * 0.65f));
+                p.ClosePath();
+                p.Fill();
+                p.Stroke();
+            }
+
+            // Center upright lotus petal
+            p.fillColor = jadeMint;
+            p.strokeColor = jadeGold;
+            p.lineWidth = 0.95f;
+            p.BeginPath();
+            p.MoveTo(new Vector2(cx, cy - r * 0.96f));
+            p.BezierCurveTo(
+                new Vector2(cx + r * 0.56f, cy - r * 0.25f),
+                new Vector2(cx + r * 0.48f, cy + r * 0.45f),
+                new Vector2(cx, cy + r * 0.68f));
+            p.BezierCurveTo(
+                new Vector2(cx - r * 0.48f, cy + r * 0.45f),
+                new Vector2(cx - r * 0.56f, cy - r * 0.25f),
+                new Vector2(cx, cy - r * 0.96f));
+            p.ClosePath();
+            p.Fill();
+            p.Stroke();
+
+            // Lotus base gold crescent & center jewel
+            p.fillColor = jadeGold;
+            p.BeginPath();
+            p.Arc(new Vector2(cx, cy + r * 0.12f), Mathf.Max(1.8f, r * 0.16f), 0f, 360f);
+            p.Fill();
+        }
+
+        private static void DrawCardBackLisboa(Painter2D p, float w, float h, bool compact)
+        {
+            var lacquer = new Color32(42, 24, 18, 255);
+            var lacquerDeep = new Color32(25, 14, 11, 255);
+            var goldFoil = new Color32(246, 206, 116, 240);
+            var goldSoft = new Color32(206, 158, 72, 130);
+
+            p.fillColor = lacquer;
+            DrawRoundedRect(p, 0.5f, 0.5f, w - 1f, h - 1f, 4.5f);
+            p.Fill();
+
+            float inset1 = compact ? 2.4f : 3.5f;
+            float inset2 = compact ? 4.2f : 5.8f;
+
+            p.fillColor = lacquerDeep;
+            DrawRoundedRect(p, inset2, inset2, w - inset2 * 2f, h - inset2 * 2f, 2f);
+            p.Fill();
+
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+
+            // Art-Deco sunburst rays radiating from Lisboa dome
+            p.strokeColor = goldSoft;
+            p.lineWidth = 0.75f;
+            int rays = compact ? 8 : 12;
+            float rayRx = w * 0.5f - inset2 - 1.5f;
+            float rayRy = h * 0.5f - inset2 - 1.5f;
+            for (int i = 0; i < rays; i++)
+            {
+                float a = i * Mathf.PI * 2f / rays;
+                p.BeginPath();
+                p.MoveTo(new Vector2(cx, cy));
+                p.LineTo(new Vector2(cx + Mathf.Cos(a) * rayRx, cy + Mathf.Sin(a) * rayRy));
+                p.Stroke();
+            }
+
+            // Geometric Grand Palace dome arches (top & bottom symmetry)
+            p.strokeColor = goldFoil;
+            p.lineWidth = 0.9f;
+            float archW = w * 0.34f;
+            float archH = h * 0.28f;
+            p.BeginPath();
+            p.MoveTo(new Vector2(cx - archW, cy));
+            p.BezierCurveTo(new Vector2(cx - archW, cy - archH), new Vector2(cx + archW, cy - archH), new Vector2(cx + archW, cy));
+            p.BezierCurveTo(new Vector2(cx + archW, cy + archH), new Vector2(cx - archW, cy + archH), new Vector2(cx - archW, cy));
+            p.ClosePath();
+            p.Stroke();
+
+            // Double gilded Art-Deco frame
+            p.strokeColor = goldFoil;
+            p.lineWidth = 1.25f;
+            DrawRoundedRect(p, inset1, inset1, w - inset1 * 2f, h - inset1 * 2f, 3f);
+            p.Stroke();
+
+            p.lineWidth = 0.75f;
+            DrawRoundedRect(p, inset2, inset2, w - inset2 * 2f, h - inset2 * 2f, 2f);
+            p.Stroke();
+
+            // Central gilded octagonal crest behind 'M'
+            float cr = Mathf.Min(w, h) * (compact ? 0.25f : 0.26f);
+            p.fillColor = lacquer;
+            p.strokeColor = goldFoil;
+            p.lineWidth = 1.15f;
+            p.BeginPath();
+            for (int i = 0; i < 8; i++)
+            {
+                float a = (i * 45f + 22.5f) * Mathf.Deg2Rad;
+                var pt = new Vector2(cx + Mathf.Cos(a) * cr, cy + Mathf.Sin(a) * cr);
+                if (i == 0) p.MoveTo(pt); else p.LineTo(pt);
+            }
+            p.ClosePath();
+            p.Fill();
+            p.Stroke();
+        }
+
+        private static void DrawCardBackPorcelain(Painter2D p, float w, float h, bool compact)
+        {
+            var glaze = new Color32(236, 242, 248, 255);
+            var cobalt = new Color32(28, 76, 146, 255);
+            var cobaltMid = new Color32(54, 108, 178, 210);
+            var cobaltSoft = new Color32(94, 146, 206, 125);
+
+            p.fillColor = glaze;
+            DrawRoundedRect(p, 0.5f, 0.5f, w - 1f, h - 1f, 4.5f);
+            p.Fill();
+
+            float inset1 = compact ? 2.4f : 3.5f;
+            float inset2 = compact ? 4.2f : 5.8f;
+
+            // Cobalt porcelain outer & inner frames
+            p.strokeColor = cobalt;
+            p.lineWidth = 1.35f;
+            DrawRoundedRect(p, inset1, inset1, w - inset1 * 2f, h - inset1 * 2f, 3f);
+            p.Stroke();
+
+            p.strokeColor = cobaltMid;
+            p.lineWidth = 0.8f;
+            DrawRoundedRect(p, inset2, inset2, w - inset2 * 2f, h - inset2 * 2f, 2f);
+            p.Stroke();
+
+            // Maritime Silk Road sea waves at top & bottom (海水江崖纹)
+            float left = inset2 + 1.5f;
+            float right = w - inset2 - 1.5f;
+            float waveSpan = (right - left) / 3f;
+            p.strokeColor = cobaltSoft;
+            p.lineWidth = 0.9f;
+            for (int row = 0; row < 2; row++)
+            {
+                float yTop = inset2 + 5f + row * 4.5f;
+                float yBot = h - inset2 - 5f - row * 4.5f;
+                for (int s = 0; s < 3; s++)
+                {
+                    float sx = left + (s + 0.5f) * waveSpan;
+                    p.BeginPath();
+                    p.Arc(new Vector2(sx, yTop), waveSpan * 0.48f, 180f, 360f);
+                    p.Stroke();
+                    p.BeginPath();
+                    p.Arc(new Vector2(sx, yBot), waveSpan * 0.48f, 0f, 180f);
+                    p.Stroke();
+                }
+            }
+
+            // Central cobalt blue-and-white medallion & peony scroll
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            float r = Mathf.Min(w, h) * 0.27f;
+
+            p.fillColor = cobalt;
+            p.BeginPath();
+            p.Arc(new Vector2(cx, cy), r, 0f, 360f);
+            p.Fill();
+
+            p.strokeColor = glaze;
+            p.lineWidth = 1.0f;
+            p.BeginPath();
+            p.Arc(new Vector2(cx, cy), r * 0.72f, 0f, 360f);
+            p.Stroke();
+
+            // 4 porcelain petals inside medallion
+            p.fillColor = glaze;
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * Mathf.PI * 0.5f;
+                p.BeginPath();
+                p.Arc(new Vector2(cx + Mathf.Cos(a) * r * 0.34f, cy + Mathf.Sin(a) * r * 0.34f), r * 0.22f, 0f, 360f);
+                p.Fill();
+            }
+
+            p.fillColor = cobalt;
+            p.BeginPath();
+            p.Arc(new Vector2(cx, cy), r * 0.18f, 0f, 360f);
+            p.Fill();
+        }
+
+        private void DrawCardFront(Painter2D p, float w, float h, bool compact)
+        {
+            bool blackGold = EffectiveBlackGold;
+            bool fourColorFace = EffectiveFaceSkin == "faces-four-color";
+
+            p.fillColor = blackGold ? ObsidianPaper : fourColorFace ? TournamentPaper : IvoryPaper;
+            DrawRoundedRect(p, 0.5f, 0.5f, w - 1f, h - 1f, 4.5f);
+            p.Fill();
+
             float outerPad = compact ? 2.2f : 3.2f;
             float innerPad = compact ? 3.8f : 5.2f;
 
-            p.strokeColor = GoldOuter;
-            p.lineWidth = 1.0f;
+            if (blackGold)
+            {
+                p.fillColor = ObsidianInner;
+                DrawRoundedRect(p, innerPad, innerPad, w - innerPad * 2f, h - innerPad * 2f, 2.2f);
+                p.Fill();
+            }
+
+            p.strokeColor = blackGold ? GoldBright : GoldOuter;
+            p.lineWidth = blackGold ? 1.25f : 1.0f;
             DrawRoundedRect(p, outerPad, outerPad, w - outerPad * 2f, h - outerPad * 2f, 3f);
             p.Stroke();
 
-            p.strokeColor = GoldInner;
+            p.strokeColor = blackGold ? new Color32(218, 174, 92, 165) : GoldInner;
             p.lineWidth = 0.75f;
             DrawRoundedRect(p, innerPad, innerPad, w - innerPad * 2f, h - innerPad * 2f, 2f);
             p.Stroke();
 
-            Color32 suitColor = card.IsRed ? SuitRed : SuitDark;
+            // Four-color tournament subtle suit corner band for instant glanceability
+            Color32 suitColor = SuitColorFor(card.Suit);
+            if (fourColorFace && !compact)
+            {
+                Color tint = suitColor;
+                tint.a = 0.10f;
+                p.fillColor = tint;
+                DrawRoundedRect(p, innerPad + 1f, innerPad + 1f, w - (innerPad + 1f) * 2f, 15f, 1.5f);
+                p.Fill();
+            }
+
             float cx = w * 0.5f;
             float cy = h * 0.54f;
 
             if (!compact)
             {
-                // Mini suit under top-left rank & above bottom-right rank
                 DrawSuit(p, card.Suit, innerPad + 6.2f, innerPad + 18.5f, 3.8f, suitColor);
                 DrawSuit(p, card.Suit, w - innerPad - 6.2f, h - innerPad - 18.5f, 3.8f, suitColor);
             }
 
             if (card.Rank >= 11 && !compact)
             {
-                DrawCourtEmblem(p, card.Rank, card.Suit, cx, w * 0.5f < 30f ? h * 0.52f : h * 0.50f, w, h, suitColor);
+                DrawCourtEmblem(p, card.Rank, card.Suit, cx, w * 0.5f < 30f ? h * 0.52f : h * 0.50f, w, h, suitColor, blackGold);
             }
             else if (card.Rank == 1 && !compact)
             {
-                // Ornate Ace wreath around center suit
-                p.strokeColor = GoldOuter;
+                p.strokeColor = blackGold ? GoldBright : GoldOuter;
                 p.lineWidth = 1.0f;
                 p.BeginPath();
                 p.Arc(new Vector2(cx, h * 0.52f), Mathf.Min(w, h) * 0.25f, 0f, 360f);
@@ -245,26 +676,24 @@ namespace Casino
             }
         }
 
-        private static void DrawCourtEmblem(Painter2D p, int rank, Suit suit, float cx, float cy, float w, float h, Color32 suitColor)
+        private static void DrawCourtEmblem(Painter2D p, int rank, Suit suit, float cx, float cy, float w, float h, Color32 suitColor, bool blackGold)
         {
             float boxW = w * 0.50f;
             float boxH = h * 0.48f;
 
-            // Royal brass inner cartouche
-            p.fillColor = new Color32(236, 220, 188, 180);
-            p.strokeColor = GoldOuter;
+            p.fillColor = blackGold ? new Color32(38, 36, 44, 230) : new Color32(236, 220, 188, 180);
+            p.strokeColor = blackGold ? GoldBright : GoldOuter;
             p.lineWidth = 1.0f;
             DrawRoundedRect(p, cx - boxW * 0.5f, cy - boxH * 0.5f, boxW, boxH, 2.5f);
             p.Fill();
             p.Stroke();
 
-            Color32 brass = new Color32(182, 138, 66, 255);
+            Color32 brass = blackGold ? GoldBright : new Color32(182, 138, 66, 255);
             float crownY = cy - boxH * 0.14f;
             float r = Mathf.Min(boxW, boxH) * 0.34f;
 
             if (rank == 13)
             {
-                // King: Three-spire sovereign crown + jewel band
                 p.fillColor = brass;
                 p.strokeColor = suitColor;
                 p.lineWidth = 0.9f;
@@ -282,7 +711,6 @@ namespace Casino
             }
             else if (rank == 12)
             {
-                // Queen: Arched Imperial Lotus Diadem
                 p.fillColor = brass;
                 p.strokeColor = suitColor;
                 p.lineWidth = 0.9f;
@@ -302,7 +730,6 @@ namespace Casino
             }
             else
             {
-                // Jack: Heraldic Knight Shield & Halberd Chevron
                 p.fillColor = brass;
                 p.strokeColor = suitColor;
                 p.lineWidth = 0.9f;
@@ -381,7 +808,6 @@ namespace Casino
 
         private static void ClipDiagonal(Painter2D p, float left, float top, float right, float bottom, float offset, float slope)
         {
-            // Line: x - left = offset + slope * (y - top) when slope > 0, or x - left = offset - (y - top)
             var pts = new Vector2[4];
             int count = 0;
 
@@ -426,17 +852,44 @@ namespace Casino
     }
 
     /// <summary>
-    /// Vector-drawn Macau round ceramic chip (10/50/100/500/1000) or rectangular VIP Plaque (5000/25000).
+    /// Vector-drawn Macau round chip (10/50/100/500/1000) or rectangular VIP Plaque (5000/25000).
+    /// Supports 4 cosmetic chip styles: chips-ceramic, chips-crystal, chips-obsidian, chips-jade.
     /// </summary>
     public sealed class CasinoChipGraphic : VisualElement
     {
-        private int denomination;
-        private readonly bool mini;
+        private static string activeChipStyle = "chips-ceramic";
+        public static event Action StyleChanged;
 
-        public CasinoChipGraphic(int denomination, bool mini = false)
+        public static string ActiveChipStyle => activeChipStyle;
+
+        public static void SetChipStyle(string styleId)
+        {
+            string norm = NormalizeChipStyle(styleId);
+            if (activeChipStyle == norm)
+                return;
+            activeChipStyle = norm;
+            StyleChanged?.Invoke();
+        }
+
+        public static string NormalizeChipStyle(string styleId) => styleId switch
+        {
+            "chips-crystal" => "chips-crystal",
+            "chips-obsidian" => "chips-obsidian",
+            "chips-jade" => "chips-jade",
+            _ => "chips-ceramic"
+        };
+
+        private readonly int denomination;
+        private readonly bool mini;
+        private string overrideStyleId;
+
+        private string EffectiveStyle => string.IsNullOrEmpty(overrideStyleId) ? activeChipStyle : overrideStyleId;
+
+        public CasinoChipGraphic(int denomination, bool mini = false, string overrideStyleId = null)
         {
             this.denomination = denomination;
             this.mini = mini;
+            this.overrideStyleId = string.IsNullOrEmpty(overrideStyleId) ? null : NormalizeChipStyle(overrideStyleId);
             pickingMode = PickingMode.Ignore;
             AddToClassList(WagerLimits.IsPlaque(denomination) ? "chip-graphic-plaque" : "chip-graphic-round");
             if (mini)
@@ -448,22 +901,69 @@ namespace Casino
                 Add(label);
             }
             generateVisualContent += Draw;
+            RegisterCallback<AttachToPanelEvent>(_ => { StyleChanged += OnStyleChanged; MarkDirtyRepaint(); });
+            RegisterCallback<DetachFromPanelEvent>(_ => StyleChanged -= OnStyleChanged);
         }
+
+        public void SetStyleOverride(string styleId)
+        {
+            overrideStyleId = string.IsNullOrEmpty(styleId) ? null : NormalizeChipStyle(styleId);
+            MarkDirtyRepaint();
+        }
+
+        private void OnStyleChanged() => MarkDirtyRepaint();
 
         public static string FormatChipFace(int value) => value >= 1000
             ? (value % 1000 == 0 ? (value / 1000).ToString(CultureInfo.InvariantCulture) + "K" : value.ToString("#,0", CultureInfo.InvariantCulture))
             : value.ToString(CultureInfo.InvariantCulture);
 
-        internal static (Color32 Body, Color32 Accent, Color32 Center) PaletteFor(int value) => value switch
+        internal static (Color32 Body, Color32 Accent, Color32 Center) PaletteFor(int value, string styleId = null)
         {
-            <= 10 => (new Color32(42, 108, 82, 255), new Color32(230, 224, 202, 255), new Color32(26, 68, 52, 255)),
-            <= 50 => (new Color32(36, 86, 108, 255), new Color32(224, 192, 128, 255), new Color32(22, 54, 69, 255)),
-            <= 100 => (new Color32(32, 38, 39, 255), new Color32(214, 174, 104, 255), new Color32(19, 23, 24, 255)),
-            <= 500 => (new Color32(92, 46, 94, 255), new Color32(236, 202, 138, 255), new Color32(58, 28, 60, 255)),
-            <= 1000 => (new Color32(178, 126, 44, 255), new Color32(114, 34, 38, 255), new Color32(124, 84, 24, 255)),
-            <= 5000 => (new Color32(122, 34, 44, 255), new Color32(232, 198, 128, 255), new Color32(84, 21, 29, 255)),
-            _ => (new Color32(22, 74, 56, 255), new Color32(242, 210, 140, 255), new Color32(14, 48, 36, 255))
-        };
+            string style = string.IsNullOrEmpty(styleId) ? activeChipStyle : NormalizeChipStyle(styleId);
+            return style switch
+            {
+                "chips-crystal" => value switch
+                {
+                    <= 10 => (new Color32(56, 152, 168, 240), new Color32(220, 248, 255, 255), new Color32(34, 108, 128, 245)),
+                    <= 50 => (new Color32(72, 124, 198, 240), new Color32(228, 242, 255, 255), new Color32(44, 84, 154, 245)),
+                    <= 100 => (new Color32(114, 96, 188, 240), new Color32(236, 228, 255, 255), new Color32(76, 62, 144, 245)),
+                    <= 500 => (new Color32(168, 78, 134, 240), new Color32(255, 226, 244, 255), new Color32(118, 48, 94, 245)),
+                    <= 1000 => (new Color32(204, 152, 68, 240), new Color32(255, 246, 214, 255), new Color32(148, 104, 38, 245)),
+                    <= 5000 => (new Color32(182, 56, 84, 240), new Color32(255, 232, 238, 255), new Color32(128, 34, 58, 245)),
+                    _ => (new Color32(48, 146, 134, 240), new Color32(226, 255, 248, 255), new Color32(28, 98, 92, 245))
+                },
+                "chips-obsidian" => value switch
+                {
+                    <= 10 => (new Color32(24, 26, 30, 255), new Color32(142, 214, 178, 255), new Color32(14, 16, 20, 255)),
+                    <= 50 => (new Color32(24, 26, 32, 255), new Color32(138, 194, 238, 255), new Color32(14, 16, 20, 255)),
+                    <= 100 => (new Color32(22, 22, 26, 255), new Color32(244, 204, 118, 255), new Color32(13, 14, 18, 255)),
+                    <= 500 => (new Color32(28, 22, 34, 255), new Color32(222, 162, 238, 255), new Color32(18, 14, 22, 255)),
+                    <= 1000 => (new Color32(34, 28, 20, 255), new Color32(252, 214, 122, 255), new Color32(20, 16, 12, 255)),
+                    <= 5000 => (new Color32(36, 18, 22, 255), new Color32(248, 196, 116, 255), new Color32(22, 11, 14, 255)),
+                    _ => (new Color32(18, 28, 24, 255), new Color32(252, 222, 138, 255), new Color32(11, 18, 15, 255))
+                },
+                "chips-jade" => value switch
+                {
+                    <= 10 => (new Color32(46, 126, 98, 255), new Color32(214, 244, 224, 255), new Color32(32, 92, 72, 255)),
+                    <= 50 => (new Color32(34, 114, 102, 255), new Color32(238, 214, 152, 255), new Color32(22, 82, 74, 255)),
+                    <= 100 => (new Color32(26, 94, 72, 255), new Color32(242, 212, 134, 255), new Color32(18, 66, 52, 255)),
+                    <= 500 => (new Color32(52, 112, 84, 255), new Color32(246, 224, 168, 255), new Color32(34, 78, 58, 255)),
+                    <= 1000 => (new Color32(78, 136, 92, 255), new Color32(250, 214, 124, 255), new Color32(52, 96, 62, 255)),
+                    <= 5000 => (new Color32(30, 108, 86, 255), new Color32(246, 210, 126, 255), new Color32(20, 74, 58, 255)),
+                    _ => (new Color32(20, 88, 68, 255), new Color32(255, 226, 146, 255), new Color32(12, 60, 46, 255))
+                },
+                _ => value switch
+                {
+                    <= 10 => (new Color32(42, 108, 82, 255), new Color32(230, 224, 202, 255), new Color32(26, 68, 52, 255)),
+                    <= 50 => (new Color32(36, 86, 108, 255), new Color32(224, 192, 128, 255), new Color32(22, 54, 69, 255)),
+                    <= 100 => (new Color32(32, 38, 39, 255), new Color32(214, 174, 104, 255), new Color32(19, 23, 24, 255)),
+                    <= 500 => (new Color32(92, 46, 94, 255), new Color32(236, 202, 138, 255), new Color32(58, 28, 60, 255)),
+                    <= 1000 => (new Color32(178, 126, 44, 255), new Color32(114, 34, 38, 255), new Color32(124, 84, 24, 255)),
+                    <= 5000 => (new Color32(122, 34, 44, 255), new Color32(232, 198, 128, 255), new Color32(84, 21, 29, 255)),
+                    _ => (new Color32(22, 74, 56, 255), new Color32(242, 210, 140, 255), new Color32(14, 48, 36, 255))
+                }
+            };
+        }
 
         private void Draw(MeshGenerationContext mgc)
         {
@@ -472,19 +972,19 @@ namespace Casino
                 return;
 
             Painter2D p = mgc.painter2D;
-            var (body, accent, center) = PaletteFor(denomination);
+            string style = EffectiveStyle;
+            var (body, accent, center) = PaletteFor(denomination, style);
             float w = rect.width;
             float h = rect.height;
 
             if (WagerLimits.IsPlaque(denomination))
             {
-                // Macau VIP rectangular plaque
                 p.fillColor = body;
                 VectorPlayingCard.DrawRoundedRect(p, 0.5f, 0.5f, w - 1f, h - 1f, mini ? 2f : 5f);
                 p.Fill();
 
                 p.strokeColor = accent;
-                p.lineWidth = mini ? 1f : 1.5f;
+                p.lineWidth = mini ? 1f : (style == "chips-obsidian" ? 1.8f : 1.5f);
                 VectorPlayingCard.DrawRoundedRect(p, 1.2f, 1.2f, w - 2.4f, h - 2.4f, mini ? 1.5f : 4f);
                 p.Stroke();
 
@@ -493,14 +993,33 @@ namespace Casino
                     p.fillColor = center;
                     VectorPlayingCard.DrawRoundedRect(p, 4.5f, 4.5f, w - 9f, h - 9f, 2.5f);
                     p.Fill();
-                    p.lineWidth = 0.8f;
+                    p.lineWidth = 0.85f;
                     VectorPlayingCard.DrawRoundedRect(p, 4.5f, 4.5f, w - 9f, h - 9f, 2.5f);
                     p.Stroke();
+
+                    if (style == "chips-crystal")
+                    {
+                        p.strokeColor = new Color32(255, 255, 255, 115);
+                        p.lineWidth = 1.6f;
+                        p.BeginPath();
+                        p.MoveTo(new Vector2(6f, h - 6f));
+                        p.LineTo(new Vector2(w * 0.42f, 5f));
+                        p.Stroke();
+                    }
+                    else if (style == "chips-jade")
+                    {
+                        p.fillColor = accent;
+                        p.BeginPath();
+                        p.Arc(new Vector2(7f, 7f), 1.4f, 0f, 360f);
+                        p.Arc(new Vector2(w - 7f, 7f), 1.4f, 0f, 360f);
+                        p.Arc(new Vector2(7f, h - 7f), 1.4f, 0f, 360f);
+                        p.Arc(new Vector2(w - 7f, h - 7f), 1.4f, 0f, 360f);
+                        p.Fill();
+                    }
                 }
                 return;
             }
 
-            // Round ceramic chip with 6 edge spots & brass inner ring
             float cx = w * 0.5f;
             float cy = h * 0.5f;
             float radius = Mathf.Min(w, h) * 0.5f - 0.8f;
@@ -510,28 +1029,91 @@ namespace Casino
             p.Arc(new Vector2(cx, cy), radius, 0f, 360f);
             p.Fill();
 
-            p.strokeColor = accent;
-            p.lineWidth = mini ? 1.3f : 2.6f;
-            for (int i = 0; i < 6; i++)
+            if (style == "chips-obsidian")
             {
-                float a0 = i * 60f + 12f;
-                float a1 = a0 + 22f;
+                // Outer 24K gold rim + 8 gold diamond inlays
+                p.strokeColor = new Color32(244, 206, 122, 235);
+                p.lineWidth = mini ? 1.1f : 1.5f;
                 p.BeginPath();
-                p.Arc(new Vector2(cx, cy), radius - (mini ? 0.8f : 1.5f), a0, a1);
+                p.Arc(new Vector2(cx, cy), radius - 0.5f, 0f, 360f);
                 p.Stroke();
+
+                p.strokeColor = accent;
+                p.lineWidth = mini ? 1.2f : 2.2f;
+                for (int i = 0; i < 8; i++)
+                {
+                    float a0 = i * 45f + 10f;
+                    p.BeginPath();
+                    p.Arc(new Vector2(cx, cy), radius - (mini ? 1.0f : 2.2f), a0, a0 + 14f);
+                    p.Stroke();
+                }
+            }
+            else if (style == "chips-crystal")
+            {
+                // Translucent faceted ring & crystal gleam
+                p.strokeColor = accent;
+                p.lineWidth = mini ? 1.2f : 2.0f;
+                p.BeginPath();
+                p.Arc(new Vector2(cx, cy), radius - 0.8f, 0f, 360f);
+                p.Stroke();
+
+                p.strokeColor = new Color32(255, 255, 255, 130);
+                p.lineWidth = mini ? 1.0f : 1.7f;
+                p.BeginPath();
+                p.Arc(new Vector2(cx, cy), radius * 0.80f, -145f, -55f);
+                p.Stroke();
+            }
+            else if (style == "chips-jade")
+            {
+                // Carved imperial jade notches + gold bezel
+                p.strokeColor = accent;
+                p.lineWidth = mini ? 1.2f : 2.1f;
+                for (int i = 0; i < 4; i++)
+                {
+                    float a0 = i * 90f + 18f;
+                    p.BeginPath();
+                    p.Arc(new Vector2(cx, cy), radius - (mini ? 0.9f : 1.7f), a0, a0 + 54f);
+                    p.Stroke();
+                }
+            }
+            else
+            {
+                // Classic ceramic 6 edge spots
+                p.strokeColor = accent;
+                p.lineWidth = mini ? 1.3f : 2.6f;
+                for (int i = 0; i < 6; i++)
+                {
+                    float a0 = i * 60f + 12f;
+                    float a1 = a0 + 22f;
+                    p.BeginPath();
+                    p.Arc(new Vector2(cx, cy), radius - (mini ? 0.8f : 1.5f), a0, a1);
+                    p.Stroke();
+                }
             }
 
             if (!mini)
             {
                 p.fillColor = center;
                 p.BeginPath();
-                p.Arc(new Vector2(cx, cy), radius * 0.68f, 0f, 360f);
+                if (style == "chips-crystal" || style == "chips-jade")
+                {
+                    float octR = radius * 0.70f;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        float a = (i * 45f + 22.5f) * Mathf.Deg2Rad;
+                        var pt = new Vector2(cx + Mathf.Cos(a) * octR, cy + Mathf.Sin(a) * octR);
+                        if (i == 0) p.MoveTo(pt); else p.LineTo(pt);
+                    }
+                    p.ClosePath();
+                }
+                else
+                {
+                    p.Arc(new Vector2(cx, cy), radius * 0.68f, 0f, 360f);
+                }
                 p.Fill();
 
                 p.strokeColor = accent;
                 p.lineWidth = 1.0f;
-                p.BeginPath();
-                p.Arc(new Vector2(cx, cy), radius * 0.68f, 0f, 360f);
                 p.Stroke();
             }
         }
@@ -576,7 +1158,6 @@ namespace Casino
             var silverRim = new Color32(118, 128, 126, 255);
             var brassKnob = new Color32(204, 166, 96, 255);
 
-            // Brushed pewter-silver dome
             p.fillColor = silverBase;
             p.strokeColor = brassKnob;
             p.lineWidth = 1.4f;
@@ -590,7 +1171,6 @@ namespace Casino
             p.Fill();
             p.Stroke();
 
-            // Specular highlight arc on dome
             p.strokeColor = silverHighlight;
             p.lineWidth = 1.8f;
             p.BeginPath();
@@ -601,7 +1181,6 @@ namespace Casino
                 new Vector2(w * 0.56f, h * 0.34f));
             p.Stroke();
 
-            // Flared base lip
             p.fillColor = silverRim;
             p.strokeColor = brassKnob;
             p.lineWidth = 1.1f;
@@ -609,7 +1188,6 @@ namespace Casino
             p.Fill();
             p.Stroke();
 
-            // Top brass finial knob
             p.fillColor = brassKnob;
             p.BeginPath();
             p.Arc(new Vector2(cx, h * 0.22f), Mathf.Min(w, h) * 0.09f, 0f, 360f);

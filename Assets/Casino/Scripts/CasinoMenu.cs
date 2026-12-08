@@ -17,10 +17,17 @@ namespace Casino
         private readonly CasinoView solo;
         private readonly CasinoController controller;
         private readonly PartyProfileStore profiles;
+        private readonly CasinoIdentityBridge identityBridge;
+        private readonly Dictionary<int, Texture2D> customAvatarCache = new Dictionary<int, Texture2D>();
+        private readonly Dictionary<string, Texture2D> remoteAvatarCache = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
         private readonly bool backgroundByDefault;
         private PartyProfile profile;
         private AchievementTracker partyHonors;
         private int slot;
+        private string profileBackText = "返回主菜单";
+        private Action profileBackAction;
+        private Label mainMenuJincanLabel;
+        private Label pageTitleLabel;
         private double now;
         private VisualElement content;
         private Label status;
@@ -44,15 +51,119 @@ namespace Casino
             this.controller = controller;
             backgroundByDefault = Application.runInBackground;
             profiles = new PartyProfileStore(Path.Combine(savePath, "Multiplayer"));
-            slot = PartyProfileStore.SlotFromArguments(arguments);
+            slot = PartyProfileStore.TrySlotFromArguments(arguments, out int cliSlot)
+                ? cliSlot
+                : controller.DefaultProfileSlot;
+            LoadProfile();
+
+            identityBridge = new CasinoIdentityBridge
+            {
+                GetActiveSlot = () => slot,
+                GetActiveProfile = EnsureActiveProfile,
+                GetActiveAvatarTexture = () => GetAvatarTexture(slot, EnsureActiveProfile()),
+                GetActiveTitle = () =>
+                {
+                    PartyProfile active = EnsureActiveProfile();
+                    return active?.Title == null ? null : AchievementTracker.Catalog.FirstOrDefault(d => d.Id == active.Title)?.Title;
+                },
+                OpenProfileEditor = (onBack, backLabel) => OpenProfile(backLabel, onBack),
+                SetDefaultSlot = SetDefaultProfileSlotFromSettings,
+                SetPublicStats = SetPublicStatsFromSettings
+            };
+            controller.ExternalHonorsReset = ResetAllPartyHonors;
+            controller.AccountChanged += RefreshMenuJincan;
+
             root.Add(soloRoot);
             root.Add(menuRoot);
-            solo = new CasinoView(soloRoot, controller, ShowMenu, () => PartyHonors);
+            solo = new CasinoView(soloRoot, controller, ShowMenu, () => PartyHonors, identityBridge);
             menuRoot.styleSheets.Add(Resources.Load<StyleSheet>("Casino"));
             menuRoot.AddToClassList("casino");
             menuRoot.AddToClassList("party-shell");
             menuRoot.RegisterCallback<GeometryChangedEvent>(Resize);
+            menuRoot.RegisterCallback<KeyDownEvent>(OnMenuKeyDown);
             ShowMenu();
+        }
+
+        private PartyProfile EnsureActiveProfile()
+        {
+            LoadProfile();
+            return profile;
+        }
+
+        private void ResetAllPartyHonors()
+        {
+            profiles.ResetAllHonors();
+            partyHonors?.ResetAll();
+        }
+
+        private Texture2D GetAvatarTexture(int targetSlot, PartyProfile targetProfile)
+        {
+            if (targetProfile == null || !targetProfile.CustomAvatar)
+                return null;
+            if (customAvatarCache.TryGetValue(targetSlot, out Texture2D cached) && cached != null)
+                return cached;
+            Texture2D loaded = CasinoAvatarImage.LoadMaskedAvatar(profiles.AvatarPathFor(targetSlot));
+            if (loaded != null)
+                customAvatarCache[targetSlot] = loaded;
+            return loaded;
+        }
+
+        private void ReplaceAvatarTextureCache(int targetSlot, Texture2D next)
+        {
+            if (customAvatarCache.TryGetValue(targetSlot, out Texture2D previous) && previous != null && previous != next)
+                CasinoAvatarImage.DestroyTexture(previous);
+            if (next != null)
+                customAvatarCache[targetSlot] = next;
+            else
+                customAvatarCache.Remove(targetSlot);
+        }
+
+        private bool SetDefaultProfileSlotFromSettings(int selected)
+        {
+            selected = Math.Clamp(selected, 1, 4);
+            if (pendingRecords.Count > 0)
+                return false;
+            controller.SetDefaultProfileSlot(selected);
+            if (slot != selected)
+            {
+                slot = selected;
+                profile = null;
+                partyHonors = null;
+                LoadProfile();
+            }
+            identityBridge.NotifyChanged();
+            return true;
+        }
+
+        private bool SetPublicStatsFromSettings(bool isPublic)
+        {
+            if (pendingRecords.Count > 0 || !LoadProfile())
+                return false;
+            if (profile.PublicStats == isPublic)
+                return true;
+            var updated = new PartyProfile
+            {
+                PlayerId = profile.PlayerId,
+                Nickname = profile.Nickname,
+                Title = profile.Title,
+                Avatar = profile.Avatar,
+                Frame = profile.Frame,
+                CustomAvatar = profile.CustomAvatar,
+                PublicStats = isPublic,
+                Career = profile.Career,
+                Recent = profile.Recent
+            };
+            try
+            {
+                profiles.Save(slot, updated);
+                profile = updated;
+                identityBridge.NotifyChanged();
+                return true;
+            }
+            catch (Exception error) when (IsSaveError(error))
+            {
+                return false;
+            }
         }
 
         private void Resize(GeometryChangedEvent evt)
@@ -75,6 +186,31 @@ namespace Casino
                 photo.style.backgroundImage = new StyleBackground(artwork);
                 menu.Add(photo);
             }
+
+            // Main menu top-right JinCan balance capsule
+            var topBar = Box("party-menu-topbar");
+            var jincanCapsule = Box("wallet currency-capsule currency-jincan");
+            jincanCapsule.name = "main-jincan-capsule";
+            jincanCapsule.Add(Label("✦", "wallet-icon currency-jincan-icon"));
+            var jincanBody = Box("wallet-body");
+            jincanBody.Add(Label("金灿", "wallet-caption"));
+            mainMenuJincanLabel = Label(controller.JincanBalance.ToString("#,0", System.Globalization.CultureInfo.InvariantCulture),
+                "wallet-amount currency-jincan-amount");
+            mainMenuJincanLabel.name = "main-jincan-balance";
+            jincanBody.Add(mainMenuJincanLabel);
+            jincanCapsule.Add(jincanBody);
+            var jincanPlus = Button("+", () =>
+            {
+                controller.SelectStoreTab(StoreTab.Recharge);
+                OpenPublicPage(CasinoPage.Store, "雅局商店", "返回主菜单", ShowMenu);
+            }, "main-jincan-plus");
+            jincanPlus.AddToClassList("currency-plus-btn");
+            jincanPlus.AddToClassList("currency-plus-jincan");
+            jincanPlus.tooltip = "前往商店充值金灿";
+            jincanCapsule.Add(jincanPlus);
+            topBar.Add(jincanCapsule);
+            menu.Add(topBar);
+
             var face = Box("party-menu-face");
             face.Add(Label("MACAU TABLE CLUB", "party-kicker"));
             face.Add(Label("澳门雅局", "party-brand"));
@@ -83,14 +219,37 @@ namespace Casino
             play.Add(Button("多人联机", OpenLobby, "main-multiplayer"));
             face.Add(play);
             var utilities = Box("party-menu-utilities party-row");
-            utilities.Add(Button("个人名片", OpenProfile, "main-profile"));
-            utilities.Add(Button("成就馆", () => OpenSolo(CasinoPage.Achievements), "main-achievements"));
-            utilities.Add(Button("设置", () => OpenSolo(CasinoPage.Settings), "main-settings"));
+            utilities.Add(Button("收藏室", () => OpenPublicPage(CasinoPage.Collection, "收藏室", "返回主菜单", ShowMenu), "main-collection"));
+            utilities.Add(Button("商店", () =>
+            {
+                controller.SelectStoreTab(StoreTab.Recharge);
+                OpenPublicPage(CasinoPage.Store, "雅局商店", "返回主菜单", ShowMenu);
+            }, "main-store"));
+            utilities.Add(Button("个人名片", () => OpenProfile("返回主菜单", ShowMenu), "main-profile"));
+            utilities.Add(Button("成就馆", () => OpenPublicPage(CasinoPage.Achievements, "成就馆", "返回主菜单", ShowMenu), "main-achievements"));
+            utilities.Add(Button("设置", () => OpenPublicPage(CasinoPage.Settings, "设置", "返回主菜单", ShowMenu), "main-settings"));
             utilities.Add(Button("退出游戏", Exit, "main-quit"));
             face.Add(utilities);
             face.Add(Label("v" + CasinoController.Version, "party-muted party-menu-version"));
             menu.Add(face);
             menuRoot.Add(menu);
+        }
+
+        private void RefreshMenuJincan()
+        {
+            if (mainMenuJincanLabel != null)
+                mainMenuJincanLabel.text = controller.JincanBalance.ToString("#,0", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        internal void OpenPublicPage(CasinoPage page, string title, string backText, Action onBack)
+        {
+            controller.SetSoloPresentation(false);
+            menuRoot.style.display = DisplayStyle.None;
+            soloRoot.style.display = DisplayStyle.Flex;
+            soloRoot.name = "public-" + page.ToString().ToLowerInvariant();
+            solo.SetPublicMode(true, title, backText, onBack);
+            controller.Navigate(page);
+            solo.Render();
         }
 
         private void OpenSolo(CasinoPage page)
@@ -99,6 +258,7 @@ namespace Casino
             menuRoot.style.display = DisplayStyle.None;
             soloRoot.style.display = DisplayStyle.Flex;
             soloRoot.name = "single-player";
+            solo.SetPublicMode(false, null, null, null);
             controller.Navigate(page);
             solo.Render();
             if (page == CasinoPage.Lobby)
@@ -122,7 +282,8 @@ namespace Casino
             scroll.Add(content);
             menuRoot.Add(scroll);
             var header = Box("party-page-header");
-            header.Add(Label(title, "party-page-title"));
+            pageTitleLabel = Label(title, "party-page-title");
+            header.Add(pageTitleLabel);
             header.Add(Button(backText, back, "party-back"));
             content.Add(header);
             status = Label(string.Empty, "party-message");
@@ -167,6 +328,7 @@ namespace Casino
         private void OpenLobby(string notice)
         {
             StopNetwork();
+            controller.SetSoloPresentation(false);
             Application.runInBackground = true;
             ShowPage("lan-lobby", "局域网大厅", "返回主菜单", () => { StopNetwork(); ShowMenu(); });
             SetStatus(notice);
@@ -286,11 +448,30 @@ namespace Casino
             discovery?.Dispose();
             discovery = null;
             roomList = null;
-            client = new PartyClient(new LanSocketTransport(), profile, host?.OwnerKey);
+            controller.SetSoloPresentation(false);
+            ClearRemoteAvatarCache();
+            mutedEffectPlayers.Clear();
+            ResetChatState();
+
+            var equipped = new Dictionary<CosmeticCategory, string>
+            {
+                [CosmeticCategory.CardBack] = controller.EquippedCosmetic(CosmeticCategory.CardBack),
+                [CosmeticCategory.TableTheme] = controller.EquippedCosmetic(CosmeticCategory.TableTheme),
+                [CosmeticCategory.AvatarFrame] = controller.EquippedCosmetic(CosmeticCategory.AvatarFrame),
+                [CosmeticCategory.PartyEffect] = controller.EquippedCosmetic(CosmeticCategory.PartyEffect)
+            };
+            byte[] avatarPng = profile.CustomAvatar
+                ? CasinoAvatarImage.LoadNetworkAvatarPng(profiles.AvatarPathFor(slot))
+                : null;
+
+            client = new PartyClient(new LanSocketTransport(), profile, host?.OwnerKey, equipped, avatarPng);
             client.Result += SaveRecord;
             client.Honor += PartyHonors.RecordPartyHonor;
-            client.Social += pendingSocial.Enqueue;
+            client.Social += EnqueueSocial;
+            client.Chat += OnPartyChat;
+            client.AvatarReceived += OnPartyAvatarReceived;
             nextSocialAt = 0;
+            nextChatAt = 0;
             Application.runInBackground = true;
             BuildConnecting(address, port);
             client.Connect(address, port, now);
@@ -327,11 +508,18 @@ namespace Casino
             if (changed)
             {
                 if (client.Snapshot != null && displayed != client.Snapshot)
+                {
                     RenderRoom(client.Snapshot);
+                    foreach (string hash in remoteAvatarCache.Keys.Where(hash => !client.HasAvatarSeat(hash)).ToArray())
+                    {
+                        CasinoAvatarImage.DestroyTexture(remoteAvatarCache[hash]);
+                        remoteAvatarCache.Remove(hash);
+                    }
+                }
                 SetStatus(recordError ?? client.Error);
             }
             UpdateClock();
-            UpdatePartyEffects();
+            UpdatePartyEffects(launchSmokeFocused ?? Application.isFocused);
         }
 
         private void SaveRecord(PartyHandRecord record)
@@ -374,6 +562,9 @@ namespace Casino
             localAddress = null;
             roomList = null;
             pendingSocial.Clear();
+            mutedEffectPlayers.Clear();
+            ClearRemoteAvatarCache();
+            ResetChatState();
             ResetRoom();
             Application.runInBackground = backgroundByDefault;
         }
@@ -390,8 +581,15 @@ namespace Casino
         public void Dispose()
         {
             StopNetwork();
+            controller.AccountChanged -= RefreshMenuJincan;
+            controller.ExternalHonorsReset = null;
             solo.Dispose();
+            foreach (Texture2D texture in customAvatarCache.Values)
+                CasinoAvatarImage.DestroyTexture(texture);
+            customAvatarCache.Clear();
+            ClearRemoteAvatarCache();
             menuRoot.UnregisterCallback<GeometryChangedEvent>(Resize);
+            menuRoot.UnregisterCallback<KeyDownEvent>(OnMenuKeyDown);
             root.Clear();
         }
 
@@ -424,15 +622,79 @@ namespace Casino
                 element.AddToClassList(item);
         }
 
-        private static CasinoAvatar Avatar(PartyProfile profile) => Avatar(profile.Avatar, profile.Frame);
+        private CasinoAvatar Avatar(PartyProfile target) =>
+            new CasinoAvatar(target.Avatar, target.Frame,
+                ReferenceEquals(target, profile) ? GetAvatarTexture(slot, target) : null,
+                followGlobalFrame: ReferenceEquals(target, profile));
 
-        private static CasinoAvatar Avatar(PartyCard card) => Avatar(card.Avatar, card.Frame);
+        private CasinoAvatar Avatar(PartyCard card)
+        {
+            bool isSelf = profile != null && !string.IsNullOrEmpty(card.PlayerId) && card.PlayerId == profile.PlayerId;
+            Texture2D custom = isSelf ? GetAvatarTexture(slot, profile) : GetRemoteAvatarTexture(card.AvatarHash);
+            string frameOverride = isSelf ? null : card.AvatarFrameId;
+            var avatar = new CasinoAvatar(card.Avatar, card.Frame, custom,
+                cosmeticFrameOverride: frameOverride,
+                followGlobalFrame: isSelf);
+            if (!isSelf && !string.IsNullOrEmpty(card.AvatarHash))
+                avatar.userData = card.AvatarHash;
+            return avatar;
+        }
 
-        private static CasinoAvatar Avatar(int emblem, int frame) => new CasinoAvatar(emblem, frame);
+        private Texture2D GetRemoteAvatarTexture(string avatarHash)
+        {
+            if (string.IsNullOrEmpty(avatarHash))
+                return null;
+            if (remoteAvatarCache.TryGetValue(avatarHash, out Texture2D cached))
+                return cached;
+            if (client != null && client.TryGetAvatar(avatarHash, out byte[] png))
+            {
+                Texture2D decoded = CasinoAvatarImage.LoadMaskedAvatarFromBytes(png);
+                remoteAvatarCache[avatarHash] = decoded;
+                return decoded;
+            }
+            return null;
+        }
+
+        private void OnPartyAvatarReceived(string avatarHash, byte[] png)
+        {
+            if (string.IsNullOrEmpty(avatarHash))
+                return;
+            Texture2D decoded = CasinoAvatarImage.LoadMaskedAvatarFromBytes(png);
+            if (remoteAvatarCache.TryGetValue(avatarHash, out Texture2D previous) && previous != null && previous != decoded)
+                CasinoAvatarImage.DestroyTexture(previous);
+            remoteAvatarCache[avatarHash] = decoded;
+
+            if (decoded == null)
+                return;
+            foreach (CasinoAvatar widget in menuRoot.Query<CasinoAvatar>().ToList())
+            {
+                if (widget.userData is string hash && hash == avatarHash)
+                    widget.SetCustomTexture(decoded);
+            }
+            if (inspectedSeat >= 0)
+                RefreshDetails();
+        }
+
+        private void ClearRemoteAvatarCache()
+        {
+            foreach (Texture2D texture in remoteAvatarCache.Values)
+                CasinoAvatarImage.DestroyTexture(texture);
+            remoteAvatarCache.Clear();
+        }
+
+        private static CasinoAvatar Avatar(int emblem, int frame) => new CasinoAvatar(emblem, frame, followGlobalFrame: false);
+
+        private static string NextHandLabel(int seconds) => seconds switch
+        {
+            0 => "手动下一手",
+            8 => "8 秒下一手",
+            _ => "5 秒下一手"
+        };
 
         private static string SettingsLine(PartySettings settings) =>
             $"每人 {settings.StartingChips:N0} · {settings.Hands} 手 · 盲注 {settings.SmallBlind:N0}/{settings.BigBlind:N0} · " +
-            (settings.BlindInterval == 0 ? "固定盲注" : $"每 {settings.BlindInterval} 手涨盲");
+            (settings.BlindInterval == 0 ? "固定盲注" : $"每 {settings.BlindInterval} 手涨盲") +
+            " · " + NextHandLabel(settings.NextHandSeconds);
 
         private static string Signed(long value) => value > 0 ? "+" + value.ToString("N0") : value.ToString("N0");
 

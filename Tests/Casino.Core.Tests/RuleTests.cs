@@ -32,10 +32,21 @@ internal static partial class RuleTests
             ("TransportAdmissionAndInvalidReplies", TestPartyTransportBoundaries),
             ("PhysicalChipsAcrossExtendedPlay", TestPartyChipStress),
             ("PartySocialSynchronization", TestPartySocial),
+            ("PartyV4NextHandCountdownAndReadiness", TestPartyNextHand),
+            ("PartyV4FreeTextChatAndCooldown", TestPartyChat),
+            ("PartyV4AvatarBlobAndCosmeticSynchronization", TestPartyAvatars),
             ("PartyExtensionAndRoomReset", TestPartyExtension),
             ("PartyHonorsAndProfileIsolation", TestPartyHonors),
             ("LoopbackTwoThroughEightPlayerMatches", TestLoopbackMatches),
-            ("PersistentProfilesAndRecentThirtyHands", TestPartyProfiles)
+            ("PersistentProfilesAndRecentThirtyHands", TestPartyProfiles),
+            ("AccountDefaultsPersistenceAndCorruptionRecovery", TestAccountPersistence),
+            ("JincanExchangeAndSimulatedRecharge", TestJincanExchangeAndShop),
+            ("CosmeticCatalogPurchaseAndEquip", TestCosmeticCatalog),
+            ("HonorJincanRewardsAndReset", TestHonorJincanRewards),
+            ("TreasureDisclosedOddsAndDuplicateRefunds", TestTreasureOdds),
+            ("TreasureHardPityAndUnownedPriority", TestTreasurePity),
+            ("TreasureBatchConservationAndRollback", TestTreasureAtomicity),
+            ("ConcurrentAccountTransactions", TestConcurrentAccountTransactions)
         };
 
         foreach (var (name, run) in suites)
@@ -669,6 +680,12 @@ internal static partial class RuleTests
                 placements.Count(p => p.Zone == ClubZone.PavilionSalon) == 28 &&
                 placements.Count(p => p.Zone == ClubZone.GoldenReelArcade) == 20 &&
                 placements.Count(p => p.Zone == ClubZone.HoldemRooms) == 10 &&
+                placements.All(p => p.Zone == FloorBlueprint.ZoneFor(p.Table.Game)) &&
+                FloorBlueprint.Describe(ClubZone.MainConcourse).Title == "主厅综合区" &&
+                FloorBlueprint.Describe(ClubZone.HoldemRooms).Title == "贵宾扑克厅" &&
+                FloorBlueprint.Describe(ClubZone.PavilionSalon).Title == "传统骰轮厅" &&
+                FloorBlueprint.Describe(ClubZone.GoldenReelArcade).Title == "电子机台廊" &&
+                FloorBlueprint.DisplayZoneOrder.Length == 4 &&
                 placements.All(p => p.NormalizedX >= 0f && p.NormalizedX <= 1f && p.NormalizedY >= 0f && p.NormalizedY <= 1f),
             "2D Club Blueprint placements did not cover all 86 tables across the 4 zones.");
 

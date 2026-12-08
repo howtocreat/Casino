@@ -54,80 +54,161 @@ namespace Casino
 
     internal sealed class PartyFelt : VisualElement
     {
-        internal PartyFelt()
+        private readonly string overrideThemeId;
+        private bool attached;
+        private IVisualElementScheduledItem shimmerTick;
+
+        private string EffectiveThemeId => string.IsNullOrEmpty(overrideThemeId)
+            ? CasinoTableThemeStyle.ActiveThemeId
+            : CasinoTableThemeStyle.NormalizeThemeId(overrideThemeId);
+
+        internal PartyFelt(string overrideThemeId = null)
         {
+            this.overrideThemeId = string.IsNullOrEmpty(overrideThemeId) ? null : CasinoTableThemeStyle.NormalizeThemeId(overrideThemeId);
             AddToClassList("party-felt-art");
             pickingMode = PickingMode.Ignore;
             generateVisualContent += Paint;
+            RegisterCallback<AttachToPanelEvent>(_ =>
+            {
+                attached = true;
+                CasinoTableThemeStyle.Changed += OnThemeChanged;
+                SyncShimmer();
+                MarkDirtyRepaint();
+            });
+            RegisterCallback<DetachFromPanelEvent>(_ =>
+            {
+                attached = false;
+                CasinoTableThemeStyle.Changed -= OnThemeChanged;
+                shimmerTick?.Pause();
+                shimmerTick = null;
+            });
+        }
+
+        private void OnThemeChanged()
+        {
+            SyncShimmer();
+            MarkDirtyRepaint();
+        }
+
+        private void SyncShimmer()
+        {
+            bool shouldAnimate = attached && !Application.isBatchMode &&
+                !CasinoTableThemeStyle.CompactAnimations &&
+                CasinoTableThemeStyle.IsLegendaryTheme(EffectiveThemeId);
+            if (shouldAnimate && shimmerTick == null)
+                shimmerTick = schedule.Execute(MarkDirtyRepaint).Every(50);
+            else if (!shouldAnimate && shimmerTick != null)
+            {
+                shimmerTick.Pause();
+                shimmerTick = null;
+            }
         }
 
         private void Paint(MeshGenerationContext context)
         {
-            Vector2 center = contentRect.center;
-            float x = center.x - 15;
-            float y = center.y - 28;
-            if (x < 65 || y < 65)
-                return;
-            Painter2D pen = context.painter2D;
-            PartyInk.Oval(pen, center + new Vector2(0, 10), x + 6, y + 1, new Color32(6, 16, 13, 180));
-            PartyInk.Oval(pen, center, x, y, new Color32(55, 43, 29, 255), new Color32(142, 102, 53, 255), 2);
-            PartyInk.Oval(pen, center, x - 5, y - 5, new Color32(30, 35, 26, 255), PartyInk.Gold, 2);
-            PartyInk.Oval(pen, center, x - 16, y - 16, new Color32(22, 61, 43, 255), new Color32(165, 123, 66, 255), 2);
-            for (int i = 1; i <= 16; i++)
-            {
-                float t = i / 16f;
-                PartyInk.Oval(pen, center, (x - 16) * (1 - t * .058f), (y - 16) * (1 - t * .26f),
-                    Color.Lerp(new Color32(22, 61, 43, 255), new Color32(31, 81, 59, 255), t));
-            }
-            PartyInk.Oval(pen, center, x * .71f, y * .61f, Color.clear, new Color32(127, 141, 93, 150), 1.35f);
-            PartyInk.Oval(pen, center, x * .70f, y * .59f, Color.clear, new Color32(105, 123, 79, 115), .65f);
+            float phase = (Time.realtimeSinceStartup * 0.14f) % 1f;
+            CasinoTableThemeStyle.PaintOvalFelt(context.painter2D, contentRect,
+                EffectiveThemeId, phase, CasinoTableThemeStyle.CompactAnimations);
         }
     }
 
     internal sealed class PartyChipColumn : VisualElement
     {
-        private static readonly Color32[] Colors =
+        private static readonly Color32[] CeramicColors =
         {
             new Color32(224, 226, 213, 255), new Color32(180, 66, 68, 255), new Color32(80, 159, 206, 255),
             new Color32(162, 113, 205, 255), new Color32(61, 171, 117, 255), new Color32(219, 132, 60, 255),
             new Color32(84, 101, 118, 255), new Color32(48, 147, 146, 255), new Color32(147, 85, 130, 255)
         };
 
-        internal PartyChipColumn(int index, long count)
+        private static readonly Color32[] CrystalColors =
         {
-            int denomination = ChipStackAllocator.Denominations[index];
+            new Color32(174, 232, 248, 240), new Color32(222, 102, 134, 240), new Color32(94, 178, 242, 240),
+            new Color32(176, 132, 238, 240), new Color32(82, 204, 184, 240), new Color32(240, 184, 96, 240),
+            new Color32(126, 156, 218, 240), new Color32(74, 186, 204, 240), new Color32(198, 118, 188, 240)
+        };
+
+        private static readonly Color32[] ObsidianColors =
+        {
+            new Color32(36, 40, 46, 255), new Color32(52, 28, 32, 255), new Color32(28, 38, 52, 255),
+            new Color32(42, 30, 52, 255), new Color32(24, 44, 38, 255), new Color32(52, 42, 24, 255),
+            new Color32(32, 34, 42, 255), new Color32(24, 42, 44, 255), new Color32(46, 30, 40, 255)
+        };
+
+        private static readonly Color32[] JadeColors =
+        {
+            new Color32(168, 216, 192, 255), new Color32(58, 142, 112, 255), new Color32(42, 128, 118, 255),
+            new Color32(76, 152, 114, 255), new Color32(34, 118, 86, 255), new Color32(98, 162, 108, 255),
+            new Color32(30, 102, 82, 255), new Color32(48, 138, 122, 255), new Color32(68, 146, 98, 255)
+        };
+
+        private readonly int index;
+        private readonly long count;
+        private readonly int denomination;
+        private string overrideStyleId;
+
+        internal PartyChipColumn(int index, long count, string overrideStyleId = null)
+        {
+            this.index = Math.Clamp(index, 0, CeramicColors.Length - 1);
+            this.count = count;
+            this.overrideStyleId = string.IsNullOrEmpty(overrideStyleId) ? null : CasinoChipGraphic.NormalizeChipStyle(overrideStyleId);
+            denomination = ChipStackAllocator.Denominations[this.index];
             tooltip = $"{denomination:N0} 面额 · {count:N0} 枚";
             AddToClassList("party-chip-column");
-            generateVisualContent += context =>
-            {
-                int tiers = count <= 0 ? 1 : Math.Min(6, 1 + (int)Math.Log(count, 2));
-                Vector2 point = new Vector2(contentRect.center.x, contentRect.yMax - 4);
-                Color color = Colors[index];
-                if (count == 0)
-                    color.a = .35f;
-                for (int tier = 0; tier < tiers; tier++)
-                    DrawChip(context.painter2D, point - Vector2.up * (tier * 2.3f), color, denomination >= 5000, 1);
-            };
+            generateVisualContent += Paint;
+            RegisterCallback<AttachToPanelEvent>(_ => { CasinoChipGraphic.StyleChanged += OnStyleChanged; MarkDirtyRepaint(); });
+            RegisterCallback<DetachFromPanelEvent>(_ => CasinoChipGraphic.StyleChanged -= OnStyleChanged);
         }
 
-        internal static void DrawChip(Painter2D pen, Vector2 point, Color color, bool plaque, float scale)
+        private void OnStyleChanged() => MarkDirtyRepaint();
+
+        private void Paint(MeshGenerationContext context)
         {
-            Color shade = color * new Color(.54f, .56f, .57f, 1);
-            Color edge = Color.Lerp(color, PartyInk.Cream, .6f);
+            string style = string.IsNullOrEmpty(overrideStyleId) ? CasinoChipGraphic.ActiveChipStyle : overrideStyleId;
+            int tiers = count <= 0 ? 1 : Math.Min(6, 1 + (int)Math.Log(count, 2));
+            Vector2 point = new Vector2(contentRect.center.x, contentRect.yMax - 4);
+            Color color = ColorFor(index, style);
+            if (count == 0)
+                color.a = .35f;
+            for (int tier = 0; tier < tiers; tier++)
+                DrawChip(context.painter2D, point - Vector2.up * (tier * 2.3f), color, denomination >= 5000, 1, style);
+        }
+
+        private static Color ColorFor(int idx, string style) => style switch
+        {
+            "chips-crystal" => CrystalColors[idx],
+            "chips-obsidian" => ObsidianColors[idx],
+            "chips-jade" => JadeColors[idx],
+            _ => CeramicColors[idx]
+        };
+
+        internal static void DrawChip(Painter2D pen, Vector2 point, Color color, bool plaque, float scale, string style = null)
+        {
+            string active = string.IsNullOrEmpty(style) ? CasinoChipGraphic.ActiveChipStyle : style;
+            Color shade = active == "chips-crystal"
+                ? color * new Color(.72f, .80f, .86f, 1f)
+                : color * new Color(.54f, .56f, .57f, 1f);
+            Color edge = active switch
+            {
+                "chips-obsidian" => new Color(PartyInk.Gold.r, PartyInk.Gold.g, PartyInk.Gold.b, color.a),
+                "chips-crystal" => new Color(0.92f, 0.98f, 1f, color.a),
+                "chips-jade" => Color.Lerp(color, PartyInk.Gold, .65f),
+                _ => Color.Lerp(color, PartyInk.Cream, .6f)
+            };
             edge.a = color.a;
             if (plaque)
             {
                 Vector2 Angle(float x, float y) => point + new Vector2(x * scale, y * scale);
                 PartyInk.Shape(pen, shade, edge, .55f * scale, Angle(-9, 1), Angle(7, 1), Angle(10, -2), Angle(10, -5),
                     Angle(-6, -5), Angle(-9, -2));
-                PartyInk.Shape(pen, color, edge, .6f * scale, Angle(-9, -2), Angle(7, -2), Angle(10, -5), Angle(-6, -5));
+                PartyInk.Shape(pen, color, edge, .65f * scale, Angle(-9, -2), Angle(7, -2), Angle(10, -5), Angle(-6, -5));
                 return;
             }
             PartyInk.Oval(pen, point + Vector2.up * scale, 8 * scale, 3.1f * scale, shade, edge, .65f * scale);
-            PartyInk.Oval(pen, point - Vector2.up * scale, 8 * scale, 3.1f * scale, color, edge, .7f * scale);
+            PartyInk.Oval(pen, point - Vector2.up * scale, 8 * scale, 3.1f * scale, color, edge, .75f * scale);
             PartyInk.Oval(pen, point - Vector2.up * scale, 4.6f * scale, 1.7f * scale, Color.clear, edge, .55f * scale);
-            for (int index = -1; index <= 1; index++)
-                PartyInk.Oval(pen, point + new Vector2(index * 4.9f, 2.3f) * scale, .9f * scale, .45f * scale, edge);
+            for (int notch = -1; notch <= 1; notch++)
+                PartyInk.Oval(pen, point + new Vector2(notch * 4.9f, 2.3f) * scale, .9f * scale, .45f * scale, edge);
         }
     }
 
@@ -135,45 +216,94 @@ namespace Casino
 
     internal sealed class PartyMotion : VisualElement
     {
+        private static string equippedEffectId = "party-effect-standard";
+
+        internal static string EquippedEffectId => equippedEffectId;
+
+        internal static void SetEquippedEffect(string effectId) => equippedEffectId = NormalizeEffect(effectId);
+
+        internal static string NormalizeEffect(string effectId) => effectId switch
+        {
+            "party-effect-dragon" => "party-effect-dragon",
+            "party-effect-champagne" => "party-effect-champagne",
+            _ => "party-effect-standard"
+        };
+
         private readonly Vector2 from;
         private readonly Vector2 to;
         private readonly PartyMotionKind kind;
         private readonly float duration;
-        private float start;
+        private readonly string effectOverride;
+        private double start;
+        private double current;
+        private bool started;
+        private bool finished;
+        private IVisualElementScheduledItem repaintTick;
 
-        internal PartyMotion(Vector2 from, Vector2 target, PartyMotionKind kind, float duration)
+        internal bool IsFinished => finished;
+
+        internal PartyMotion(Vector2 from, Vector2 target, PartyMotionKind kind, float duration, string effectOverride = null)
         {
             this.from = from;
             to = target;
             this.kind = kind;
-            this.duration = duration;
+            this.duration = Mathf.Max(0.25f, duration);
+            this.effectOverride = string.IsNullOrEmpty(effectOverride) ? null : NormalizeEffect(effectOverride);
             AddToClassList("party-effects");
             pickingMode = PickingMode.Ignore;
             generateVisualContent += Paint;
+            RegisterCallback<DetachFromPanelEvent>(_ =>
+            {
+                repaintTick?.Pause();
+                repaintTick = null;
+            });
         }
 
-        internal void Start()
+        internal void Start(double now = -1)
         {
-            start = Time.realtimeSinceStartup;
-            schedule.Execute(() =>
+            start = now >= 0 ? now : Time.realtimeSinceStartupAsDouble;
+            current = start;
+            started = true;
+            finished = false;
+            MarkDirtyRepaint();
+            repaintTick?.Pause();
+            repaintTick = schedule.Execute(() => Advance(Time.realtimeSinceStartupAsDouble)).Every(16);
+        }
+
+        internal bool Advance(double now)
+        {
+            if (!started || finished)
+                return finished;
+            if (now > current)
+                current = now;
+            if (current - start >= duration)
             {
-                if (Time.realtimeSinceStartup - start >= duration)
-                    RemoveFromHierarchy();
-                else
-                    MarkDirtyRepaint();
-            }).Every(16);
+                finished = true;
+                repaintTick?.Pause();
+                repaintTick = null;
+                RemoveFromHierarchy();
+                return true;
+            }
+            MarkDirtyRepaint();
+            return false;
         }
 
         private void Paint(MeshGenerationContext context)
         {
-            float age = Time.realtimeSinceStartup - start;
+            double elapsed = started ? Math.Max(0, Math.Max(current, Time.realtimeSinceStartupAsDouble) - start) : 0;
+            float age = (float)elapsed;
             float flight = Mathf.Clamp01(age / .55f);
-            float impact = Mathf.Clamp01((age - .55f) / (duration - .55f));
+            float impact = Mathf.Clamp01((age - .55f) / Math.Max(0.05f, duration - .55f));
             Vector2 point = Vector2.Lerp(from, to, flight) - Vector2.up * (Mathf.Sin(flight * Mathf.PI) * 68);
             Painter2D pen = context.painter2D;
             Color gold = PartyInk.Gold;
             Color water = PartyInk.Water;
             Color cream = PartyInk.Cream;
+            string activeEffect = effectOverride ?? equippedEffectId;
+            bool isProp = kind <= PartyMotionKind.Fan;
+
+            if (isProp)
+                PaintPremiumOverlay(pen, from, to, point, flight, impact, activeEffect, isProp: true);
 
             switch (kind)
             {
@@ -219,7 +349,50 @@ namespace Casino
                         Vector2 chip = point + offset * (kind == PartyMotionKind.Change ? Mathf.Clamp01(age / .55f) : 1 - .8f * impact);
                         PartyChipColumn.DrawChip(pen, chip, i % 2 == 0 ? gold : water, i == 0, 1.2f);
                     }
+                    if (kind == PartyMotionKind.Payout)
+                        PaintPremiumOverlay(pen, from, to, point, flight, impact, activeEffect, isProp: false);
                     break;
+            }
+        }
+
+        private static void PaintPremiumOverlay(Painter2D pen, Vector2 from, Vector2 to, Vector2 point,
+            float flight, float impact, string activeEffect, bool isProp)
+        {
+            if (activeEffect == "party-effect-dragon")
+            {
+                float alpha = Mathf.Clamp01(1f - impact * 0.82f);
+                pen.strokeColor = new Color(1f, 0.84f, 0.36f, alpha * 0.92f);
+                pen.lineWidth = isProp ? 4.8f : 4.2f;
+                pen.BeginPath();
+                pen.MoveTo(from);
+                pen.BezierCurveTo(from + new Vector2(0, -76), to + new Vector2(0, -56), point);
+                pen.Stroke();
+
+                pen.strokeColor = new Color(0.88f, 0.25f, 0.22f, alpha * 0.72f);
+                pen.lineWidth = 2.0f;
+                pen.BeginPath();
+                pen.MoveTo(from + new Vector2(0, 4));
+                pen.BezierCurveTo(from + new Vector2(0, -64), to + new Vector2(0, -44), point + new Vector2(0, 3));
+                pen.Stroke();
+
+                if (flight < 1f)
+                    PartyInk.Oval(pen, point, 8.5f, 6.2f, new Color(1f, 0.88f, 0.44f, 0.85f), new Color(0.88f, 0.26f, 0.2f, 0.95f), 1.4f);
+                Burst(pen, point, new Color32(252, 206, 98, 255), impact, 16, 68);
+                Burst(pen, point, new Color32(236, 86, 68, 235), impact, 9, 46);
+            }
+            else if (activeEffect == "party-effect-champagne")
+            {
+                float trailAlpha = Mathf.Clamp01(1f - impact * 0.75f);
+                for (int i = 0; i < 8; i++)
+                {
+                    float t = Mathf.Clamp01(flight - i * 0.06f);
+                    Vector2 trailPt = Vector2.Lerp(from, to, t) - Vector2.up * (Mathf.Sin(t * Mathf.PI) * 68 + i * 3.5f);
+                    float r = 2.2f + (i % 3) * 1.1f;
+                    PartyInk.Oval(pen, trailPt + new Vector2(((i % 2 == 0) ? 1 : -1) * (4 + i), 0),
+                        r, r, new Color(1f, 0.90f, 0.58f, trailAlpha * 0.55f), new Color(1f, 0.97f, 0.82f, trailAlpha * 0.85f), 0.8f);
+                }
+                Burst(pen, point - Vector2.up * 10f, PartyInk.Gold, impact, 20, 74, upward: true);
+                Burst(pen, point, PartyInk.Cream, impact, 12, 48, upward: true);
             }
         }
 

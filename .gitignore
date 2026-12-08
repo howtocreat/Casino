@@ -52,3 +52,5 @@ crashlytics-build.properties
 preferences.json
 checkpoint.json
 achievements.json
+account.json
+account.json.bak

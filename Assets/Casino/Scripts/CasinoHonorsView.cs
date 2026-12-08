@@ -552,6 +552,7 @@ namespace Casino
         }
 
         private AchievementCategory? honorCategoryFilter;
+        private AchievementTier? honorTierFilter;
         private bool? honorUnlockedFilter;
         private bool confirmResetHonors;
         private int lastHonorsRevision = -1;
@@ -561,6 +562,7 @@ namespace Casino
         private Label honorsOverallTitle;
         private VisualElement honorsOverallFill;
         private readonly Dictionary<AchievementTier, Label> honorTierCounts = new Dictionary<AchievementTier, Label>();
+        private readonly Dictionary<AchievementTier, Button> honorTierButtons = new Dictionary<AchievementTier, Button>();
         private readonly Dictionary<string, Button> honorFilterButtons = new Dictionary<string, Button>();
         private readonly Dictionary<string, HonorCardRefs> honorCards = new Dictionary<string, HonorCardRefs>();
         private VisualElement honorsGridHost;
@@ -572,6 +574,7 @@ namespace Casino
         private AchievementMedalGraphic honorToastMedal;
         private Label honorToastEyebrow;
         private Label honorToastTitle;
+        private Label honorToastReward;
         private Label honorToastDesc;
 
         private void ResetAchievementsReferences()
@@ -581,6 +584,7 @@ namespace Casino
             honorsOverallTitle = null;
             honorsOverallFill = null;
             honorTierCounts.Clear();
+            honorTierButtons.Clear();
             honorFilterButtons.Clear();
             honorCards.Clear();
             honorsGridHost = null;
@@ -602,11 +606,17 @@ namespace Casino
             var copy = Box("honor-toast-copy");
             copy.pickingMode = PickingMode.Ignore;
             honorToastEyebrow = Txt("鎏金成就解锁", "honor-toast-eyebrow");
+            var titleLine = Box("honor-toast-title-row");
+            titleLine.pickingMode = PickingMode.Ignore;
             honorToastTitle = Txt(string.Empty, "honor-toast-title");
             honorToastTitle.name = "honor-toast-title";
+            honorToastReward = Txt(string.Empty, "honor-toast-reward");
+            honorToastReward.name = "honor-toast-reward";
+            titleLine.Add(honorToastTitle);
+            titleLine.Add(honorToastReward);
             honorToastDesc = Txt(string.Empty, "honor-toast-desc");
             copy.Add(honorToastEyebrow);
-            copy.Add(honorToastTitle);
+            copy.Add(titleLine);
             copy.Add(honorToastDesc);
             honorToastOverlay.Add(copy);
 
@@ -628,8 +638,11 @@ namespace Casino
 
             honorToastOverlay.style.display = DisplayStyle.Flex;
             honorToastMedal.SetState(active.Tier, active.Emblem, true);
+            int reward = HonorJincanRewards.AmountFor(active.Tier);
             honorToastEyebrow.text = $"鎏金成就解锁 · {AchievementTracker.TierName(active.Tier)}";
             honorToastTitle.text = active.Title;
+            if (honorToastReward != null)
+                honorToastReward.text = $"✦ +{reward} 金灿";
             honorToastDesc.text = active.Description;
         }
 
@@ -654,6 +667,7 @@ namespace Casino
 
             var tiersRow = Box("honors-tiers-row");
             honorTierCounts.Clear();
+            honorTierButtons.Clear();
             AchievementEmblem[] sampleEmblems =
             {
                 AchievementEmblem.SpadeCrest,
@@ -663,16 +677,22 @@ namespace Casino
             };
             foreach (AchievementTier tier in Enum.GetValues(typeof(AchievementTier)))
             {
-                var pill = Box("honors-tier-pill honor-tier-" + tier.ToString().ToLowerInvariant());
-                pill.Add(new AchievementMedalGraphic(tier, sampleEmblems[(int)tier], true, mini: true));
+                AchievementTier selectedTier = tier;
+                string tierSlug = selectedTier.ToString().ToLowerInvariant();
+                var pill = Btn(string.Empty, () => ToggleHonorTierFilter(selectedTier),
+                    "honors-tier-pill honor-tier-" + tierSlug, "honor-tier-" + tierSlug);
+                pill.tooltip = $"点击筛选「{AchievementTracker.TierName(selectedTier)}」段位成就，再次点击取消筛选";
+                pill.Add(new AchievementMedalGraphic(selectedTier, sampleEmblems[(int)selectedTier], true, mini: true));
                 var textCol = Box("honors-tier-copy");
-                textCol.Add(Txt(AchievementTracker.TierName(tier), "honors-tier-name"));
+                textCol.pickingMode = PickingMode.Ignore;
+                textCol.Add(Txt(AchievementTracker.TierName(selectedTier), "honors-tier-name"));
                 var countLbl = Txt(string.Empty, "honors-tier-count");
-                countLbl.name = "honors-tier-count-" + tier.ToString().ToLowerInvariant();
+                countLbl.name = "honors-tier-count-" + tierSlug;
                 textCol.Add(countLbl);
                 pill.Add(textCol);
                 tiersRow.Add(pill);
-                honorTierCounts[tier] = countLbl;
+                honorTierCounts[selectedTier] = countLbl;
+                honorTierButtons[selectedTier] = pill;
             }
             hero.Add(tiersRow);
             page.Add(hero);
@@ -749,6 +769,13 @@ namespace Casino
             RefreshAchievements();
         }
 
+        internal void ToggleHonorTierFilter(AchievementTier tier)
+        {
+            honorTierFilter = honorTierFilter == tier ? (AchievementTier?)null : tier;
+            lastHonorsRevision = -1;
+            RefreshAchievements();
+        }
+
         private void AddHonorFilterBtn(VisualElement parent, string key, string label, string elementName, Action onClick)
         {
             var btn = Btn(label, onClick, "floor-tab", elementName);
@@ -767,7 +794,10 @@ namespace Casino
             var body = Box("honor-card-body");
             var topLine = Box("honor-card-header");
             topLine.Add(Txt(def.Title, "honor-card-title"));
-            topLine.Add(Txt(AchievementTracker.TierName(def.Tier), "honor-tier-badge"));
+            var badges = Box("honor-card-badges");
+            badges.Add(Txt($"✦ +{HonorJincanRewards.AmountFor(def.Tier)} 金灿", "honor-reward-badge"));
+            badges.Add(Txt(AchievementTracker.TierName(def.Tier), "honor-tier-badge"));
+            topLine.Add(badges);
             body.Add(topLine);
 
             body.Add(Txt(AchievementTracker.CategoryName(def.Category) + " · " + def.Description, "honor-card-desc"));
@@ -804,7 +834,7 @@ namespace Casino
             if (!confirmResetHonors)
             {
                 var bar = Box("honors-reset-bar");
-                bar.Add(Txt("调试工具：如需从零重新体验解锁提示与进度累加，可重置本地 achievements.json。", "floor-muted"));
+                bar.Add(Txt("调试工具：如需从零重新体验解锁提示与进度累加，可一次性重置单机与全部联机档案的成就进度。", "floor-muted"));
                 bar.Add(Btn("重置成就进度（调试用）", () =>
                 {
                     confirmResetHonors = true;
@@ -814,21 +844,26 @@ namespace Casino
                 return;
             }
 
+            AchievementTracker lanTracker = partyHonors?.Invoke();
+            int lanUnlocked = lanTracker == null
+                ? 0
+                : AchievementTracker.Catalog.Count(d => d.Category == AchievementCategory.LanParty && lanTracker.IsUnlocked(d.Id));
             var confirm = Box("records-confirm");
             confirm.name = "honors-reset-confirm-box";
-            confirm.Add(Txt($"确认重置已解锁的 {controller.Achievements.UnlockedCount} 枚勋章与全部累计进度？", "records-confirm-title"));
-            confirm.Add(Txt("确认后将立即清空本地 achievements.json 的解锁状态，当前局 QM 币余额不受影响。", "records-confirm-copy"));
+            confirm.Add(Txt($"确认同时重置单机（已解锁 {controller.Achievements.UnlockedCount} 枚）与全部联机档案（当前档案 {lanUnlocked} 枚）的成就进度？", "records-confirm-title"));
+            confirm.Add(Txt("确认后将立即清空单机 achievements.json 及全部联机档案（档案 1–8）的联机雅局勋章与累计进度；当前局 QM 币余额、名片与战绩不受影响。", "records-confirm-copy"));
             var actions = Box("record-tools");
             actions.Add(Btn("取消", () =>
             {
                 confirmResetHonors = false;
                 RebuildHonorsResetControls();
             }, "button-secondary", "cancel-reset-achievements"));
-            actions.Add(Btn("确认重置成就", () =>
+            actions.Add(Btn("确认全量重置成就", () =>
             {
                 confirmResetHonors = false;
                 controller.ResetAchievements();
                 lastHonorsRevision = -1;
+                lastPartyHonorsRevision = -1;
                 RebuildHonorsResetControls();
                 RefreshAchievements();
             }, "button-danger", "confirm-reset-achievements"));
@@ -861,6 +896,9 @@ namespace Casino
                 kv.Value.EnableInClassList("choice-selected", active);
             }
 
+            foreach (var kv in honorTierButtons)
+                kv.Value.EnableInClassList("honors-tier-selected", honorTierFilter == kv.Key);
+
             if (lastHonorsRevision == tracker.Revision && lastPartyHonorTracker == lanTracker &&
                 lastPartyHonorsRevision == lanTracker.Revision)
                 return;
@@ -887,8 +925,9 @@ namespace Casino
 
                 AchievementStatus st = TrackerFor(def).GetStatus(def.Id);
                 bool matchesCat = !honorCategoryFilter.HasValue || def.Category == honorCategoryFilter.Value;
+                bool matchesTier = !honorTierFilter.HasValue || def.Tier == honorTierFilter.Value;
                 bool matchesState = !honorUnlockedFilter.HasValue || st.Unlocked == honorUnlockedFilter.Value;
-                bool show = matchesCat && matchesState;
+                bool show = matchesCat && matchesTier && matchesState;
                 ui.Card.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
                 if (!show)
                     continue;
