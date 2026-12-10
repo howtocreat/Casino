@@ -33,8 +33,6 @@ Captured in v3.1.1 with fresh test profiles. The Hold’em images show two local
 
 Players on separate networks need a shared virtual LAN. See [LAN table settings and rules](#lan-texas-holdem) for blinds, turn timers, and match extensions.
 
-![Macau Table Club lobby artwork from Casino](Assets/Casino/Resources/Art/Lobby.png)
-
 ## Build from source
 
 1. Install Unity **6000.6.9f1** through Unity Hub and open this repository's root folder as a project.
