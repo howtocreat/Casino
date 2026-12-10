@@ -12,6 +12,18 @@ See the [3.1.1 release notes](Versions/3.1.1/README.md), [3.1.0 release notes](V
 
 Double-click the downloaded EXE. The portable package includes the game runtime and prepares it automatically on first launch. Select **单人畅玩** to enter the solo casino or follow the steps below to join a friend.
 
+## Windows gameplay screenshots
+
+Captured in v3.1.1 with fresh test profiles. The Hold’em images show two local Windows players connected over loopback.
+
+![The Macau Table Club lobby with solo and LAN play options](Docs/screenshots/casino-macau-lobby.webp)
+
+| Solo casino floor and table browser | LAN Texas Hold’em table |
+| --- | --- |
+| ![Solo casino floor and table browser](Docs/screenshots/casino-floor.webp) | ![LAN Texas Hold’em table](Docs/screenshots/casino-lan-holdem.webp) |
+
+![End-of-match results and chip history](Docs/screenshots/casino-lan-showdown.webp)
+
 ## LAN quick start
 
 1. **Connect to the same local network.** Run the same Casino build on every PC. Wi-Fi and Ethernet can share the same router.
