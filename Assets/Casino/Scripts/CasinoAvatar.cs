@@ -47,12 +47,7 @@ namespace Casino
             CosmeticFrameChanged?.Invoke();
         }
 
-        internal static string NormalizeCosmeticFrame(string frameId) => frameId switch
-        {
-            "frame-lantern" => "frame-lantern",
-            "frame-pearl" => "frame-pearl",
-            _ => "frame-classic"
-        };
+        internal static string NormalizeCosmeticFrame(string frameId) => CosmeticCatalog.NormalizeId(CosmeticCategory.AvatarFrame, frameId);
 
         private readonly Image customPhoto;
         private readonly VisualElement frameOverlay;
@@ -61,6 +56,7 @@ namespace Casino
         private Texture2D customTexture;
         private string cosmeticFrameOverride;
         private bool useGlobalCosmeticFrame = true;
+        private IVisualElementScheduledItem frameAnimation;
 
         private string EffectiveCosmeticFrame => !string.IsNullOrEmpty(cosmeticFrameOverride)
             ? cosmeticFrameOverride
@@ -97,8 +93,19 @@ namespace Casino
             Add(frameOverlay);
 
             generateVisualContent += Draw;
-            RegisterCallback<AttachToPanelEvent>(_ => { CosmeticFrameChanged += OnCosmeticFrameChanged; MarkDirtyRepaint(); frameOverlay.MarkDirtyRepaint(); });
-            RegisterCallback<DetachFromPanelEvent>(_ => CosmeticFrameChanged -= OnCosmeticFrameChanged);
+            RegisterCallback<AttachToPanelEvent>(_ =>
+            {
+                CosmeticFrameChanged += OnCosmeticFrameChanged;
+                CasinoTableThemeStyle.Changed += UpdateFrameAnimation;
+                OnCosmeticFrameChanged();
+            });
+            RegisterCallback<DetachFromPanelEvent>(_ =>
+            {
+                CosmeticFrameChanged -= OnCosmeticFrameChanged;
+                CasinoTableThemeStyle.Changed -= UpdateFrameAnimation;
+                frameAnimation?.Pause();
+                frameAnimation = null;
+            });
             SetArt(badge, frame, customTexture);
         }
 
@@ -111,8 +118,23 @@ namespace Casino
         private void OnCosmeticFrameChanged()
         {
             frameOverlay.style.display = (customTexture != null || EffectiveCosmeticFrame != "frame-classic") ? DisplayStyle.Flex : DisplayStyle.None;
+            UpdateFrameAnimation();
             MarkDirtyRepaint();
             frameOverlay.MarkDirtyRepaint();
+        }
+
+        private void UpdateFrameAnimation()
+        {
+            bool animate = panel != null && !Application.isBatchMode && !CasinoTableThemeStyle.CompactAnimations &&
+                EffectiveCosmeticFrame == "frame-celestial-gold";
+            if (animate && frameAnimation == null)
+                frameAnimation = frameOverlay.schedule.Execute(frameOverlay.MarkDirtyRepaint).Every(42);
+            else if (!animate && frameAnimation != null)
+            {
+                frameAnimation.Pause();
+                frameAnimation = null;
+                frameOverlay.MarkDirtyRepaint();
+            }
         }
 
         internal void SetArt(int emblem, int tier, Texture2D custom = null)
@@ -273,6 +295,11 @@ namespace Casino
                     ink.Circle(44 * Mathf.Cos(angle), 44 * Mathf.Sin(angle), 1.4f, trim);
                 }
             }
+
+            float phase = frameAnimation == null ? .18f : (Time.realtimeSinceStartup * .18f) % 1f;
+            Rect frameRect = new Rect(contentRect.center - Vector2.one * (size * .5f), Vector2.one * size);
+            if (PavilionCosmeticArt.PaintFrame(context.painter2D, frameRect, cosFrame, phase))
+                return;
 
             if (cosFrame == "frame-lantern")
             {

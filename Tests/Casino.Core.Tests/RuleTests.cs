@@ -42,10 +42,15 @@ internal static partial class RuleTests
             ("AccountDefaultsPersistenceAndCorruptionRecovery", TestAccountPersistence),
             ("JincanExchangeAndSimulatedRecharge", TestJincanExchangeAndShop),
             ("CosmeticCatalogPurchaseAndEquip", TestCosmeticCatalog),
+            ("PermanentPropPurchaseAndOwnership", TestPermanentProps),
             ("HonorJincanRewardsAndReset", TestHonorJincanRewards),
-            ("TreasureDisclosedOddsAndDuplicateRefunds", TestTreasureOdds),
-            ("TreasureHardPityAndUnownedPriority", TestTreasurePity),
+            ("TreasureExactBaseOdds", TestTreasureOdds),
+            ("TreasureEpicAndLegendaryPity", TestTreasurePity),
+            ("TreasureWishTargetAndFate", TestTreasureWish),
+            ("TreasureStarlightAndHistory", TestTreasureStarlightAndHistory),
             ("TreasureBatchConservationAndRollback", TestTreasureAtomicity),
+            ("LegacyAccountMigrationAndConcurrentDraws", TestLegacyAccountMigration),
+            ("RepeatableSettlementMilestones", TestSettlementMilestones),
             ("ConcurrentAccountTransactions", TestConcurrentAccountTransactions)
         };
 

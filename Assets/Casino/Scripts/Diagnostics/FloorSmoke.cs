@@ -1142,7 +1142,7 @@ namespace Casino
 
                 game.SelectStoreTab(StoreTab.Treasure);
                 Require(root.Q("treasure-odds-panel") != null &&
-                        root.Q<Label>("treasure-pity-label")?.text.Contains("距必得传说还差 10 抽", StringComparison.Ordinal) == true,
+                        root.Q<Label>("treasure-pity-label")?.text.Contains("距必得传说还差 60 抽", StringComparison.Ordinal) == true,
                     "Treasure tab is missing disclosed odds or pity counter text.");
                 TreasureDrawResult lowDraw = game.DrawTreasure(1, new Random(241));
                 Require(lowDraw.Code == AccountResultCode.InsufficientJincan &&

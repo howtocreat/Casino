@@ -7,10 +7,6 @@ namespace Casino
 {
     /// <summary>
     /// Vector-drawn playing card using UI Toolkit MeshGenerationContext (Painter2D):
-    /// - 4 card back skins: card-back-crimson (雅局绛红), card-back-lotus (翡翠莲印),
-    ///   card-back-lisboa (葡京金殿), card-back-porcelain (海丝青花)
-    /// - 3 card face styles: faces-ivory (经典象牙), faces-four-color (专业四色牌),
-    ///   faces-black-gold (黑金尊享)
     /// Shared across all single-player card games and LAN Texas Hold'em.
     /// Supports per-instance skin overrides for Shop thumbnails & Collection previews.
     /// </summary>
@@ -52,20 +48,12 @@ namespace Casino
             PaletteChanged?.Invoke();
         }
 
-        public static string NormalizeBackSkin(string id) => id switch
-        {
-            "card-back-lotus" => "card-back-lotus",
-            "card-back-lisboa" => "card-back-lisboa",
-            "card-back-porcelain" => "card-back-porcelain",
-            _ => "card-back-crimson"
-        };
+        public static string NormalizeBackSkin(string id) => CosmeticCatalog.NormalizeId(CosmeticCategory.CardBack, id);
 
-        public static string NormalizeFaceSkin(string id) => id switch
-        {
-            "faces-four-color" => "faces-four-color",
-            "faces-black-gold" => "faces-black-gold",
-            _ => "faces-ivory"
-        };
+        public static string NormalizeFaceSkin(string id) => CosmeticCatalog.NormalizeId(CosmeticCategory.CardFace, id);
+
+        private static readonly Lazy<Font> SerifRanks = new Lazy<Font>(() =>
+            Font.CreateDynamicFontFromOSFont(new[] { "Georgia", "Times New Roman", "Liberation Serif" }, 18));
 
         private readonly Label topRank;
         private readonly Label bottomRank;
@@ -81,8 +69,10 @@ namespace Casino
 
         private string EffectiveBackSkin => string.IsNullOrEmpty(overrideBackSkin) ? activeBackSkin : overrideBackSkin;
         private string EffectiveFaceSkin => string.IsNullOrEmpty(overrideFaceSkin) ? activeFaceSkin : overrideFaceSkin;
-        private bool EffectiveFourColor => EffectiveFaceSkin == "faces-four-color";
+        private bool EffectiveFourColor => EffectiveFaceSkin is "faces-four-color" or "faces-midnight-royal";
         private bool EffectiveBlackGold => EffectiveFaceSkin == "faces-black-gold";
+        private bool GildedFace => EffectiveFaceSkin == "faces-gilded-serif";
+        private bool MidnightFace => EffectiveFaceSkin == "faces-midnight-royal";
 
         public VectorPlayingCard(string overrideBackId = null, string overrideFaceId = null)
         {
@@ -165,10 +155,27 @@ namespace Casino
             EnableInClassList("card-red", isRed);
             EnableInClassList("card-blue", isBlue);
             EnableInClassList("card-green", isGreen);
+
+            StyleColor rankColor = front && (GildedFace || MidnightFace)
+                ? new StyleColor(SuitColorFor(card.Suit)) : new StyleColor(StyleKeyword.Null);
+            StyleFont rankFont = front && GildedFace && SerifRanks.Value != null
+                ? new StyleFont(SerifRanks.Value) : new StyleFont(StyleKeyword.Null);
+            topRank.style.color = bottomRank.style.color = rankColor;
+            topRank.style.unityFont = bottomRank.style.unityFont = rankFont;
         }
 
         private Color32 SuitColorFor(Suit suit)
         {
+            if (MidnightFace)
+                return suit switch
+                {
+                    Suit.Hearts => new Color32(255, 112, 128, 255),
+                    Suit.Diamonds => new Color32(156, 224, 255, 255),
+                    Suit.Clubs => new Color32(104, 234, 173, 255),
+                    _ => new Color32(255, 222, 151, 255)
+                };
+            if (GildedFace)
+                return suit is Suit.Hearts or Suit.Diamonds ? new Color32(156, 20, 48, 255) : new Color32(24, 21, 24, 255);
             if (EffectiveBlackGold)
             {
                 return suit switch
@@ -276,6 +283,8 @@ namespace Casino
 
         private static void DrawCardBack(Painter2D p, float w, float h, bool compact, string skinId)
         {
+            if (PavilionCosmeticArt.PaintBack(p, new Rect(0, 0, w, h), skinId))
+                return;
             switch (skinId)
             {
                 case "card-back-lotus":
@@ -595,30 +604,34 @@ namespace Casino
 
         private void DrawCardFront(Painter2D p, float w, float h, bool compact)
         {
-            bool blackGold = EffectiveBlackGold;
+            bool blackGold = EffectiveBlackGold || MidnightFace;
             bool fourColorFace = EffectiveFourColor;
+            bool pavilionFace = GildedFace || MidnightFace;
+            float unit = Mathf.Min(w, h);
+            Color32 rim = GildedFace ? new Color32(178, 120, 41, 255) : blackGold ? GoldBright : GoldOuter;
 
-            p.fillColor = blackGold ? ObsidianPaper : fourColorFace ? TournamentPaper : IvoryPaper;
+            p.fillColor = MidnightFace ? new Color32(13, 26, 52, 255) : GildedFace ? new Color32(255, 239, 207, 255) :
+                blackGold ? ObsidianPaper : fourColorFace ? TournamentPaper : IvoryPaper;
             DrawRoundedRect(p, 0.5f, 0.5f, w - 1f, h - 1f, 4.5f);
             p.Fill();
 
-            float outerPad = compact ? 2.2f : 3.2f;
-            float innerPad = compact ? 3.8f : 5.2f;
+            float outerPad = pavilionFace ? unit * .065f : compact ? 2.2f : 3.2f;
+            float innerPad = pavilionFace ? unit * .108f : compact ? 3.8f : 5.2f;
 
             if (blackGold)
             {
-                p.fillColor = ObsidianInner;
+                p.fillColor = MidnightFace ? new Color32(20, 41, 76, 255) : ObsidianInner;
                 DrawRoundedRect(p, innerPad, innerPad, w - innerPad * 2f, h - innerPad * 2f, 2.2f);
                 p.Fill();
             }
 
-            p.strokeColor = blackGold ? GoldBright : GoldOuter;
-            p.lineWidth = blackGold ? 1.25f : 1.0f;
+            p.strokeColor = rim;
+            p.lineWidth = pavilionFace ? unit * .022f : blackGold ? 1.25f : 1.0f;
             DrawRoundedRect(p, outerPad, outerPad, w - outerPad * 2f, h - outerPad * 2f, 3f);
             p.Stroke();
 
             p.strokeColor = blackGold ? new Color32(218, 174, 92, 165) : GoldInner;
-            p.lineWidth = 0.75f;
+            p.lineWidth = pavilionFace ? unit * .012f : .75f;
             DrawRoundedRect(p, innerPad, innerPad, w - innerPad * 2f, h - innerPad * 2f, 2f);
             p.Stroke();
 
@@ -648,7 +661,7 @@ namespace Casino
             }
             else if (card.Rank == 1 && !compact)
             {
-                p.strokeColor = blackGold ? GoldBright : GoldOuter;
+                p.strokeColor = rim;
                 p.lineWidth = 1.0f;
                 p.BeginPath();
                 p.Arc(new Vector2(cx, h * 0.52f), Mathf.Min(w, h) * 0.25f, 0f, 360f);
@@ -839,7 +852,7 @@ namespace Casino
 
     /// <summary>
     /// Vector-drawn Macau round chip (10/50/100/500/1000) or rectangular VIP Plaque (5000/25000).
-    /// Supports 4 cosmetic chip styles: chips-ceramic, chips-crystal, chips-obsidian, chips-jade.
+    /// Draws the equipped cosmetic chip style and supports preview overrides.
     /// </summary>
     public sealed class CasinoChipGraphic : VisualElement
     {
@@ -857,16 +870,11 @@ namespace Casino
             StyleChanged?.Invoke();
         }
 
-        public static string NormalizeChipStyle(string styleId) => styleId switch
-        {
-            "chips-crystal" => "chips-crystal",
-            "chips-obsidian" => "chips-obsidian",
-            "chips-jade" => "chips-jade",
-            _ => "chips-ceramic"
-        };
+        public static string NormalizeChipStyle(string styleId) => CosmeticCatalog.NormalizeId(CosmeticCategory.ChipStyle, styleId);
 
         private readonly int denomination;
         private readonly bool mini;
+        private readonly Label faceLabel;
         private string overrideStyleId;
 
         private string EffectiveStyle => string.IsNullOrEmpty(overrideStyleId) ? activeChipStyle : overrideStyleId;
@@ -882,22 +890,33 @@ namespace Casino
                 AddToClassList("chip-graphic-mini");
             else
             {
-                var label = new Label(FormatChipFace(denomination)) { pickingMode = PickingMode.Ignore, enableRichText = false };
-                label.AddToClassList("chip-graphic-label");
-                Add(label);
+                faceLabel = new Label(FormatChipFace(denomination)) { pickingMode = PickingMode.Ignore, enableRichText = false };
+                faceLabel.AddToClassList("chip-graphic-label");
+                Add(faceLabel);
             }
             generateVisualContent += Draw;
-            RegisterCallback<AttachToPanelEvent>(_ => { StyleChanged += OnStyleChanged; MarkDirtyRepaint(); });
+            RegisterCallback<AttachToPanelEvent>(_ => { StyleChanged += OnStyleChanged; OnStyleChanged(); });
             RegisterCallback<DetachFromPanelEvent>(_ => StyleChanged -= OnStyleChanged);
+            OnStyleChanged();
         }
 
         public void SetStyleOverride(string styleId)
         {
             overrideStyleId = string.IsNullOrEmpty(styleId) ? null : NormalizeChipStyle(styleId);
-            MarkDirtyRepaint();
+            OnStyleChanged();
         }
 
-        private void OnStyleChanged() => MarkDirtyRepaint();
+        private void OnStyleChanged()
+        {
+            if (faceLabel != null)
+            {
+                faceLabel.style.color = EffectiveStyle == "chip-ivory-brass"
+                    ? new StyleColor(new Color32(61, 35, 17, 255)) : new StyleColor(StyleKeyword.Null);
+                faceLabel.style.translate = EffectiveStyle == "chip-obsidian-crown"
+                    ? new StyleTranslate(new Translate(0f, 3f, 0f)) : new StyleTranslate(StyleKeyword.Null);
+            }
+            MarkDirtyRepaint();
+        }
 
         public static string FormatChipFace(int value) => value >= 1000
             ? (value % 1000 == 0 ? (value / 1000).ToString(CultureInfo.InvariantCulture) + "K" : value.ToString("#,0", CultureInfo.InvariantCulture))
@@ -959,6 +978,12 @@ namespace Casino
 
             Painter2D p = mgc.painter2D;
             string style = EffectiveStyle;
+            if (PavilionCosmeticArt.IsPavilionChip(style))
+            {
+                PavilionCosmeticArt.PaintChip(p, rect, style, WagerLimits.IsPlaque(denomination),
+                    PaletteFor(denomination, style).Body, labeled: !mini);
+                return;
+            }
             var (body, accent, center) = PaletteFor(denomination, style);
             float w = rect.width;
             float h = rect.height;
