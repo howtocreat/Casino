@@ -149,7 +149,7 @@ namespace Casino
         private VisualElement playPanel;
         private Label playFeedbackLabel;
         private VisualElement playBodyHost;
-        private Label playLowBalanceNote;
+        private VisualElement playLowBalance;
         private PlayPanelMode mountedPlayMode;
 
         // Table stage incremental elements
@@ -283,7 +283,9 @@ namespace Casino
             if (evt.target != root)
                 return;
             UnsubscribeFromViewUpdates();
-            CancelTreasureRevealTimers();
+            CompleteTreasureReveal();
+            CloseStoreDialog(restoreFocus: false);
+            ClosePatronCard(restoreFocus: false);
         }
 
         internal void SetEmbeddedPage(CasinoPage? page)
@@ -291,7 +293,7 @@ namespace Casino
             if (page == mountedPage)
                 return;
 
-            if (mountedPage == CasinoPage.Collection)
+            if (mountedPage == CasinoPage.Collection || mountedPage == CasinoPage.Store)
                 controller.StopBgmPreview(notify: false);
 
             if (page.HasValue)
@@ -309,6 +311,8 @@ namespace Casino
 
         internal bool DismissConfirmation()
         {
+            if (ClosePatronCard() || CloseStoreDialog())
+                return true;
             if (exchangeModalOpen)
             {
                 CloseExchangeModal();
@@ -331,6 +335,18 @@ namespace Casino
 
         internal bool DismissAvatarDropdown() => topBar?.DismissDropdown() == true;
 
+        internal bool TryTableShortcut(KeyCode key)
+        {
+            if (browseOrigin.HasValue || !IsTablePage(controller.ActivePage) || controller.SeatedTable == null)
+                return false;
+            if (key == KeyCode.Space)
+            {
+                controller.QuickPlay();
+                return true;
+            }
+            return key == KeyCode.Escape && controller.UndoCurrentChip();
+        }
+
 
         private void ResizeLayout(GeometryChangedEvent evt)
         {
@@ -345,7 +361,9 @@ namespace Casino
             root.UnregisterCallback<GeometryChangedEvent>(ResizeLayout);
             root.UnregisterCallback<AttachToPanelEvent>(OnViewAttached);
             root.UnregisterCallback<DetachFromPanelEvent>(OnViewDetached);
-            CancelTreasureRevealTimers();
+            CompleteTreasureReveal();
+            CloseStoreDialog(restoreFocus: false);
+            ClosePatronCard(restoreFocus: false);
             browseView?.Dispose();
             root.Clear();
             ReleaseTexture(heroShade);
@@ -671,7 +689,7 @@ namespace Casino
             playPanel = null;
             playFeedbackLabel = null;
             playBodyHost = null;
-            playLowBalanceNote = null;
+            playLowBalance = null;
             mountedPlayMode = PlayPanelMode.None;
 
             feltSpots.Clear();
@@ -983,9 +1001,6 @@ namespace Casino
             copy.Add(Txt("澳门桌游馆", "hero-title"));
             copy.Add(Txt("86 桌四区分厅实况运转 · 10 种澳门经典玩法 · 启动即赠 10,000 QM 币", "hero-subtitle"));
             lobbyHeroActions = Box("floor-actions hero-actions");
-            if (!embedded)
-                lobbyHeroActions.Add(Btn("对局记录", () => controller.Navigate(CasinoPage.Records),
-                    "button-secondary hero-button", "nav-records"));
             lobbyHeroActions.Add(Btn("快速进入赌场  ›", () =>
                 {
                     if (returnFromBrowse != null)
@@ -1312,8 +1327,13 @@ namespace Casino
             playPanel.Add(playFeedbackLabel);
             playBodyHost = Box("play-body-host");
             playPanel.Add(playBodyHost);
-            playLowBalanceNote = Txt("余额低于本桌最低注额，可在大厅兑换赠码或前往商店领取模拟礼包。", "table-feedback");
-            playPanel.Add(playLowBalanceNote);
+            playLowBalance = Box("phase-low-balance");
+            playLowBalance.Add(Txt("余额低于本桌最低注额", "table-feedback"));
+            var recovery = Box("phase-actions");
+            recovery.Add(Btn("快捷领礼金", () => controller.Redeem("777"), "button-secondary", "table-quick-gift"));
+            recovery.Add(Btn("金灿兑换 QM", OpenExchangeModal, "button-primary", "table-quick-exchange"));
+            playLowBalance.Add(recovery);
+            playPanel.Add(playLowBalance);
 
             layout.Add(playPanel);
             body.Add(layout);
@@ -2126,11 +2146,13 @@ namespace Casino
             if (showFeedback)
                 playFeedbackLabel.text = controller.TableFeedback;
 
-            int minimum = controller.MinimumWager;
-            bool showLowBalance = page != CasinoPage.Holdem && !controller.HasPendingRound && !controller.IsRevealing && controller.Balance < minimum;
-            playLowBalanceNote.style.display = showLowBalance ? DisplayStyle.Flex : DisplayStyle.None;
-
             PlayPanelMode mode = ResolvePlayPanelMode(page);
+            decimal minimum = controller.SeatedTable?.Stakes?.Minimum ?? controller.MinimumWager;
+            bool showLowBalance = !controller.HasPendingRound && !controller.IsRevealing &&
+                (mode == PlayPanelMode.Betting || page == CasinoPage.Holdem &&
+                    (controller.PlayerPokerRound == null || controller.AwaitingNextPokerHand)) && controller.Balance < minimum;
+            playLowBalance.style.display = showLowBalance ? DisplayStyle.Flex : DisplayStyle.None;
+            playBodyHost.style.display = showLowBalance ? DisplayStyle.None : DisplayStyle.Flex;
             if (mountedPlayMode != mode)
             {
                 mountedPlayMode = mode;

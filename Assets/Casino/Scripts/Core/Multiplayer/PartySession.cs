@@ -10,7 +10,7 @@ namespace Casino
     {
         Join, Ready, Configure, Kick, Start, Next, Act, Heartbeat, Snapshot, HandResult, Error,
         Prop, Phrase, Vote, StepAway, ReturnToRoom, Social, Honor,
-        Chat, AvatarUpload, AvatarBlob, CosmeticUpdate, ChipHistory, ChipHistoryAck
+        Chat, AvatarUpload, AvatarBlob, CosmeticUpdate, ChipHistory, ChipHistoryAck, ProfilePrivacy
     }
 
     public sealed class PartyMessage
@@ -226,6 +226,8 @@ namespace Casino
                     state.AwaitingHistoryAck = false;
                 return false;
             }
+            if (message.Kind == PartyMessageKind.ProfilePrivacy)
+                return server.UpdateProfilePrivacy(peer, message.Card);
             if (message.Kind == PartyMessageKind.CosmeticUpdate)
             {
                 int seat = server.UpdateCosmetics(peer, message.Cosmetics);

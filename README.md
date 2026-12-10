@@ -44,6 +44,8 @@ Windows executables, Android test APKs, and local archive ZIPs are stored outsid
 - Play baccarat, European roulette, blackjack, sic bo, fan-tan, craps, Caribbean stud, casino war, three-reel slots, and no-limit Texas Hold'em. The game includes optional odds and strategy hints.
 - Follow staged reveals, animated chips, and Macau baccarat roadmaps. Choose from three original procedural Macau jazz tracks (葡京雅韵, 路氹夜色, 南湾爵士) and adjust master, BGM, and SFX volume separately. Enable reduced animations for immediate reveals.
 - Browse 32 solo honors and nine LAN honors by 青铜, 白银, 鎏金, or 黑金. Preview and equip 25 cosmetics across seven slots in the Collection Hall. Equip **专业四色牌** there to use four-color card faces. Select the equipped BGM track to end an audition and resume your soundtrack. The main menu and solo lobby share the settings, honors, collection, and store pages. Profile identity, including the nickname, badge or custom image, frame, and title, is shared across solo and LAN.
+- Open **个人名片 → 单机战绩** for your current profile's career, the session QM chart, JSON export, and session record reset. The chart starts at 10,000 QM and adds the net result of each settled round. It excludes gift credits and JinCan exchanges. The **专注** page shares the chart. Select a patron on the wealth leaderboard or roster to see their current table and join or watch it.
+- At a solo table, press **Space** to play, repeat the previous bet on a communal table, or start the next Hold'em hand when available. Press **Esc** to remove the latest uncommitted chip. If your QM is below the table minimum, use **快捷领礼金** or **金灿兑换 QM** in the betting area.
 
 Use **Alt + Enter** or the in-game fullscreen toggle to enter native borderless fullscreen on Windows. See the [version index](Versions/README.md) and [gameplay rules in Chinese](Docs/GAMEPLAY.md).
 
@@ -51,7 +53,7 @@ Use **Alt + Enter** or the in-game fullscreen toggle to enter native borderless 
 
 On Windows, preferences, checkpoints, achievement progress, and exported records are stored under **%USERPROFILE%\AppData\LocalLow\MacauTableLab\Casino**.
 
-New solo launches start at **10,000 QM**. Exchange **1 JinCan for 10 QM** using the top-right QM `+` button. The store offers simulated JinCan packs, direct cosmetic sales, and single or five-pull Treasure Pavilion draws. In the 3.1.0 development source, the Treasure Pavilion engine guarantees a legendary cosmetic by 60 pulls and grants Starlight for duplicate cosmetics. The shop interface update is pending.
+New solo launches start at **10,000 QM**. Exchange **1 JinCan for 10 QM** using the top-right QM `+` button. In the 3.1.0 source, **商店 → 金灿充值** offers **一键快捷到账** with a simulated receipt at **USD 0.00**. Select an item in **精品直售** to open its full-size preview and buy or equip it. In **藏宝阁祈愿**, choose single, five, or ten pulls, set a legendary wish, and review pity odds, recent pulls, and Starlight redemptions.
 
 The separate **account.json** ledger keeps your JinCan, owned and equipped cosmetics, draw guarantee progress, and honor reward receipts between sessions. A progress reset clears solo and LAN honors and preserves those receipts. See the [account and economy reference](Docs/ACCOUNT-ECONOMY.md).
 
@@ -80,7 +82,7 @@ The script uses the root portable executable, or builds and packages it when the
 .\Casino-Portable.exe -profile 2
 ```
 
-The launcher accepts slots **1–8**. Each slot has its own solo and LAN careers, last 30 LAN hands, and **联机雅局** medals under **Multiplayer/**. The two career visibility settings are independent and default to private. Existing profiles retain their LAN visibility setting and start with empty, private solo stats. Recent hand records go only to the player who played the hand. The host deals and settles each hand and sends each seat its own view. LAN play uses plain TCP and UDP discovery and assumes a trusted private network and host. The 3.1.0 development source uses protocol v5. The 3.0.0 local build uses v4. Run the same build on each PC.
+The launcher accepts slots **1–8**. Each slot has its own solo and LAN careers, last 30 LAN hands, and **联机雅局** medals under **Multiplayer/**. Use **公开联机战绩** and **公开单机战绩** in your name card or LAN settings to share each career independently. In a room, you can change privacy and cosmetics. Slot switching is available after you leave. Existing profiles retain their LAN visibility setting and start with empty, private solo stats. Recent hand records go only to the player who played the hand. The host deals and settles each hand and sends each seat its own view. LAN play uses plain TCP and UDP discovery and assumes a trusted private network and host. The 3.1.0 development source uses protocol v5. The 3.0.0 local build uses v4. Run the same build on each PC.
 
 ## Tests
 

@@ -87,6 +87,7 @@ namespace Casino
         public const int TenDrawCost = 2 * FiveDrawCost;
         public const int LegendaryPityLimit = 60;
         public const int EpicPityLimit = 10;
+        public const int FirstSoftPity = 45;
         public const int StarlightPerDraw = 2;
         public const int HistoryLimit = 50;
 
@@ -99,7 +100,6 @@ namespace Casino
         private const int BaseEpic = 800;
         private const int BaseRare = 2480;
         private const int BaseNonLegendary = ProbabilityScale - BaseLegendary;
-        private const int FirstSoftPity = 45;
         private const int SoftPityStep = 620;
 
         public static IReadOnlyList<TreasureOdds> BaseOdds { get; } = Array.AsReadOnly(new[]

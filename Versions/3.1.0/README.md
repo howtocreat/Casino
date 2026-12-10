@@ -2,10 +2,18 @@
 
 Development snapshot, 10 December 2026. Open the source in Unity 6000.6.9f1 and select **Casino → Play Lobby**, or run `Play-Casino.cmd` from the project root. The local Phase 1 source archive is `Casino-3.1.0-source.zip`. The project-root `Casino-Portable.exe` runs the packaged 3.0.0 milestone.
 
+## Phase 3 and Phase 4 UI
+
+- The global name card has separate LAN and solo career tabs and independent privacy toggles. The solo tab adds the permanent career, session QM chart, session details, and JSON export. Clearing session history resets the chart and session statistics. Permanent career totals remain in the profile.
+- Room name cards update both career visibility settings during a match. Each hidden career shows a lock. The active profile slot stays locked until the player leaves the room. The editor previews the player's custom image and equipped frame, and confirms how to handle unsaved nickname and title edits.
+- In **专注**, select a patron on the wealth leaderboard or roster to see their status and jump to their table. The solo betting area offers gift and exchange actions below the table minimum. **Space** plays or repeats a bet when available and **Esc** removes the latest unsettled chip.
+- The shop and Collection Hall share full-size vector previews. Direct-sale items switch their purchase button to **立即穿戴** after payment. Quick recharge issues a simulated **USD 0.00** receipt. The Treasure Pavilion shows both pity meters, the legendary wish, Starlight balance and redemptions, odds, the latest 50 pulls, and up to ten draws per batch. Reduced-animation mode reveals results immediately.
+- On Windows with .NET SDK 11.0.100 and Unity 6000.6.9f1, `Tools/TestCore.ps1` passed all 48 suites and `Tools/TestFloor.ps1` passed all 13 suites from the physical worktree path. The scripts covered live privacy updates on loopback, chip undo, the focus chart and patron controls, quick recharge, and the Treasure control layout structure. Desktop visual checks at 1280×720 and 1920×1080 and a physical LAN session remain pending.
+
 ## Wave 1 integration
 
 - The shared top bar opens profile, shop, collection, honors, and settings pages in one overlay. The merged shell retains LAN cosmetic updates and recording of solo rounds to each profile.
-- The account ledger adds rare, epic, and legendary Treasure pools, new pity counters, a wish target, Starlight, and draw history. The current shop interface still uses its previous presentation.
+- The account ledger adds rare, epic, and legendary Treasure pools, new pity counters, a wish target, Starlight, and draw history.
 - On Windows 11 x64 with Unity 6000.6.9f1 and .NET SDK 11.0.100, `Tools/TestCore.ps1` passed 48 suites and `Tools/TestFloor.ps1` passed 13 suites. The Unity lobby entry point also opened the merged main menu in batch-mode Play Mode.
 - The scripted launch smoke still targets earlier menu controls. Interactive overlay checks and a two-machine v5 LAN run remain pending.
 

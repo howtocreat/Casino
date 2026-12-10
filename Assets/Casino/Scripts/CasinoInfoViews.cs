@@ -49,6 +49,9 @@ namespace Casino
         // LAN settings controls
         private readonly Button[] defaultSlotButtons = new Button[4];
         private Button togglePublicStatsBtn;
+        private Button togglePublicSoloStatsBtn;
+        private Label settingsPrivacyFeedback;
+        private Label settingsSlotLock;
         private Button toggleLanChatBubblesBtn;
 
         private void ResetInfoReferences()
@@ -77,12 +80,14 @@ namespace Casino
             toggleOddsBtn = null;
             Array.Clear(defaultSlotButtons, 0, defaultSlotButtons.Length);
             togglePublicStatsBtn = null;
+            togglePublicSoloStatsBtn = null;
+            settingsPrivacyFeedback = null;
+            settingsSlotLock = null;
             toggleLanChatBubblesBtn = null;
         }
 
         private void BuildRecords(VisualElement body)
         {
-            body.Add(Heading("对局记录", "当前这次游戏的已结算对局。关闭游戏后自动清空。", "SESSION HISTORY"));
             recordsContentHost = Box("records-content-host");
             body.Add(recordsContentHost);
             RefreshRecords();
@@ -94,19 +99,10 @@ namespace Casino
                 return;
 
             recordsContentHost.Clear();
-            var summary = Box("record-summary");
-            summary.Add(Stat("对局数", controller.RoundsPlayed.ToString(CultureInfo.InvariantCulture)));
-            summary.Add(Stat("总下注", CoinAmount(controller.TotalWagered)));
-            summary.Add(Stat("玩家净额", Signed(controller.NetProfit) + " QM 币", ProfitColor(controller.NetProfit)));
-            string rate = controller.TotalWagered > 0
-                ? (controller.NetProfit / controller.TotalWagered).ToString("0.00%", CultureInfo.InvariantCulture) : "—";
-            summary.Add(Stat("净回报率", rate));
-            recordsContentHost.Add(summary);
-
             var history = Box("history");
             var top = Box("history-top");
             var info = Box("history-info");
-            info.Add(Txt("已结算对局", "history-title"));
+            info.Add(Txt("本次会话明细", "history-title"));
             info.Add(Txt("胜 " + controller.Wins + "   负 " + controller.Losses + "   和 " + controller.Pushes, "history-counts"));
             top.Add(info);
             if (!confirmClearRecords)
@@ -142,7 +138,6 @@ namespace Casino
                 var empty = Box("history-empty");
                 empty.Add(Txt("还没有对局", "empty-title"));
                 empty.Add(Txt("完成一局游戏后，会在这里看到结算。", "empty-description"));
-                empty.Add(Btn("返回大厅", () => controller.Navigate(CasinoPage.Lobby), "button-secondary empty-button"));
                 history.Add(empty);
             }
             else
@@ -159,7 +154,7 @@ namespace Casino
         {
             var confirm = Box("records-confirm");
             confirm.Add(Txt("清空本次游戏的 " + Amount(controller.RoundsPlayed) + " 局记录？", "records-confirm-title"));
-            confirm.Add(Txt("清空后，对局统计会从下一局重新计算。", "records-confirm-copy"));
+            confirm.Add(Txt("清空后，会话统计从下一局开始计算，永久生涯与余额将保留。", "records-confirm-copy"));
 
             var actions = Box("record-tools");
             actions.Add(Btn("取消", () =>
@@ -174,14 +169,6 @@ namespace Casino
             }, "button-danger", "confirm-clear-records"));
             confirm.Add(actions);
             return confirm;
-        }
-
-        private static VisualElement Stat(string title, string value, string color = null)
-        {
-            var item = Box("stat");
-            item.Add(Txt(title, "stat-label"));
-            item.Add(Txt(value, color == null ? "stat-value" : "stat-value " + color));
-            return item;
         }
 
         private static VisualElement RecordLine(string time, string game, string choice, string result,
@@ -294,18 +281,18 @@ namespace Casino
             }
             slotRow.Add(slotChoices);
             settingsPaneLan.Add(slotRow);
+            settingsSlotLock = Txt("离开房间后可切换档案", "floor-muted");
+            settingsPaneLan.Add(settingsSlotLock);
 
-            var publicStatsRow = ToggleSetting("公开战绩", "快捷切换当前名片档案在联机房间中的战绩公开状态；隐藏时他人仅可见你的名片与头像。",
-                () =>
-                {
-                    PartyProfile active = identity?.GetActiveProfile?.Invoke();
-                    bool next = !(active?.PublicStats ?? false);
-                    identity?.SetPublicStats?.Invoke(next);
-                    RefreshSettings();
-                }, "toggle-public-stats", out togglePublicStatsBtn);
-            if (identity?.SetPublicStats == null)
-                togglePublicStatsBtn.SetEnabled(false);
-            settingsPaneLan.Add(publicStatsRow);
+            settingsPaneLan.Add(ToggleSetting("公开联机战绩", "允许房间玩家查看当前档案的联机德州生涯。",
+                () => ToggleCareerPrivacy(false), "toggle-public-stats", out togglePublicStatsBtn));
+            settingsPaneLan.Add(ToggleSetting("公开单机战绩", "允许房间玩家查看当前档案的单机永久生涯。",
+                () => ToggleCareerPrivacy(true), "toggle-public-solo-stats", out togglePublicSoloStatsBtn));
+            togglePublicStatsBtn.SetEnabled(identity?.SetPublicStats != null);
+            togglePublicSoloStatsBtn.SetEnabled(identity?.SetPublicStats != null);
+            settingsPrivacyFeedback = Txt(string.Empty, "floor-muted party-wrap");
+            settingsPrivacyFeedback.style.display = DisplayStyle.None;
+            settingsPaneLan.Add(settingsPrivacyFeedback);
 
             var chatBubblesRow = ToggleSetting("牌桌聊天座位气泡", "联机牌桌收到玩家自由发言时，在对应座位旁弹出简短气泡；关闭后仅在右侧聊天抽屉中查看。",
                 () => controller.SetShowLanChatBubbles(!controller.ShowLanChatBubbles),
@@ -327,6 +314,16 @@ namespace Casino
         private void SelectSettingsTab(SettingsTab tab)
         {
             activeSettingsTab = tab;
+            RefreshSettings();
+        }
+
+        private void ToggleCareerPrivacy(bool soloCareer)
+        {
+            PartyProfile active = identity?.GetActiveProfile?.Invoke();
+            bool current = (soloCareer ? active?.PublicSoloStats : active?.PublicStats) == true;
+            bool saved = identity?.SetPublicStats?.Invoke(soloCareer, !current) == true;
+            settingsPrivacyFeedback.style.display = saved ? DisplayStyle.None : DisplayStyle.Flex;
+            settingsPrivacyFeedback.text = saved ? string.Empty : "暂时无法保存隐私设置，请稍后重试。";
             RefreshSettings();
         }
 
@@ -428,10 +425,17 @@ namespace Casino
 
             // Refresh LAN controls
             int defaultSlot = controller.DefaultProfileSlot;
+            bool canSwitchSlot = identity?.CanSwitchSlot?.Invoke() != false;
             for (int i = 0; i < defaultSlotButtons.Length; i++)
+            {
                 defaultSlotButtons[i]?.EnableInClassList("choice-selected", i + 1 == defaultSlot);
+                defaultSlotButtons[i]?.SetEnabled(canSwitchSlot);
+            }
+            if (settingsSlotLock != null)
+                settingsSlotLock.style.display = canSwitchSlot ? DisplayStyle.None : DisplayStyle.Flex;
             PartyProfile activeProfile = identity?.GetActiveProfile?.Invoke();
             UpdateToggleBtn(togglePublicStatsBtn, activeProfile?.PublicStats ?? false);
+            UpdateToggleBtn(togglePublicSoloStatsBtn, activeProfile?.PublicSoloStats ?? false);
             UpdateToggleBtn(toggleLanChatBubblesBtn, controller.ShowLanChatBubbles);
         }
 

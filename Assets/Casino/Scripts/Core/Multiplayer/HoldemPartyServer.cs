@@ -347,6 +347,23 @@ namespace Casino
             return seat;
         }
 
+        internal bool UpdateProfilePrivacy(int peer, PartyCard supplied)
+        {
+            int seat = SeatFor(peer);
+            if (seat < 0)
+                return false;
+            PartyCard current = players[seat].Profile;
+            PartyCard updated = PartyCard.Sanitize(supplied);
+            if (updated == null || updated.PlayerId != current.PlayerId)
+                return false;
+            if (current.PublicStats != updated.PublicStats)
+                current.Career = updated.Career;
+            current.PublicStats = updated.PublicStats;
+            current.PublicSoloStats = updated.PublicSoloStats;
+            current.SoloCareer = updated.SoloCareer;
+            return true;
+        }
+
         private static void Remember<T>(Queue<T> feed, T entry)
         {
             if (feed.Count == PartySocial.FeedLimit)
