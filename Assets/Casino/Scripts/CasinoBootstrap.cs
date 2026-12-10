@@ -108,6 +108,7 @@ namespace Casino
 
         private void OnDestroy()
         {
+            controller?.Sequencer?.FlushCurrentAndSettle(notifyVisual: false);
             menu?.Dispose();
             controller?.Dispose();
             if (panel != null)

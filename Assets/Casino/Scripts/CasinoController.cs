@@ -37,6 +37,7 @@ namespace Casino
         private bool soloPresentation = true;
 
         public event Action Changed;
+        internal event Action<RoundResult> SoloRoundRecorded;
         internal event Action HonorToastChanged;
         internal event Action AnimationFrame;
         internal Action ExternalHonorsReset;
@@ -977,6 +978,7 @@ namespace Casino
         {
             bool holdWinnings = table != SeatedTable && round.Profit > 0;
             session.Record(round, choice, result, holdWinnings ? table.Id : (int?)null);
+            SoloRoundRecorded?.Invoke(round);
             if (holdWinnings)
                 table.KeepWinnings(round.Profit);
             Floor.ReportWin("你", table, round.Profit, round.Wager, FloorTime);

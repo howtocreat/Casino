@@ -14,14 +14,16 @@ namespace Casino
         internal readonly HoldemAction Action;
         internal readonly double Size;
         internal readonly double Seconds;
+        internal readonly long Amount;
 
-        internal HoldemMove(int seat, HoldemStreet street, HoldemAction action, double size, double seconds)
+        internal HoldemMove(int seat, HoldemStreet street, HoldemAction action, double size, double seconds, long amount = 0)
         {
             Seat = seat;
             Street = street;
             Action = action;
             Size = size;
             Seconds = seconds;
+            Amount = amount;
         }
     }
 
@@ -128,6 +130,7 @@ namespace Casino
                 return false;
             seats[seat].Folded = true;
             seats[seat].Status = "离线弃牌";
+            moves.Add(new HoldemMove(seat, Street, HoldemAction.Fold, 0, -1));
             Revision++;
             Advance(Turn == seat ? Next(seat) : Turn);
             return true;
@@ -164,7 +167,7 @@ namespace Casino
 
             player.LastActedAt = tableBet;
             moves.Add(new HoldemMove(seat, Street, action,
-                (double)(player.StreetBet - oldBet) / Math.Max(BigBlindAmount, oldPot), seconds));
+                (double)(player.StreetBet - oldBet) / Math.Max(BigBlindAmount, oldPot), seconds, player.StreetBet - oldBet));
             Revision++;
             Advance(Next(seat));
             return true;
@@ -374,7 +377,11 @@ namespace Casino
         internal static long CalculateRake(long netChips, int bigBlind) =>
             Math.Min(Math.Max(0, netChips) * 3 / 100, 2L * bigBlind);
 
-        internal static StudHand BestHand(IReadOnlyList<Card> hole, IReadOnlyList<Card> community)
+        internal static StudHand BestHand(IReadOnlyList<Card> hole, IReadOnlyList<Card> community) =>
+            BestHand(hole, community, Span<int>.Empty);
+
+        // Indices 0–1 refer to the hole cards; indices 2–6 refer to the board.
+        internal static StudHand BestHand(IReadOnlyList<Card> hole, IReadOnlyList<Card> community, Span<int> indices)
         {
             Span<Card> cards = stackalloc Card[7];
             cards[0] = hole[0];
@@ -391,7 +398,17 @@ namespace Casino
             {
                 StudHand hand = StudHand.Evaluate(cards[a], cards[b], cards[c], cards[d], cards[e], breakTiesBySuit: false);
                 if (hand.Strength > best.Strength)
+                {
                     best = hand;
+                    if (!indices.IsEmpty)
+                    {
+                        indices[0] = a;
+                        indices[1] = b;
+                        indices[2] = c;
+                        indices[3] = d;
+                        indices[4] = e;
+                    }
+                }
             }
             return best;
         }

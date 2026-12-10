@@ -511,11 +511,11 @@ internal static partial class RuleTests
         legacy.Connect("loopback", host.Port);
         Require(legacy.Receive(out TransportEvent legacyPeer), "The legacy connection was not created.");
         legacy.Send(legacyPeer.Peer, PartyJson.Encode(new PartyMessage
-            { Kind = PartyMessageKind.Join, Protocol = 3, Card = TestProfile(3).Card(), HostKey = host.OwnerKey }));
+            { Kind = PartyMessageKind.Join, Protocol = 4, Card = TestProfile(3).Card(), HostKey = host.OwnerKey }));
         host.Pump(9);
         Require(legacy.Receive(out TransportEvent denial) &&
             PartyJson.Decode<PartyReply>(denial.Data).Kind == PartyMessageKind.Error && host.Summary == null,
-            "A protocol v3 peer was admitted to a protocol v4 room.");
+            "A protocol v4 peer was admitted to a protocol v5 room.");
 
         using var sender = new LoopbackTransport(network);
         int port = sender.Listen(0);
@@ -576,7 +576,7 @@ internal static partial class RuleTests
             void CheckLedger(PartySnapshot state)
             {
                 Require(state.Seats.Sum(seat => seat.Stack) + (state.Phase == PartyPhase.Playing ? state.Pot : 0) == 8L * amount &&
-                    state.Seats.All(seat => ChipStackAllocator.Value(seat.Chips) == seat.Stack),
+                    state.Seats.Where(seat => seat.Chips != null).All(seat => ChipStackAllocator.Value(seat.Chips) == seat.Stack),
                     "Physical and numerical chip balances diverged in the stress match.");
             }
         }

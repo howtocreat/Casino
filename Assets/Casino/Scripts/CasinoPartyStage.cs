@@ -620,7 +620,7 @@ namespace Casino
 
             // Schedule newly revealed hole / showdown cards
             int showdownOrder = 0;
-            for (int seatIndex = 0; seatIndex < state.Seats.Length; seatIndex++)
+            for (int seatIndex = 0; seatIndex < revealedHoleSeats.Length; seatIndex++)
             {
                 PartySeatView seat = state.Seats[seatIndex];
                 if (seat.Hole == null || seat.Hole.Length == 0 || revealedHoleSeats[seatIndex])
@@ -815,11 +815,12 @@ namespace Casino
             else
                 scroll.Add(Label("本场可以开新场。", "party-muted"));
 
-            choices.Add(Button("返回房间准备厅", () =>
-            {
-                if (choices.Q<Button>("party-confirm-return") == null)
-                    choices.Add(Button("确认全员返回", () => SendSettlement(PartyMessageKind.ReturnToRoom), "party-confirm-return"));
-            }, "party-return-room"));
+            if (!me.Spectator)
+                choices.Add(Button("返回房间准备厅", () =>
+                {
+                    if (choices.Q<Button>("party-confirm-return") == null)
+                        choices.Add(Button("确认全员返回", () => SendSettlement(PartyMessageKind.ReturnToRoom), "party-confirm-return"));
+                }, "party-return-room"));
             scroll.Add(choices);
             roomBody.Add(scroll);
 
@@ -839,7 +840,12 @@ namespace Casino
             }
             nextSocialAt = now + PartySocial.Cooldown;
             SetStatus(null);
-            client.Send(new PartyMessage { Kind = phrase ? PartyMessageKind.Phrase : PartyMessageKind.Prop, Action = value, Seat = target });
+            string effect = controller.EquippedCosmetic(CosmeticCategory.PartyEffect);
+            client.Send(new PartyMessage
+            {
+                Kind = phrase ? PartyMessageKind.Phrase : PartyMessageKind.Prop, Action = value, Seat = target,
+                ItemId = !phrase && host != null && PartySocial.IsPermanent(effect) && controller.OwnsCosmetic(effect) ? effect : null
+            });
             if (!phrase)
             {
                 inspectedSeat = -1;
@@ -1107,15 +1113,15 @@ namespace Casino
                 backgroundProp = (social, identity, now + (animate ? Math.Max(2.5, duration) : 2.5));
             if (animate)
             {
-                string senderEffect = sender.Profile.PartyEffectId;
-                LaunchEffect(new PartyMotion(from, target, (PartyMotionKind)social.Value, duration, senderEffect));
+                LaunchEffect(new PartyMotion(from, target, (PartyMotionKind)social.Value, duration, social.ItemId));
             }
             var cue = (CasinoSoundCue)((int)CasinoSoundCue.PartyFlowers + social.Value);
             if (animate)
                 scheduledPartySounds.Add((now + 0.48, cue, identity));
             else
                 controller.Audio.PlayParty(cue, .8f);
-            FloatLabel(Label(sender.Profile.Nickname + " · " + PartySocial.Props[social.Value], "party-effect-bubble"), target, 2.5f);
+            string quantity = social.Count > 1 ? $" ×{social.Count}" : string.Empty;
+            FloatLabel(Label(sender.Profile.Nickname + " · " + PartySocial.Props[social.Value] + quantity, "party-effect-bubble"), target, 2.5f);
         }
 
         private Vector2 Anchor(int seat)
@@ -1164,7 +1170,7 @@ namespace Casino
                 return ClampToOverlay(new Vector2(x, y));
             }
 
-            int me = displayed != null ? displayed.Me : 0;
+            int me = displayed != null && !displayed.Seats[displayed.Me].Spectator ? displayed.Me : 0;
             Vector2 normalized = RingSeats[(seat - me + HoldemPartyServer.MaxPlayers) % HoldemPartyServer.MaxPlayers];
             float ringTop = height * 0.14f;
             float ringHeight = Mathf.Min(570f, height * 0.68f);

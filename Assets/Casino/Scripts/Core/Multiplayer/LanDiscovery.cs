@@ -75,6 +75,7 @@ namespace Casino
                     summary.Protocol != PartyWire.Version || summary.Port <= 0 || summary.Port > 65535 ||
                     !Guid.TryParse(summary.Id, out _) || summary.Settings?.IsValid != true ||
                     summary.Players < 1 || summary.Players > HoldemPartyServer.MaxPlayers ||
+                    summary.Spectators < 0 || summary.Spectators > HoldemPartyServer.MaxMembers - HoldemPartyServer.MaxPlayers ||
                     !Enum.IsDefined(typeof(PartyPhase), summary.Phase))
                     continue;
 

@@ -179,18 +179,13 @@ namespace Casino
                     SetStatus("请输入昵称。");
                     return;
                 }
-                var updated = new PartyProfile
-                {
-                    PlayerId = profile.PlayerId,
-                    Nickname = name,
-                    Avatar = avatarIndex,
-                    Frame = frameIndex,
-                    CustomAvatar = useCustomAvatar,
-                    Title = titleField.index <= 0 ? null : titles[titleField.index - 1].Id,
-                    PublicStats = privacy.value,
-                    Career = profile.Career,
-                    Recent = profile.Recent
-                };
+                PartyProfile updated = profile.Copy();
+                updated.Nickname = name;
+                updated.Avatar = avatarIndex;
+                updated.Frame = frameIndex;
+                updated.CustomAvatar = useCustomAvatar;
+                updated.Title = titleField.index <= 0 ? null : titles[titleField.index - 1].Id;
+                updated.PublicStats = privacy.value;
                 try
                 {
                     profiles.Save(slot, updated);
@@ -244,18 +239,8 @@ namespace Casino
             error = null;
             if (profile.CustomAvatar == enabled)
                 return true;
-            var updated = new PartyProfile
-            {
-                PlayerId = profile.PlayerId,
-                Nickname = profile.Nickname,
-                Title = profile.Title,
-                Avatar = profile.Avatar,
-                Frame = profile.Frame,
-                CustomAvatar = enabled,
-                PublicStats = profile.PublicStats,
-                Career = profile.Career,
-                Recent = profile.Recent
-            };
+            PartyProfile updated = profile.Copy();
+            updated.CustomAvatar = enabled;
             try
             {
                 profiles.Save(slot, updated);

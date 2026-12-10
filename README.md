@@ -4,7 +4,7 @@ Casino is a 2D, Chinese-language simulation of a Macau-style casino. Play **Texa
 
 **Development source** 3.1.0 · **Local Windows x64 build** 3.0.0 · **Unity** 6000.6.9f1 · **Public Windows download** 2.2.1
 
-See the [3.1.0 Phase 1 development notes](Versions/3.1.0/README.md) and the [3.0.0 local build record](Versions/3.0.0/README.md).
+See the [3.1.0 development notes](Versions/3.1.0/README.md) and the [3.0.0 local build record](Versions/3.0.0/README.md).
 
 ## Download and play
 
@@ -61,6 +61,7 @@ The separate **account.json** ledger keeps your JinCan, owned and equipped cosme
 - Between hands, every connected seat can select **下一手**. Unanimous confirmation deals immediately. In timed rooms the countdown can also deal the hand. Unanimity in manual rooms is recalculated when a seat disconnects. Click an opponent's avatar for their name card, six props, and the room-scoped **屏蔽此玩家动效** toggle.
 - Open the chat drawer with **T** or the handle. Type a message of up to 80 characters and press **Enter** to send. The drawer also includes quick phrases, blind and pot updates, and unread counts. Seat chat bubbles can be turned off in LAN settings. Free-text chat has its own 1.2-second cooldown, and props and quick phrases share a two-second cooldown. Custom image avatars and room-enabled cosmetics synchronize across seats.
 - When the planned hands end or only one eligible stack remains, the standings show each player's final stack and net result. **发起加赛 +3 局** opens a 15-second vote. Every seated, connected player with chips must agree, and at least two must remain eligible. A player who declines can select **离座观战** and keep their existing stack frozen for the match. The next hand carries forward the stack values, dealer rotation, and blind schedule. **返回房间准备厅** recalls everyone to the same room and lets the host set up a fresh match. When one player holds every chip, the room can start a fresh match.
+- In the 3.1.0 development source, joining a match already underway opens it as a spectator. Spectators can read the table and send chat or interactions. They can take an open seat when the room returns to preparation. The development client can reclaim a disconnected seat by rejoining the same room from the same running client and profile.
 
 At the table, hover over a physical chip column for denomination and count. When raising is legal, a chip click adds its denomination to the current raise target. The pot presets calculate the increment from the pot after calling. The slider and amount field fine-tune the target, and **加注到** submits it.
 
@@ -79,7 +80,7 @@ The script uses the root portable executable, or builds and packages it when the
 .\Casino-Portable.exe -profile 2
 ```
 
-The launcher accepts slots **1–8**. Each slot has its own career, last 30 hands, and **联机雅局** medals under **Multiplayer/**. Career stats are hidden by default. A public name card displays career totals, rates, and the equipped medal. Recent hand records go only to the player who played the hand. The host deals and settles each hand and sends each seat its own view. LAN play uses plain TCP and UDP discovery and assumes a trusted private network and host. Existing LAN profiles load directly. The 3.1.0 development source and the 3.0.0 local build use protocol v4. Run the same build on each PC.
+The launcher accepts slots **1–8**. Each slot has its own solo and LAN careers, last 30 LAN hands, and **联机雅局** medals under **Multiplayer/**. The two career visibility settings are independent and default to private. Existing profiles retain their LAN visibility setting and start with empty, private solo stats. Recent hand records go only to the player who played the hand. The host deals and settles each hand and sends each seat its own view. LAN play uses plain TCP and UDP discovery and assumes a trusted private network and host. The 3.1.0 development source uses protocol v5. The 3.0.0 local build uses v4. Run the same build on each PC.
 
 ## Tests
 
@@ -90,7 +91,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestCore.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestFloor.ps1
 ```
 
-The core suites cover chip conservation, eight-player side pots, per-recipient wire privacy, transport deadlines, spectator interactions and cooldown, vote expiry and repeated extensions, blind continuity, room reset, and per-profile medals. They also verify permanent account recovery, exchange, purchases and loadout, honor reward deduplication, and atomic Treasure draws. The floor smoke test writes to **Logs/floor-smoke.log**. Run `Play-Casino.cmd -casino-smoke solo` to verify Unity Play Mode. Run `Tools/LaunchDualLanTest.ps1 -Smoke` for an automated match between two Windows processes using profiles 1 and 2. Add `-Direct` to exercise IPv4 loopback instead of discovery. Both runs check closing a guest during their turn and reusing the room port. Automated launch checks use isolated saves under **Logs/**.
+The core suites cover chip conservation, eight-player side pots, transport deadlines, blind continuity, room reset, and per-profile medals. The v5 tests exercise both career privacy flags, item ownership and consumption, cosmetic broadcasts, late spectators, paginated history across extensions and reconnect, private live hand names, exact showdown cards, and last-hand replay. The suites also verify permanent account recovery, exchange, purchases and loadout, honor reward deduplication, and atomic Treasure draws. The floor smoke test writes to **Logs/floor-smoke.log**. Run `Play-Casino.cmd -casino-smoke solo` to verify Unity Play Mode. Run `Tools/LaunchDualLanTest.ps1 -Smoke` for an automated match between two Windows processes using profiles 1 and 2. Add `-Direct` to exercise IPv4 loopback instead of discovery. Both runs check closing a guest during their turn and reusing the room port. Automated launch checks use isolated saves under **Logs/**.
 
 ## Project layout
 
