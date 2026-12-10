@@ -185,6 +185,12 @@ namespace Casino
         internal static void DrawChip(Painter2D pen, Vector2 point, Color color, bool plaque, float scale, string style = null)
         {
             string active = string.IsNullOrEmpty(style) ? CasinoChipGraphic.ActiveChipStyle : style;
+            if (PavilionCosmeticArt.IsPavilionChip(active))
+            {
+                var face = new Rect(point.x - 8f * scale, point.y - 4f * scale, 16f * scale, 7f * scale);
+                PavilionCosmeticArt.PaintChip(pen, face, active, plaque, color, labeled: false);
+                return;
+            }
             Color shade = active == "chips-crystal"
                 ? color * new Color(.72f, .80f, .86f, 1f)
                 : color * new Color(.54f, .56f, .57f, 1f);
@@ -222,12 +228,7 @@ namespace Casino
 
         internal static void SetEquippedEffect(string effectId) => equippedEffectId = NormalizeEffect(effectId);
 
-        internal static string NormalizeEffect(string effectId) => effectId switch
-        {
-            "party-effect-dragon" => "party-effect-dragon",
-            "party-effect-champagne" => "party-effect-champagne",
-            _ => "party-effect-standard"
-        };
+        internal static string NormalizeEffect(string effectId) => CosmeticCatalog.NormalizeId(CosmeticCategory.PartyEffect, effectId);
 
         private readonly Vector2 from;
         private readonly Vector2 to;
@@ -358,7 +359,14 @@ namespace Casino
         private static void PaintPremiumOverlay(Painter2D pen, Vector2 from, Vector2 to, Vector2 point,
             float flight, float impact, string activeEffect, bool isProp)
         {
-            if (activeEffect == "party-effect-dragon")
+            if (PavilionCosmeticArt.IsPavilionEffect(activeEffect))
+            {
+                float alpha = Mathf.Clamp01(1f - impact);
+                float width = Mathf.Clamp(Vector2.Distance(from, to) * .13f, 10f, 30f);
+                Vector2 trailStart = Vector2.Lerp(from, point, Mathf.Max(0f, flight - .55f));
+                PavilionCosmeticArt.PaintEffect(pen, activeEffect, trailStart, point, width, flight + impact * .5f, alpha);
+            }
+            else if (activeEffect == "party-effect-dragon")
             {
                 float alpha = Mathf.Clamp01(1f - impact * 0.82f);
                 pen.strokeColor = new Color(1f, 0.84f, 0.36f, alpha * 0.92f);

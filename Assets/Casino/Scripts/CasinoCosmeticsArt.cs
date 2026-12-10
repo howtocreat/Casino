@@ -71,17 +71,10 @@ namespace Casino
             Changed?.Invoke();
         }
 
-        public static string NormalizeThemeId(string themeId) => themeId switch
-        {
-            "table-jade-teahouse" => "table-jade-teahouse",
-            "table-golden-banquet" => "table-golden-banquet",
-            "table-glass-ocean" => "table-glass-ocean",
-            "table-obsidian-vip" => "table-obsidian-vip",
-            _ => "table-green-felt"
-        };
+        public static string NormalizeThemeId(string themeId) => CosmeticCatalog.NormalizeId(CosmeticCategory.TableTheme, themeId);
 
-        public static bool IsLegendaryTheme(string themeId) => NormalizeThemeId(themeId) is
-            "table-golden-banquet" or "table-glass-ocean" or "table-obsidian-vip";
+        public static bool IsLegendaryTheme(string themeId) => CosmeticCatalog.TryGet(themeId, out CosmeticItem item) &&
+            item.Category == CosmeticCategory.TableTheme && item.Rarity == CosmeticRarity.Legendary;
 
         public static ThemePalette PaletteFor(string themeId) => NormalizeThemeId(themeId) switch
         {
@@ -163,6 +156,8 @@ namespace Casino
             float y = rect.height * 0.5f - Mathf.Min(28f, rect.height * 0.08f);
             if (x < 24f || y < 18f)
                 return;
+            if (PavilionCosmeticArt.PaintTable(pen, rect, themeId, oval: true, phase: compact ? .35f : shimmerPhase))
+                return;
 
             ThemePalette pal = PaletteFor(themeId);
             float rimScale = Mathf.Clamp(Mathf.Min(x, y) / 140f, 0.35f, 1.0f);
@@ -200,6 +195,8 @@ namespace Casino
             float w = rect.width;
             float h = rect.height;
             if (w < 24f || h < 20f)
+                return;
+            if (PavilionCosmeticArt.PaintTable(pen, rect, themeId, oval: false, phase: compact ? .32f : shimmerPhase))
                 return;
 
             ThemePalette pal = PaletteFor(themeId);
@@ -664,6 +661,16 @@ namespace Casino
             VectorPlayingCard.DrawRoundedRect(p, 1f, 1f, w - 2f, h - 2f, 6f);
             p.Fill();
             p.Stroke();
+
+            if (PavilionCosmeticArt.PaintProp(p, rect, effectId))
+                return;
+            if (PavilionCosmeticArt.IsPavilionEffect(effectId))
+            {
+                PavilionCosmeticArt.PaintEffect(p, effectId,
+                    new Vector2(rect.xMin + w * .15f, rect.yMin + h * .70f),
+                    new Vector2(rect.xMin + w * .84f, rect.yMin + h * .33f), Mathf.Min(w, h) * .19f, anim, 1f);
+                return;
+            }
 
             switch (effectId)
             {

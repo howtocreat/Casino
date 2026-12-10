@@ -7,7 +7,21 @@ namespace Casino
     {
         Success, InsufficientJincan, InvalidAmount, BalanceOverflow,
         UnknownPack, UnknownCosmetic, NotDirectSale, AlreadyOwned, NotOwned,
-        UnknownHonor, HonorLocked, HonorAlreadyClaimed, InvalidDrawCount
+        UnknownHonor, HonorLocked, HonorAlreadyClaimed, InvalidDrawCount,
+        InvalidWishTarget, NotStarlightRedeemable, InsufficientStarlight,
+        UnknownProp, InvalidMilestoneId, MilestoneAlreadyRecorded
+    }
+
+    public readonly struct MilestoneResult
+    {
+        public AccountResultCode Code { get; }
+        public int JincanGranted { get; }
+
+        internal MilestoneResult(AccountResultCode code, int jincanGranted = 0)
+        {
+            Code = code;
+            JincanGranted = jincanGranted;
+        }
     }
 
     public readonly struct JincanExchangeResult

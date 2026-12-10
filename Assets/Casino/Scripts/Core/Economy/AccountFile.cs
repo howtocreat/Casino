@@ -20,6 +20,17 @@ namespace Casino
         public IReadOnlyCollection<string> OwnedCosmetics { get; }
         public IReadOnlyDictionary<CosmeticCategory, string> Equipped { get; }
         public int PityCounter { get; }
+        public int LegendaryPityCounter => PityCounter;
+        public int EpicPityCounter { get; }
+        public string WishTargetId { get; }
+        public int WishFatePoints { get; }
+        public long Starlight { get; }
+        // The oldest retained pull is first, including the pull order within a batch.
+        public IReadOnlyList<TreasurePrize> TreasureHistory { get; }
+        public IReadOnlyCollection<string> OwnedProps { get; }
+        public int SoloSettlements { get; }
+        public int LanHandsCompleted { get; }
+        public int LanChampionships { get; }
         public IReadOnlyCollection<string> ClaimedHonorRewards { get; }
         public AccountLoadSource LoadSource { get; }
 
@@ -31,6 +42,15 @@ namespace Casino
                 .Where(item => item.Acquisition == CosmeticAcquisition.Free)
                 .ToDictionary(item => item.Category, item => data.Equipped[item.Category.ToString()]));
             PityCounter = data.PityCounter;
+            EpicPityCounter = data.EpicPityCounter;
+            WishTargetId = data.WishTargetId;
+            WishFatePoints = data.WishFatePoints;
+            Starlight = data.Starlight;
+            TreasureHistory = Array.AsReadOnly(data.TreasureHistory.ToArray());
+            OwnedProps = Array.AsReadOnly(data.OwnedProps.OrderBy(id => id, StringComparer.Ordinal).ToArray());
+            SoloSettlements = data.SoloSettlementReceipts.Count;
+            LanHandsCompleted = data.LanHandReceipts.Count;
+            LanChampionships = data.LanChampionReceipts.Count;
             ClaimedHonorRewards = Array.AsReadOnly(data.ClaimedHonorRewards.OrderBy(id => id, StringComparer.Ordinal).ToArray());
             LoadSource = loadSource;
         }
@@ -39,7 +59,7 @@ namespace Casino
     [DataContract]
     internal sealed class AccountData
     {
-        internal const int CurrentSchema = 1;
+        internal const int CurrentSchema = 2;
 
         [DataMember(IsRequired = true)]
         public int SchemaVersion = CurrentSchema;
@@ -54,10 +74,46 @@ namespace Casino
         [DataMember(IsRequired = true)]
         public HashSet<string> ClaimedHonorRewards = new HashSet<string>(StringComparer.Ordinal);
 
+        [DataMember] public int EpicPityCounter;
+        [DataMember] public string WishTargetId;
+        [DataMember] public int WishFatePoints;
+        [DataMember] public long Starlight;
+        [DataMember] public List<TreasurePrize> TreasureHistory = new List<TreasurePrize>();
+        [DataMember] public HashSet<string> OwnedProps = new HashSet<string>(StringComparer.Ordinal);
+        [DataMember] public HashSet<string> SoloSettlementReceipts = new HashSet<string>(StringComparer.Ordinal);
+        [DataMember] public HashSet<string> LanHandReceipts = new HashSet<string>(StringComparer.Ordinal);
+        [DataMember] public HashSet<string> LanChampionReceipts = new HashSet<string>(StringComparer.Ordinal);
+
+        internal bool Upgrade()
+        {
+            if (SchemaVersion != 1)
+                return SchemaVersion == CurrentSchema;
+            if (PityCounter < 0 || PityCounter >= 10)
+                return false;
+
+            EpicPityCounter = 0;
+            WishTargetId = null;
+            WishFatePoints = 0;
+            Starlight = 0;
+            TreasureHistory = new List<TreasurePrize>();
+            OwnedProps = new HashSet<string>(StringComparer.Ordinal);
+            SoloSettlementReceipts = new HashSet<string>(StringComparer.Ordinal);
+            LanHandReceipts = new HashSet<string>(StringComparer.Ordinal);
+            LanChampionReceipts = new HashSet<string>(StringComparer.Ordinal);
+            SchemaVersion = CurrentSchema;
+            return true;
+        }
+
         internal bool IsValid() =>
             JincanBalance >= 0 && PityCounter >= 0 && PityCounter < TreasureEngine.LegendaryPityLimit &&
-            OwnedCosmetics != null && !OwnedCosmetics.Any(string.IsNullOrWhiteSpace) &&
-            ClaimedHonorRewards != null && !ClaimedHonorRewards.Any(string.IsNullOrWhiteSpace) && Equipped != null;
+            EpicPityCounter >= 0 && EpicPityCounter < TreasureEngine.EpicPityLimit && EpicPityCounter <= PityCounter &&
+            Starlight >= 0 && (WishTargetId == null ? WishFatePoints == 0 :
+                TreasureEngine.IsWishTarget(WishTargetId) && (WishFatePoints == 0 || WishFatePoints == 1)) &&
+            TreasureHistory != null && TreasureHistory.Count <= TreasureEngine.HistoryLimit && TreasureHistory.All(prize => prize.IsValid()) &&
+            HasValidIds(OwnedCosmetics) && HasValidIds(ClaimedHonorRewards) && HasValidIds(OwnedProps) && Equipped != null &&
+            HasValidIds(SoloSettlementReceipts) && HasValidIds(LanHandReceipts) && HasValidIds(LanChampionReceipts);
+
+        private static bool HasValidIds(HashSet<string> ids) => ids != null && !ids.Any(string.IsNullOrWhiteSpace);
 
         internal void RestoreDefaults()
         {
@@ -162,7 +218,7 @@ namespace Casino
                 var data = (AccountData)Serializer().ReadObject(reader);
                 if (data != null && data.SchemaVersion > AccountData.CurrentSchema)
                     throw new NotSupportedException($"Unsupported Casino account schema {data.SchemaVersion}.");
-                return data != null && data.SchemaVersion == AccountData.CurrentSchema && data.IsValid() ? data : null;
+                return data != null && data.Upgrade() && data.IsValid() ? data : null;
             }
             catch (Exception exception) when (exception is FileNotFoundException || exception is DirectoryNotFoundException)
             {
