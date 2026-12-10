@@ -235,6 +235,9 @@ namespace Casino
         private readonly PartyMotionKind kind;
         private readonly float duration;
         private readonly string effectOverride;
+        private readonly PartyProp? prop;
+        private readonly float arcHeight;
+        private readonly float arcDrift;
         private double start;
         private double current;
         private bool started;
@@ -242,14 +245,20 @@ namespace Casino
         private IVisualElementScheduledItem repaintTick;
 
         internal bool IsFinished => finished;
+        internal string SourceIdentity { get; }
 
-        internal PartyMotion(Vector2 from, Vector2 target, PartyMotionKind kind, float duration, string effectOverride = null)
+        internal PartyMotion(Vector2 from, Vector2 target, PartyMotionKind kind, float duration, string effectOverride = null,
+            PartyProp? prop = null, string sourceIdentity = null, float arcHeight = 68, float arcDrift = 0)
         {
             this.from = from;
             to = target;
             this.kind = kind;
             this.duration = Mathf.Max(0.25f, duration);
             this.effectOverride = string.IsNullOrEmpty(effectOverride) ? null : NormalizeEffect(effectOverride);
+            this.prop = prop;
+            this.arcHeight = arcHeight;
+            this.arcDrift = arcDrift;
+            SourceIdentity = sourceIdentity;
             AddToClassList("party-effects");
             pickingMode = PickingMode.Ignore;
             generateVisualContent += Paint;
@@ -291,17 +300,37 @@ namespace Casino
 
         private void Paint(MeshGenerationContext context)
         {
+            if (CasinoTableThemeStyle.CompactAnimations)
+                return;
             double elapsed = started ? Math.Max(0, Math.Max(current, Time.realtimeSinceStartupAsDouble) - start) : 0;
             float age = (float)elapsed;
             float flight = Mathf.Clamp01(age / .55f);
             float impact = Mathf.Clamp01((age - .55f) / Math.Max(0.05f, duration - .55f));
-            Vector2 point = Vector2.Lerp(from, to, flight) - Vector2.up * (Mathf.Sin(flight * Mathf.PI) * 68);
+            Vector2 point = Vector2.Lerp(from, to, flight) + new Vector2(arcDrift, -arcHeight) * Mathf.Sin(flight * Mathf.PI);
             Painter2D pen = context.painter2D;
             Color gold = PartyInk.Gold;
             Color water = PartyInk.Water;
             Color cream = PartyInk.Cream;
             string activeEffect = effectOverride ?? equippedEffectId;
             bool isProp = kind <= PartyMotionKind.Fan;
+
+            if (prop is PartyProp item)
+            {
+                float fade = 1 - impact;
+                PaintPremiumOverlay(pen, from, to, point, flight, impact, activeEffect, isProp: true);
+                if (flight < 1)
+                {
+                    PartyInk.Oval(pen, point + (from - to).normalized * 21, 3.4f, 3.4f, gold);
+                    PartyPropGraphic.Paint(pen, item, point, 32);
+                }
+                else
+                {
+                    Color color = PartyPropGraphic.ImpactColor(item);
+                    color.a *= fade;
+                    Burst(pen, point, color, impact, item >= PartyProp.ChampagneTower ? 16 : 7, 42);
+                }
+                return;
+            }
 
             if (isProp)
                 PaintPremiumOverlay(pen, from, to, point, flight, impact, activeEffect, isProp: true);

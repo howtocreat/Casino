@@ -296,10 +296,17 @@ namespace Casino
                     evt.StopImmediatePropagation();
                 return;
             }
-            if (evt.keyCode == KeyCode.T && client != null && displayed != null && chatDrawerWrap != null)
+            if (client == null || displayed == null)
+                return;
+            if (evt.keyCode == KeyCode.T && chatDrawerWrap != null)
             {
                 SetChatDrawerOpen(!chatDrawerOpen);
                 evt.StopImmediatePropagation();
+            }
+            else if (inspectedSeat < 0 && !replayOpen && HandlePartyShortcut(evt.keyCode))
+            {
+                evt.StopImmediatePropagation();
+                root.panel?.focusController?.IgnoreEvent(evt);
             }
         }
 

@@ -401,6 +401,7 @@ namespace Casino
                 [CosmeticCategory.CardBack] = controller.EquippedCosmetic(CosmeticCategory.CardBack),
                 [CosmeticCategory.TableTheme] = controller.EquippedCosmetic(CosmeticCategory.TableTheme),
                 [CosmeticCategory.AvatarFrame] = controller.EquippedCosmetic(CosmeticCategory.AvatarFrame),
+                [CosmeticCategory.ChipStyle] = controller.EquippedCosmetic(CosmeticCategory.ChipStyle),
                 [CosmeticCategory.PartyEffect] = controller.EquippedCosmetic(CosmeticCategory.PartyEffect)
             };
             byte[] avatarPng = profile.CustomAvatar
@@ -416,6 +417,8 @@ namespace Casino
             client.Social += EnqueueSocial;
             client.Chat += OnPartyChat;
             client.AvatarReceived += OnPartyAvatarReceived;
+            client.CosmeticsChanged += RefreshSeatCosmetics;
+            client.PropReceipt += OnPropReceipt;
             nextSocialAt = 0;
             nextChatAt = 0;
             Application.runInBackground = true;
@@ -498,11 +501,13 @@ namespace Casino
                 CardBackId = controller.EquippedCosmetic(CosmeticCategory.CardBack),
                 TableThemeId = controller.EquippedCosmetic(CosmeticCategory.TableTheme),
                 AvatarFrameId = controller.EquippedCosmetic(CosmeticCategory.AvatarFrame),
+                ChipStyleId = controller.EquippedCosmetic(CosmeticCategory.ChipStyle),
                 PartyEffectId = controller.EquippedCosmetic(CosmeticCategory.PartyEffect)
             };
             PartyCard current = state.Seats[state.Me].Profile;
             if (cosmetics.CardBackId != current.CardBackId || cosmetics.TableThemeId != current.TableThemeId ||
-                cosmetics.AvatarFrameId != current.AvatarFrameId || cosmetics.PartyEffectId != current.PartyEffectId)
+                cosmetics.AvatarFrameId != current.AvatarFrameId || cosmetics.PartyEffectId != current.PartyEffectId ||
+                cosmetics.ChipStyleId != current.ChipStyleId)
                 client.UpdateCosmetics(cosmetics);
         }
 

@@ -143,6 +143,31 @@ internal static partial class RuleTests
         Require(events.Select(social => social.Count).SequenceEqual(new[] { 10, 1, 10 }) && !guest.Closed,
             "A permanent unlock was depleted or batch sending no longer works.");
 
+        const PartyProp tower = PartyProp.ChampagneTower;
+        const string towerId = "prop-champagne-tower";
+        var receipts = new List<(int Id, string Error)>();
+        guest.PropReceipt += (id, error) => receipts.Add((id, error));
+        WithAccount((directory, ledger) =>
+        {
+            Require(ledger.SimulateRecharge(JincanShop.Packs[0].Id) == AccountResultCode.Success, "Could not initialize the prop wallet.");
+            WriteAccountBalance(ledger, 51);
+            Require(ledger.PayForPartyProp(tower, 2) == AccountResultCode.UnknownProp &&
+                ledger.PayForPartyProp(tower, 10) == AccountResultCode.Success && ledger.Read().JincanBalance == 1 &&
+                ledger.PayForPartyProp(tower, 1) == AccountResultCode.InsufficientJincan,
+                "The ten-shot consumable did not charge atomically or reject an invalid count or insufficient balance.");
+            guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)tower, Count = 10, ItemId = towerId, PropRequestId = 1 });
+            room.Pump(6);
+            guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)tower, Count = 10, ItemId = towerId, PropRequestId = 2 });
+            room.Pump(6);
+            Require(events.Count == 4 && events[^1].Count == 10 && events[^1].Value == (int)tower &&
+                receipts.Count == 2 && receipts[0] == (1, null) && receipts[1].Id == 2 && receipts[1].Error != null,
+                "A remote client did not receive distinct success and rejection receipts for its paid batch.");
+            SendGuest(1, "prop-fireworks", (int)tower, time: 8);
+            Require(events.Count == 4 &&
+                ledger.PayForPartyProp(tower, 10, refund: true) == AccountResultCode.Success && ledger.Read().JincanBalance == 51,
+                "A mismatched catalog prop was accepted or a rejected purchase could not be refunded.");
+        });
+
         void SendGuest(int count, string id = null, int value = (int)PartyProp.Flowers, double time = 0)
         {
             guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = value, Count = count, ItemId = id });
@@ -167,14 +192,14 @@ internal static partial class RuleTests
             Cosmetics = new PartyCosmetics
             {
                 CardBackId = "card-back-lotus", TableThemeId = "table-jade-teahouse",
-                AvatarFrameId = "frame-pearl", PartyEffectId = "party-effect-dragon"
+                AvatarFrameId = "frame-pearl", PartyEffectId = "party-effect-dragon", ChipStyleId = "chips-jade"
             }
         });
         room.Pump();
         Require(broadcasts.Select(entry => entry.Client).SequenceEqual(recipients) &&
-            broadcasts.All(entry => entry.Seat == 1 && entry.Cosmetics.AvatarFrameId == "frame-pearl") &&
+            broadcasts.All(entry => entry.Seat == 1 && entry.Cosmetics.AvatarFrameId == "frame-pearl" && entry.Cosmetics.ChipStyleId == "chips-jade") &&
             recipients.All(client => client.Snapshot.Seats[1].Profile is { Nickname: "P1", CardBackId: "card-back-lotus",
-                TableThemeId: "table-jade-teahouse", PartyEffectId: "party-effect-dragon" }) &&
+                TableThemeId: "table-jade-teahouse", PartyEffectId: "party-effect-dragon", ChipStyleId: "chips-jade" }) &&
             owner.Snapshot.Seats[0].Profile.CardBackId == null, "Runtime cosmetics did not reach the room or trusted a forged sender.");
 
         guest.UpdateCosmetics(new PartyCosmetics { CardBackId = "frame-pearl", TableThemeId = "table-green-felt" });

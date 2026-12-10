@@ -10,6 +10,14 @@ Development snapshot, 10 December 2026. Open the source in Unity 6000.6.9f1 and 
 - The shop and Collection Hall share full-size vector previews. Direct-sale items switch their purchase button to **立即穿戴** after payment. Quick recharge issues a simulated **USD 0.00** receipt. The Treasure Pavilion shows both pity meters, the legendary wish, Starlight balance and redemptions, odds, the latest 50 pulls, and up to ten draws per batch. Reduced-animation mode reveals results immediately.
 - On Windows with .NET SDK 11.0.100 and Unity 6000.6.9f1, `Tools/TestCore.ps1` passed all 48 suites and `Tools/TestFloor.ps1` passed all 13 suites from the physical worktree path. The scripts covered live privacy updates on loopback, chip undo, the focus chart and patron controls, quick recharge, and the Treasure control layout structure. Desktop visual checks at 1280×720 and 1920×1080 and a physical LAN session remain pending.
 
+## Phase 5 LAN UI
+
+- Player cards group 12 vector props by free use, permanent purchase, and per-use price. Single shots and ten-shot batches share the sender's equipped flight trail. The room-scoped mute suppresses the batch's visuals, sound, and chat announcement for the recipient who set it. Reduced animations show a single instant badge.
+- The standings chart tracks stacks from the starting buy-in through every settled hand and extension. Hover or click to inspect a hand, with markers for the champion's peak and each elimination.
+- The table shows the local player's made hand, lifts the exact five showdown cards, and includes all-in feedback and a last-hand replay. Live cosmetic updates cover card backs, chip styles, avatar frames, and trails. The preparation room has a copyable direct address, and late spectators keep the social features and global overlays.
+- Catalog interaction purchases use the sending client's local `account.json` in the trusted LAN. Permanent purchases reuse existing prop ownership. A host rejection refunds a per-use debit. If the connection closes before a receipt, the debit is retained because delivery may already have occurred.
+- On Windows x64 with .NET SDK 11.0.100 and Unity 6000.6.9f1, `Tools/TestCore.ps1` passed all 48 suites and `Tools/TestFloor.ps1` passed all 13 suites. The two target resolutions, desktop keyboard and clipboard behavior, and live two-client visuals and audio still need interactive verification.
+
 ## Wave 1 integration
 
 - The shared top bar opens profile, shop, collection, honors, and settings pages in one overlay. The merged shell retains LAN cosmetic updates and recording of solo rounds to each profile.

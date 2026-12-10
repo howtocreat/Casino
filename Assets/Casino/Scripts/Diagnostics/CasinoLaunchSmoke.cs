@@ -214,11 +214,13 @@ namespace Casino
                 "The host's settings did not reach both clients.");
             bool flowers = false;
             bool egg = false;
+            bool coffee = false;
             bool phrase = false;
             client.Social += evt =>
             {
                 flowers |= !evt.Phrase && evt.Value == (int)PartyProp.Flowers && evt.From == 0 && evt.Target == 1;
                 egg |= !evt.Phrase && evt.Value == (int)PartyProp.Egg && evt.From == 1 && evt.Target == 0;
+                coffee |= !evt.Phrase && evt.Value == (int)PartyProp.Coffee && evt.From == 1 && evt.Target == 0;
                 phrase |= evt.Phrase && evt.Value == 2 && evt.From == 1;
             };
             Click("party-ready");
@@ -304,7 +306,7 @@ namespace Casino
                 Click("party-seat-0");
                 Click("party-prop-3");
             }
-            yield return Until(() => egg && (!owner || activeMotions.Count > 0 || partyEffects.Query<Label>(className: "party-effect-bubble").ToList().Any(l => l.text.Contains("扔鸡蛋", StringComparison.Ordinal))),
+            yield return Until(() => egg && (!owner || activeMotions.Count > 0 || HasPropBubble("扔鸡蛋")),
                 "The egg prop from the guest was not delivered and rendered on both players.");
             if (owner)
             {
@@ -385,17 +387,16 @@ namespace Casino
                         settled.Standings.Length == 2, "Settlement ledger or first-match medal was missing.");
                     if (owner)
                     {
-                        yield return Until(() => HasPropBubble("敬香槟") && controller.Audio.LastCue == CasinoSoundCue.PartyChampagne,
+                        yield return Until(() => HasPropBubble("送鲜花") && controller.Audio.LastCue == CasinoSoundCue.PartyFlowers,
                             "The guest prop did not render and dispatch sound on the host standings.");
                         Click("party-seat-1");
                         Click("party-mute-player-effects");
                         Click("party-card-close");
-                        yield return Until(() => HasPropBubble("送热咖啡", muted: true),
-                            "The muted guest's standings prop was not recognized as muted.");
+                        yield return Until(() => coffee, "The muted guest's prop did not reach the host.");
                         yield return new WaitForSecondsRealtime(.55f);
                         RequireSmoke(controller.Audio.LastCue != CasinoSoundCue.PartyCoffee &&
-                            !scheduledPartySounds.Any(sound => sound.Cue == CasinoSoundCue.PartyCoffee),
-                            "A muted prop still dispatched sound on the host.");
+                            !combos.Any(combo => combo.Social.Value == (int)PartyProp.Coffee) && !HasPropBubble("热咖啡"),
+                            "A muted prop still produced feedback on the host.");
                         Click("party-seat-1");
                         Click("party-mute-player-effects");
                         Click("party-card-close");
@@ -407,7 +408,7 @@ namespace Casino
                     {
                         yield return Until(() => now >= nextSocialAt + .1, "The guest could not send a standings prop.");
                         Click("party-seat-0");
-                        Click("party-prop-2");
+                        Click("party-prop-0");
                         yield return Until(() => now >= nextSocialAt + .2, "The guest could not send the next standings prop.");
                         Click("party-seat-0");
                         Click("party-prop-1");
@@ -559,8 +560,8 @@ namespace Casino
                 $"The {viewName} and inspector overlap or clip horizontally at {Screen.width} × {Screen.height}.");
         }
 
-        private bool HasPropBubble(string text, bool muted = false) =>
-            partyEffects.Query<Label>(className: muted ? "party-effect-muted" : "party-effect-bubble").ToList()
+        private bool HasPropBubble(string text) =>
+            partyEffects.Query<Label>(className: "party-impact-badge").ToList()
                 .Any(label => label.text.Contains(text, StringComparison.Ordinal));
 
         private static IEnumerator CaptureSmoke(string name)

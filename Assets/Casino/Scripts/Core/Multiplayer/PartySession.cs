@@ -35,6 +35,7 @@ namespace Casino
         public PartyCosmetics Cosmetics;
         public string ReconnectToken;
         public int HistoryCount;
+        public int PropRequestId;
 
         [OnDeserializing]
         private void RequireCountOnWire(StreamingContext context) => Count = 0;
@@ -55,6 +56,7 @@ namespace Casino
         public int Seat;
         public int Match;
         public ChipHistoryPoint[] Points;
+        public int PropRequestId;
 
         [OnDeserializing]
         private void RequireProtocolOnWire(StreamingContext context) => Protocol = 0;
@@ -252,9 +254,13 @@ namespace Casino
             }
             if (message.Kind == PartyMessageKind.Prop || message.Kind == PartyMessageKind.Phrase)
             {
-                if (!server.Interact(peer, message.Kind == PartyMessageKind.Phrase, message.Action, message.Seat, now,
-                    message.Count, message.ItemId))
-                    RejectAction(peer, "互动发送失败。请检查道具、数量、目标及发送间隔。");
+                bool accepted = server.Interact(peer, message.Kind == PartyMessageKind.Phrase, message.Action, message.Seat,
+                    now, message.Count, message.ItemId);
+                const string error = "互动发送失败。请检查道具、数量、目标及发送间隔。";
+                if (message.Kind == PartyMessageKind.Prop && message.PropRequestId > 0)
+                    transport.Send(peer, new PartyReply { Kind = PartyMessageKind.Prop, PropRequestId = message.PropRequestId, Error = accepted ? null : error });
+                else if (!accepted)
+                    RejectAction(peer, error);
                 return false;
             }
             bool changed = message.Kind switch
@@ -389,6 +395,7 @@ namespace Casino
         internal event Action<string, byte[]> AvatarReceived;
         internal event Action<PartyHonorProgress> Honor;
         internal event Action<int, PartyCosmetics> CosmeticsChanged;
+        internal event Action<int, string> PropReceipt;
 
         internal PartyClient(IMultiplayerTransport transport, PartyProfile profile, string ownerKey = null,
             IReadOnlyDictionary<CosmeticCategory, string> equipped = null, byte[] avatarPng = null, string reconnectToken = null)
@@ -495,7 +502,13 @@ namespace Casino
                         else if (message.Kind == PartyMessageKind.Chat)
                             Chat?.Invoke(message.Chat);
                         else if (message.Kind == PartyMessageKind.CosmeticUpdate)
+                        {
+                            if (Snapshot?.Seats[message.Seat].Profile is PartyCard updatedCard)
+                                message.Cosmetics.Apply(updatedCard);
                             CosmeticsChanged?.Invoke(message.Seat, message.Cosmetics);
+                        }
+                        else if (message.Kind == PartyMessageKind.Prop)
+                            PropReceipt?.Invoke(message.PropRequestId, message.Error);
                         else if (message.Kind == PartyMessageKind.ChipHistory)
                             ReadHistory(message);
                         else if (message.Kind == PartyMessageKind.Error)
@@ -591,6 +604,7 @@ namespace Casino
             PartyMessageKind.HandResult => message.Record != null && !string.IsNullOrEmpty(message.Record.Id) &&
                 PartyWire.ValidCards(message.Record.Hole, 2, 2) && PartyWire.ValidCards(message.Record.Board, 0, 5),
             PartyMessageKind.Social => message.Social?.IsValid == true,
+            PartyMessageKind.Prop => message.PropRequestId > 0 && (message.Error == null || message.Error.Length <= 120),
             PartyMessageKind.CosmeticUpdate => message.Cosmetics?.IsValid == true &&
                 message.Seat >= 0 && message.Seat < HoldemPartyServer.MaxMembers,
             PartyMessageKind.ChipHistory => ValidHistory(message),

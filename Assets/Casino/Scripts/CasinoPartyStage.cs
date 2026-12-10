@@ -38,7 +38,7 @@ namespace Casino
             internal VectorPlayingCard Tile;
         }
 
-        private enum ChatEntryKind { Player, Phrase, System }
+        private enum ChatEntryKind { Player, Phrase, System, Interaction }
 
         private sealed class ChatFeedEntry
         {
@@ -55,8 +55,6 @@ namespace Casino
         private readonly List<Action> tableEffects = new List<Action>();
         private readonly List<PartyMotion> activeMotions = new List<PartyMotion>();
         private readonly List<ActiveBubble> activeBubbles = new List<ActiveBubble>();
-        private readonly List<(double At, CasinoSoundCue Cue, string Identity)> scheduledPartySounds =
-            new List<(double, CasinoSoundCue, string)>();
         private readonly Dictionary<int, Vector2> cachedSeatAnchors = new Dictionary<int, Vector2>();
         private readonly HashSet<string> mutedEffectPlayers = new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, CardFlipSpec> cardFlipSpecs = new Dictionary<string, CardFlipSpec>(StringComparer.Ordinal);
@@ -115,10 +113,7 @@ namespace Casino
             playerDetails.RegisterCallback<PointerDownEvent>(evt =>
             {
                 if (evt.target == playerDetails)
-                {
-                    inspectedSeat = -1;
-                    RefreshDetails();
-                }
+                    CloseDetails();
             });
             menuRoot.Add(playerDetails);
 
@@ -126,6 +121,7 @@ namespace Casino
 
             partyEffects = Box("party-effects");
             partyEffects.pickingMode = PickingMode.Ignore;
+            partyEffects.RegisterCallback<DetachFromPanelEvent>(_ => ClearPartyCombos());
             menuRoot.Add(partyEffects);
             chipHint = Label(string.Empty, "party-effect-bubble party-chip-hint");
             chipHint.style.display = DisplayStyle.None;
@@ -145,7 +141,7 @@ namespace Casino
             tableEffects.Clear();
             activeMotions.Clear();
             activeBubbles.Clear();
-            scheduledPartySounds.Clear();
+            ClearPartyCombos();
             backgroundProp = null;
             pendingChatBubbles.Clear();
         }
@@ -402,6 +398,14 @@ namespace Casino
         private VisualElement BuildChatEntryElement(ChatFeedEntry entry)
         {
             var row = Box("party-chat-item");
+            if (entry.Kind == ChatEntryKind.Interaction)
+            {
+                row.AddToClassList("party-chat-item-interaction");
+                var announcement = Label(entry.Text, "party-chat-interaction-line party-ellipsis");
+                announcement.tooltip = entry.Text;
+                row.Add(announcement);
+                return row;
+            }
             row.EnableInClassList("party-chat-item-system", entry.Kind == ChatEntryKind.System);
             row.EnableInClassList("party-chat-item-phrase", entry.Kind == ChatEntryKind.Phrase);
             row.EnableInClassList("party-chat-item-self", entry.IsSelf);
@@ -511,7 +515,10 @@ namespace Casino
             if (key == null)
                 return;
             if (muted)
+            {
                 mutedEffectPlayers.Add(key);
+                CancelPartyCombo(key);
+            }
             else
                 mutedEffectPlayers.Remove(key);
         }
@@ -717,6 +724,15 @@ namespace Casino
             var scroll = Box("party-ledger");
             scroll.Add(Label("本场雅局荣耀结算榜", "party-section-title"));
             scroll.Add(Label($"已结算 {state.Hand:N0} 局", "party-muted"));
+            if (state.ChipHistory?.Count > 0)
+            {
+                if (standingsMatch != state.Match)
+                {
+                    standingsMatch = state.Match;
+                    selectedHistoryHand = -1;
+                }
+                scroll.Add(new PartyStandingsGraph(state, selectedHistoryHand, hand => selectedHistoryHand = hand));
+            }
             var columns = Box("party-row party-ledger-row party-ledger-columns");
             columns.Add(Label("名次", "party-ledger-rank"));
             columns.Add(Label("玩家", "party-ledger-name"));
@@ -734,7 +750,7 @@ namespace Casino
                 line.Add(Label(rank, "party-ledger-rank"));
                 var identity = Box("party-row party-ledger-name");
                 identity.Add(Avatar(seat.Profile));
-                identity.Add(Label(seat.Profile.Nickname, "party-name party-wrap"));
+                identity.Add(Label(seat.Profile.Nickname, "party-name party-ellipsis"));
                 line.Add(identity);
                 line.Add(Label(result.Stack.ToString("N0"), "party-ledger-total"));
                 var net = Label(Signed(result.Net), "party-ledger-net");
@@ -806,7 +822,7 @@ namespace Casino
                 });
         }
 
-        private void SendInteraction(bool phrase, int value, int target)
+        private void SendPhrase(int value)
         {
             if (now < nextSocialAt)
             {
@@ -815,17 +831,7 @@ namespace Casino
             }
             nextSocialAt = now + PartySocial.Cooldown;
             SetStatus(null);
-            string effect = controller.EquippedCosmetic(CosmeticCategory.PartyEffect);
-            client.Send(new PartyMessage
-            {
-                Kind = phrase ? PartyMessageKind.Phrase : PartyMessageKind.Prop, Action = value, Seat = target,
-                ItemId = !phrase && host != null && PartySocial.IsPermanent(effect) && controller.OwnsCosmetic(effect) ? effect : null
-            });
-            if (!phrase)
-            {
-                inspectedSeat = -1;
-                RefreshDetails();
-            }
+            client.Send(new PartyMessage { Kind = PartyMessageKind.Phrase, Action = value, Seat = -1 });
         }
 
         private void QueueTableEffects(PartySnapshot previous, PartySnapshot state)
@@ -847,6 +853,12 @@ namespace Casino
             bool chipSound = false;
             foreach (PartySeatView seat in state.Seats)
             {
+                if (seat.AllIn && sameMatch &&
+                    (previous.Hand != state.Hand || !previous.Seats[seat.Seat].AllIn))
+                {
+                    int target = seat.Seat;
+                    tableEffects.Add(() => PulseAllIn(target));
+                }
                 if (seat.ChangedChips && newAction)
                 {
                     chipSound = true;
@@ -858,7 +870,7 @@ namespace Casino
                     chipSound = true;
                     int targetSeat = seat.Seat;
                     long award = seat.Award;
-                    string effectId = IsPlayerEffectsMuted(seat) ? "party-effect-standard" : seat.Profile?.PartyEffectId;
+                    string effectId = PartyMotion.NormalizeEffect(IsPlayerEffectsMuted(seat) ? null : seat.Profile?.PartyEffectId);
                     tableEffects.Add(() => ShowChipEffect(targetSeat, true, "+" + award.ToString("N0"), effectId));
                 }
             }
@@ -923,12 +935,15 @@ namespace Casino
 
             CaptureLiveAnchors();
             UpdateCardFlips();
+            UpdatePartyCombos();
 
             // Advance active flying prop / chip motions deterministically (immune to background tab stalls)
             for (int i = activeMotions.Count - 1; i >= 0; i--)
             {
                 PartyMotion motion = activeMotions[i];
-                if (motion == null || motion.IsFinished || motion.Advance(now))
+                if (controller.CompactAnimations)
+                    motion?.RemoveFromHierarchy();
+                if (controller.CompactAnimations || motion == null || motion.IsFinished || motion.Advance(now))
                     activeMotions.RemoveAt(i);
             }
 
@@ -947,23 +962,14 @@ namespace Casino
                     bubble.Element.RemoveFromHierarchy();
                     activeBubbles.RemoveAt(i);
                 }
+                else if (controller.CompactAnimations)
+                    bubble.Element.style.opacity = 1;
                 else if (!bubble.Compact)
                 {
                     bubble.Element.style.opacity = Mathf.Clamp01(Mathf.Min(age / .16f, (bubble.Duration - age) / .25f));
                 }
             }
 
-            // Fire scheduled delayed prop impact sounds reliably (never lost on element detach or alt-tab)
-            for (int i = scheduledPartySounds.Count - 1; i >= 0; i--)
-            {
-                if (now >= scheduledPartySounds[i].At)
-                {
-                    var item = scheduledPartySounds[i];
-                    scheduledPartySounds.RemoveAt(i);
-                    if (!mutedEffectPlayers.Contains(item.Identity))
-                        controller.Audio.PlayParty(item.Cue, .8f);
-                }
-            }
 
             if (chatDrawerOpen && chatSendBtn?.enabledSelf == false)
                 UpdateChatHint();
@@ -1070,33 +1076,9 @@ namespace Casino
                 return;
             }
 
-            Vector2 from = Anchor(social.From);
-            Vector2 target = Anchor(social.Target);
-            bool blocked = IsPlayerEffectsMuted(sender);
-            if (blocked)
-            {
-                // Silent minimal text notice only: no animation, no sound, no impact on other players.
-                FloatLabel(Label($"[已屏蔽] {sender.Profile.Nickname} · {PartySocial.Props[social.Value]}",
-                    "party-effect-bubble party-effect-muted"), target, 1.8f);
+            if (IsPlayerEffectsMuted(sender))
                 return;
-            }
-
-            bool animate = !controller.CompactAnimations;
-            string identity = MuteKeyFor(sender);
-            float duration = social.Value == (int)PartyProp.Egg ? 3.05f : 1.7f;
-            if (!focused && social.Target == displayed.Me)
-                backgroundProp = (social, identity, now + (animate ? Math.Max(2.5, duration) : 2.5));
-            if (animate)
-            {
-                LaunchEffect(new PartyMotion(from, target, (PartyMotionKind)social.Value, duration, social.ItemId));
-            }
-            var cue = (CasinoSoundCue)((int)CasinoSoundCue.PartyFlowers + social.Value);
-            if (animate)
-                scheduledPartySounds.Add((now + 0.48, cue, identity));
-            else
-                controller.Audio.PlayParty(cue, .8f);
-            string quantity = social.Count > 1 ? $" ×{social.Count}" : string.Empty;
-            FloatLabel(Label(sender.Profile.Nickname + " · " + PartySocial.Props[social.Value] + quantity, "party-effect-bubble"), target, 2.5f);
+            StartPartyCombo(social, sender, focused);
         }
 
         private Vector2 Anchor(int seat)
