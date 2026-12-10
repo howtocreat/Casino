@@ -12,6 +12,7 @@
     <Compile Include="../../Assets/Casino/Scripts/Core/**/*.cs" />
     <Compile Include="RuleTests.cs" />
     <Compile Include="MultiplayerTests.cs" />
+    <Compile Include="PartyV5Tests.cs" />
     <Compile Include="EconomyTests.cs" />
   </ItemGroup>
 </Project>

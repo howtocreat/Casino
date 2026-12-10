@@ -4,7 +4,7 @@ Version notes are listed newest first. Archive filenames refer to local files. T
 
 The project-root portable executable contains the most recent locally packaged player. See the [download section](../README.md#download-and-play) for the Windows package linked by the project.
 
-- [3.1.0 Phase 1](3.1.0/README.md) improves LAN text inputs, resolves Collection Hall BGM audition behavior, moves four-color card faces fully to the cosmetic loadout, and retires the in-game rules guide.
+- [3.1.0 development](3.1.0/README.md) adds private-by-default solo careers and PartyWire v5 core support alongside the Phase 1 LAN input and Collection Hall updates.
 - [3.0.0](3.0.0/README.md) consolidates the shared menu, JinCan account, Collection Hall, solo floor, and LAN protocol v4. The release notes record fixes, test evidence, and the local archive checksums.
 - [2.6.1](2.6.1/README.md) completes Phase 4B: fixes host-side interactive effect visibility across phase switches and loopback/background return, adds per-player effect muting in name cards, exposes host next-hand cadence (`5s`/`8s`/`Manual`) and all-player `BetweenHands` confirmation with seat badges, adds 2D pseudo-3D card flip animations, synchronizes Phase 2 cosmetics (card backs, legendary felts, chips, 4-color deck, luminous frames, Golden Dragon & Champagne Rain effects) and remote `AvatarBlob` custom avatars, and adds a collapsible right-side LAN chat drawer with seat bubbles. Local archives `2.6.1/Casino-2.6.1-Windows-x64.exe` and `2.6.1/Casino-2.6.1-source.zip`.
 - [2.6.0](2.6.0/README.md) implements Phase 4A with LAN protocol v4, timed or unanimous next-hand dealing, free-text chat, and cached avatar transfers and cosmetic IDs. Local source archive `2.6.0/Casino-2.6.0-source.zip`.

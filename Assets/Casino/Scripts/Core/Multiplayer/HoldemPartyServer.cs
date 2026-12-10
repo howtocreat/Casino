@@ -9,6 +9,7 @@ namespace Casino
     internal sealed class HoldemPartyServer
     {
         internal const int MaxPlayers = 8;
+        internal const int MaxMembers = 16;
 
         private sealed class Player
         {
@@ -22,6 +23,9 @@ namespace Casino
             internal long[] Chips;
             internal PartyVote Vote;
             internal bool WatchingOnly;
+            internal bool Spectator;
+            internal string ReconnectToken = Guid.NewGuid().ToString("N");
+            internal readonly Dictionary<string, int> InteractionItems = new Dictionary<string, int>(StringComparer.Ordinal);
             internal double NextSocialAt;
             internal double NextChatAt;
             internal int Interactions;
@@ -31,11 +35,16 @@ namespace Casino
             internal bool WasShort;
         }
 
-        private readonly Player[] players = new Player[MaxPlayers];
+        private readonly Player[] players = new Player[MaxMembers];
         private readonly byte[] effectIdentityKey = Guid.NewGuid().ToByteArray();
         private readonly Dictionary<string, PartyAvatarBlob> avatars = new Dictionary<string, PartyAvatarBlob>();
         private readonly Random random;
         private readonly Func<DateTimeOffset> utcNow;
+        private readonly Func<string, bool> hostOwnsCosmetic;
+        private readonly List<ChipHistoryPoint> chipHistory = new List<ChipHistoryPoint>();
+        private readonly Queue<PartySocialEvent> socialHistory = new Queue<PartySocialEvent>();
+        private readonly Queue<PartyChatEvent> chatHistory = new Queue<PartyChatEvent>();
+        private PartyHandReplay previousHand;
         private HoldemRound round;
         private int[] atTable = Array.Empty<int>();
         private long[] potChips;
@@ -63,10 +72,11 @@ namespace Casino
         internal event Action<PartyChatEvent> Chat;
         internal event Action<int, PartyHonorProgress> Honor;
 
-        internal HoldemPartyServer(Random random = null, Func<DateTimeOffset> utcNow = null)
+        internal HoldemPartyServer(Random random = null, Func<DateTimeOffset> utcNow = null, Func<string, bool> hostOwnsCosmetic = null)
         {
             this.random = random ?? new ShuffleRandom();
             this.utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
+            this.hostOwnsCosmetic = hostOwnsCosmetic;
         }
 
         private sealed class ShuffleRandom : Random
@@ -74,14 +84,36 @@ namespace Casino
             public override int Next(int maxValue) => RandomNumberGenerator.GetInt32(maxValue);
         }
 
-        internal bool Join(int peer, PartyCard supplied, bool host)
+        internal bool Join(int peer, PartyCard supplied, bool host, string reconnectToken = null)
         {
             PartyCard profile = PartyCard.Sanitize(supplied);
-            if (Phase != PartyPhase.Waiting || profile == null || peer <= 0 || host != (players[0] == null) ||
-                players.Any(player => player != null && (player.Peer == peer || player.Profile.PlayerId == profile.PlayerId)))
+            if (profile == null || peer <= 0 || players.Any(player => player?.Peer == peer))
                 return false;
 
-            int seat = Array.FindIndex(players, player => player == null);
+            Player returning = players.FirstOrDefault(player => player?.Profile.PlayerId == profile.PlayerId);
+            if (returning != null)
+            {
+                if (returning.Connected || returning.ReconnectToken != reconnectToken)
+                    return false;
+                if (returning.Peer == hostPeer)
+                    hostPeer = peer;
+                returning.Peer = peer;
+                returning.Connected = true;
+                returning.PendingAvatarHash = profile.AvatarHash;
+                returning.Profile.Career = profile.PublicStats ? returning.Profile.Career ?? profile.Career : null;
+                returning.Profile.PublicStats = profile.PublicStats;
+                returning.Profile.SoloCareer = profile.SoloCareer;
+                returning.Profile.PublicSoloStats = profile.PublicSoloStats;
+                return true;
+            }
+
+            if (host != (players[0] == null))
+                return false;
+
+            bool spectator = Phase != PartyPhase.Waiting;
+            int seat = spectator
+                ? Array.FindIndex(players, MaxPlayers, MaxMembers - MaxPlayers, player => player == null)
+                : Array.FindIndex(players, 0, MaxPlayers, player => player == null);
             if (seat < 0)
                 return false;
 
@@ -91,7 +123,7 @@ namespace Casino
                 byte[] hash = hmac.ComputeHash(Encoding.ASCII.GetBytes(profile.PlayerId));
                 profile.EffectIdentity = new Guid(hash.AsSpan(0, 16)).ToString("N");
             }
-            players[seat] = new Player { Peer = peer, Profile = profile, PendingAvatarHash = profile.AvatarHash };
+            players[seat] = new Player { Peer = peer, Profile = profile, PendingAvatarHash = profile.AvatarHash, Spectator = spectator };
             profile.AvatarHash = null;
             if (host)
                 hostPeer = peer;
@@ -101,7 +133,7 @@ namespace Casino
         internal bool SetReady(int peer, bool ready)
         {
             int seat = SeatFor(peer);
-            if (Phase != PartyPhase.Waiting || seat < 0)
+            if (Phase != PartyPhase.Waiting || seat < 0 || players[seat].Spectator)
                 return false;
             players[seat].Ready = ready;
             return true;
@@ -120,11 +152,13 @@ namespace Casino
 
         internal int Kick(int peer, int seat)
         {
-            if (peer != hostPeer || Phase != PartyPhase.Waiting || seat <= 0 || seat >= MaxPlayers || players[seat] == null)
+            if (peer != hostPeer || Phase != PartyPhase.Waiting || seat <= 0 || seat >= MaxMembers || players[seat] == null)
                 return 0;
             int removed = players[seat].Peer;
             RemoveAvatar(players[seat]);
             players[seat] = null;
+            socialHistory.Clear();
+            PromoteSpectators();
             return removed;
         }
 
@@ -134,8 +168,13 @@ namespace Casino
             if (seat < 0)
                 return false;
             RemoveAvatar(players[seat]);
-            if (Phase == PartyPhase.Waiting)
+            if (Phase == PartyPhase.Waiting || players[seat].Spectator)
+            {
                 players[seat] = null;
+                socialHistory.Clear();
+                if (Phase == PartyPhase.Waiting)
+                    PromoteSpectators();
+            }
             else
             {
                 players[seat].Connected = false;
@@ -166,7 +205,7 @@ namespace Casino
         {
             if (peer != hostPeer || Phase != PartyPhase.Waiting)
                 return false;
-            Player[] seated = players.Where(player => player != null).ToArray();
+            Player[] seated = players.Where(player => player != null && !player.Spectator).ToArray();
             if (seated.Length < 2 || seated.Any(player => !player.Ready))
                 return false;
 
@@ -180,6 +219,7 @@ namespace Casino
                 player.Interactions = player.Flowers = player.Eggs = player.BestStrength = 0;
                 player.WasShort = player.WatchingOnly = false;
             }
+            CaptureHistory();
             Deal(now);
             return true;
         }
@@ -187,7 +227,8 @@ namespace Casino
         internal bool NextHand(int peer, int currentMatch, int hand, double now)
         {
             int seat = SeatFor(peer);
-            if (seat < 0 || Phase != PartyPhase.BetweenHands || currentMatch != match || hand != Hand || players[seat].NextReady)
+            if (seat < 0 || Phase != PartyPhase.BetweenHands || currentMatch != match || hand != Hand ||
+                players[seat].NextReady || players[seat].Spectator)
                 return false;
             players[seat].NextReady = true;
             TryDealNextHand(now);
@@ -198,7 +239,7 @@ namespace Casino
         {
             if (Phase != PartyPhase.BetweenHands ||
                 ((Settings.NextHandSeconds == 0 || now < nextHandDeadline) &&
-                    players.Any(player => player?.Connected == true && !player.NextReady)))
+                    players.Any(player => player?.Connected == true && !player.Spectator && !player.NextReady)))
                 return false;
             Deal(now);
             return true;
@@ -214,8 +255,9 @@ namespace Casino
 
         internal bool Act(int peer, int currentMatch, int hand, int revision, HoldemAction action, long raiseTo, double now)
         {
-            if (Phase != PartyPhase.Playing || currentMatch != match || hand != Hand || revision != round.Revision ||
-                atTable[round.Turn] != SeatFor(peer) || now >= deadline)
+            int seat = SeatFor(peer);
+            if (seat < 0 || players[seat].Spectator || Phase != PartyPhase.Playing || currentMatch != match || hand != Hand ||
+                revision != round.Revision || atTable[round.Turn] != seat || now >= deadline)
                 return false;
 
             // Keep prior change markers on a rejected action.
@@ -242,16 +284,16 @@ namespace Casino
             return true;
         }
 
-        internal bool Interact(int peer, bool phrase, int value, int target, double now)
+        internal bool Interact(int peer, bool phrase, int value, int target, double now, int count = 1, string itemId = null)
         {
             int seat = SeatFor(peer);
-            if (seat < 0 || value < 0 || value >= (phrase ? PartySocial.Phrases.Length : PartySocial.Props.Length) ||
-                (phrase ? Phase == PartyPhase.Waiting :
-                    target < 0 || target >= MaxPlayers || target == seat || players[target]?.Connected != true))
+            var social = new PartySocialEvent
+                { Phrase = phrase, Value = value, From = seat, Target = phrase ? -1 : target, Count = count, ItemId = itemId };
+            if (!social.IsValid || (phrase ? Phase == PartyPhase.Waiting : players[target]?.Connected != true))
                 return false;
 
             Player sender = players[seat];
-            if (now < sender.NextSocialAt)
+            if (now < sender.NextSocialAt || !SpendInteractionItem(sender, itemId, count))
                 return false;
             sender.NextSocialAt = now + PartySocial.Cooldown;
             if (Phase != PartyPhase.Waiting)
@@ -259,12 +301,57 @@ namespace Casino
                 if (sender.Interactions < int.MaxValue)
                     sender.Interactions++;
                 if (!phrase && value == (int)PartyProp.Flowers && players[target].Flowers < 10)
-                    Grant(players[target], PartyHonor.Flowers, ++players[target].Flowers);
+                    Grant(players[target], PartyHonor.Flowers, players[target].Flowers = Math.Min(10, players[target].Flowers + count));
                 if (!phrase && value == (int)PartyProp.Egg && players[target].Eggs < 10)
-                    Grant(players[target], PartyHonor.Eggs, ++players[target].Eggs);
+                    Grant(players[target], PartyHonor.Eggs, players[target].Eggs = Math.Min(10, players[target].Eggs + count));
             }
-            Social?.Invoke(new PartySocialEvent { Phrase = phrase, Value = value, From = seat, Target = phrase ? -1 : target });
+            Remember(socialHistory, social);
+            Social?.Invoke(social);
             return true;
+        }
+
+        // Only trusted host-side code can grant items. Cards and wire messages carry no inventory.
+        internal bool GrantInteractionItem(int peer, string itemId, int units = 1)
+        {
+            int seat = SeatFor(peer);
+            bool permanent = PartySocial.IsPermanent(itemId);
+            if (seat < 0 || units <= 0 || (permanent ? units != 1 : !PartySocial.IsConsumable(itemId)))
+                return false;
+            Dictionary<string, int> inventory = players[seat].InteractionItems;
+            inventory.TryGetValue(itemId, out int owned);
+            if (!permanent && units > int.MaxValue - owned)
+                return false;
+            inventory[itemId] = permanent ? 1 : owned + units;
+            return true;
+        }
+
+        private bool SpendInteractionItem(Player sender, string itemId, int count)
+        {
+            if (itemId == null)
+                return true;
+            sender.InteractionItems.TryGetValue(itemId, out int owned);
+            if (PartySocial.IsPermanent(itemId))
+                return owned > 0 || (sender.Peer == hostPeer && hostOwnsCosmetic?.Invoke(itemId) == true);
+            if (owned < count)
+                return false;
+            sender.InteractionItems[itemId] = owned - count;
+            return true;
+        }
+
+        internal int UpdateCosmetics(int peer, PartyCosmetics cosmetics)
+        {
+            int seat = SeatFor(peer);
+            if (seat < 0 || cosmetics?.IsValid != true)
+                return -1;
+            cosmetics.Apply(players[seat].Profile);
+            return seat;
+        }
+
+        private static void Remember<T>(Queue<T> feed, T entry)
+        {
+            if (feed.Count == PartySocial.FeedLimit)
+                feed.Dequeue();
+            feed.Enqueue(entry);
         }
 
         internal bool SendChat(int peer, string text, double now)
@@ -285,6 +372,7 @@ namespace Casino
             if (!chat.IsValid)
                 return false;
             sender.NextChatAt = now + PartyChatEvent.Cooldown;
+            Remember(chatHistory, chat);
             Chat?.Invoke(chat);
             return true;
         }
@@ -348,7 +436,8 @@ namespace Casino
 
         internal bool ReturnToRoom(int peer, int currentMatch, int hand)
         {
-            if (SeatFor(peer) < 0 || !IsSettlement(currentMatch, hand))
+            int requester = SeatFor(peer);
+            if (requester < 0 || players[requester].Spectator || !IsSettlement(currentMatch, hand))
                 return false;
 
             for (int seat = 0; seat < players.Length; seat++)
@@ -365,6 +454,10 @@ namespace Casino
             }
             ClearVotes();
             ClearChanges();
+            PromoteSpectators();
+            chipHistory.Clear();
+            socialHistory.Clear();
+            previousHand = null;
             standings = Array.Empty<PartyStanding>();
             round = null;
             atTable = Array.Empty<int>();
@@ -373,6 +466,21 @@ namespace Casino
             TotalStartingChips = 0;
             Phase = PartyPhase.Waiting;
             return true;
+        }
+
+        private void PromoteSpectators()
+        {
+            for (int from = MaxPlayers; from < players.Length; from++)
+            {
+                if (players[from] == null)
+                    continue;
+                int seat = Array.FindIndex(players, 1, MaxPlayers - 1, player => player == null);
+                if (seat < 0)
+                    return;
+                players[seat] = players[from];
+                players[seat].Spectator = false;
+                players[from] = null;
+            }
         }
 
         private bool IsSettlement(int currentMatch, int hand) =>
@@ -427,7 +535,12 @@ namespace Casino
                 Honor?.Invoke(player.Peer, new PartyHonorProgress { Honor = honor, Value = value });
         }
 
-        internal PartySnapshot Snapshot(int peer, double now)
+        internal int HistoryCount => chipHistory.Count;
+        internal int Match => match;
+
+        internal ChipHistoryPoint[] HistoryPage(int from, int count) => chipHistory.GetRange(from, count).ToArray();
+
+        internal PartySnapshot Snapshot(int peer, double now, bool includeChipHistory = true)
         {
             int viewer = SeatFor(peer);
             bool live = Phase == PartyPhase.Playing;
@@ -436,6 +549,7 @@ namespace Casino
             int handsToBlind = Settings.BlindInterval == 0 || Hand == 0 ? 0 :
                 Settings.BlindInterval - (Hand - 1) % Settings.BlindInterval;
             (int nextSmall, int nextBig) = Settings.Blinds((int)Math.Min(int.MaxValue, (long)Hand + handsToBlind));
+            int viewerIndex = Array.IndexOf(atTable, viewer);
             return new PartySnapshot
             {
                 Settings = Settings.Copy(), Phase = Phase, Me = viewer, Hand = Hand, Match = match, PlannedHands = plannedHands,
@@ -446,7 +560,7 @@ namespace Casino
                 BigBlindSeat = round == null ? -1 : atTable[round.BigBlindSeat], SmallBlind = small, BigBlind = big,
                 Street = (int)(round?.Street ?? HoldemStreet.Preflop),
                 Board = round == null ? Array.Empty<int>() : Pack(round.Board), Showdown = round?.Showdown == true,
-                Seats = Enumerable.Range(0, MaxPlayers).Select(seat => SeatView(seat, viewer)).ToArray(),
+                Seats = Enumerable.Range(0, MaxMembers).Select(seat => SeatView(seat, viewer)).ToArray(),
                 Pots = round == null ? Array.Empty<PartyPotView>() : round.Pots
                     .Select(pot => new PartyPotView { Amount = pot.Amount, Winners = pot.WinningSeats.Select(index => atTable[index]).ToArray() }).ToArray(),
                 Pot = round?.Pot ?? 0, ToCall = acting ? round.ToCall : 0, MayRaise = acting && round.CanRaise,
@@ -455,7 +569,11 @@ namespace Casino
                 NextHandCountdown = Phase == PartyPhase.BetweenHands && Settings.NextHandSeconds > 0
                     ? Math.Clamp(nextHandDeadline - now, 0, Settings.NextHandSeconds) : -1,
                 VoteSeconds = voteDeadline > now ? voteDeadline - now : -1, VoteExpired = voteExpired, VoteRound = voteRound,
-                Standings = standings
+                Standings = standings, ReconnectToken = viewer < 0 ? null : players[viewer].ReconnectToken,
+                CurrentBestHandName = live && viewerIndex >= 0 && round.Board.Count >= 3
+                    ? HoldemRound.BestHand(round.Seats[viewerIndex].Hole, round.Board).Name : null,
+                HistoryCount = chipHistory.Count, ChipHistory = includeChipHistory ? chipHistory.ToArray() : null,
+                PreviousHand = previousHand, ChatHistory = chatHistory.ToArray(), SocialHistory = socialHistory.ToArray()
             };
         }
 
@@ -468,7 +586,8 @@ namespace Casino
             {
                 Protocol = PartyWire.Version, Id = RoomId, Port = port, Name = host.Profile.Nickname,
                 Avatar = host.Profile.Avatar, Frame = host.Profile.Frame, Phase = Phase,
-                Players = players.Count(player => player != null), Settings = Settings.Copy()
+                Players = players.Count(player => player != null && !player.Spectator), Settings = Settings.Copy(),
+                Spectators = players.Count(player => player?.Spectator == true)
             };
         }
 
@@ -487,7 +606,13 @@ namespace Casino
             int index = Array.IndexOf(atTable, seat);
             HoldemRound.Seat current = index < 0 ? null : round.Seats[index];
             bool revealed = current != null && (seat == viewer || (round.Showdown && !current.Folded));
-            long stack = player.Chips == null ? Settings.StartingChips : ChipStackAllocator.Value(player.Chips);
+            long stack = player.Spectator ? 0 : player.Chips == null ? Settings.StartingChips : ChipStackAllocator.Value(player.Chips);
+            int[] bestFive = null;
+            if (round?.Showdown == true && current != null && !current.Folded)
+            {
+                bestFive = new int[5];
+                HoldemRound.BestHand(current.Hole, round.Board, bestFive);
+            }
             return new PartySeatView
             {
                 Seat = seat, Profile = player.Profile.ForViewer(seat == viewer), Ready = player.Ready, Connected = player.Connected,
@@ -495,10 +620,11 @@ namespace Casino
                 Host = player.Peer == hostPeer, Chips = player.Chips == null ? null : (long[])player.Chips.Clone(),
                 Stack = stack, StreetBet = current?.StreetBet ?? 0, Paid = current?.TotalBet ?? 0,
                 Folded = current?.Folded == true, AllIn = Phase == PartyPhase.Playing && current != null && stack == 0 && !current.Folded,
+                Spectator = player.Spectator,
                 Watching = Phase != PartyPhase.Playing ? stack == 0 || player.WatchingOnly : current == null,
                 ChangedChips = player.ChangedChips, Vote = player.Vote, CanExtend = Eligible(player),
                 Status = current?.Status, Hole = revealed ? Pack(current.Hole) : null,
-                HandName = revealed ? current.HandName : null, Award = current?.Award ?? 0,
+                HandName = bestFive != null ? current.HandName : null, BestFiveIndices = bestFive, Award = current?.Award ?? 0,
                 Net = round?.Result == null || current == null ? 0 : current.Payout - current.TotalBet
             };
         }
@@ -528,6 +654,31 @@ namespace Casino
             player.ChangedChips |= changed;
             ChipStackAllocator.Add(potChips, paid);
         }
+
+        private void CaptureHistory()
+        {
+            var stacks = new long?[MaxPlayers];
+            for (int seat = 0; seat < stacks.Length; seat++)
+                if (players[seat]?.Chips != null)
+                    stacks[seat] = ChipStackAllocator.Value(players[seat].Chips);
+            chipHistory.Add(new ChipHistoryPoint { HandIndex = Hand, Stacks = stacks });
+        }
+
+        private PartyHandReplay CaptureReplay(int[] board) => new PartyHandReplay
+        {
+            HandIndex = Hand, Pot = round.Pot, Board = board,
+            Actions = round.Moves.Where(move => move.Action != HoldemAction.Check).TakeLast(PartyHandReplay.MaxActions)
+                .Select(move => new PartyReplayAction
+                {
+                    Seat = atTable[move.Seat], Street = (int)move.Street, Action = (int)move.Action, Amount = move.Amount
+                }).ToArray(),
+            Winners = Enumerable.Range(0, atTable.Length).Where(index => round.Seats[index].Award > 0)
+                .Select(index => new PartyReplayWinner
+                {
+                    Seat = atTable[index], Award = round.Seats[index].Award,
+                    Net = round.Seats[index].Payout - round.Seats[index].TotalBet
+                }).ToArray()
+        };
 
         private void Apply(HoldemAction action, long raiseTo, double now)
         {
@@ -579,6 +730,8 @@ namespace Casino
                     HandSettled?.Invoke(player.Peer, record);
             }
 
+            CaptureHistory();
+            previousHand = CaptureReplay(board);
             if (Hand >= plannedHands || EligibleCount() < 2)
                 Finish();
             else
@@ -592,14 +745,14 @@ namespace Casino
         {
             ClearNextHand();
             Phase = PartyPhase.Finished;
-            var sorted = Enumerable.Range(0, MaxPlayers).Where(seat => players[seat] != null)
+            var sorted = Enumerable.Range(0, MaxPlayers).Where(seat => players[seat]?.Chips != null)
                 .Select(seat => new PartyStanding
                 {
                     Seat = seat, Stack = ChipStackAllocator.Value(players[seat].Chips)
                 })
                 .OrderByDescending(row => row.Stack).ToArray();
-            int bestHand = players.Where(player => player != null).Max(player => player.BestStrength);
-            int social = players.Where(player => player != null).Max(player => player.Interactions);
+            int bestHand = sorted.Max(row => players[row.Seat].BestStrength);
+            int social = sorted.Max(row => players[row.Seat].Interactions);
             for (int index = 0; index < sorted.Length; index++)
             {
                 PartyStanding row = sorted[index];

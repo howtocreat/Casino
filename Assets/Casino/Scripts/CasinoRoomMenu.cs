@@ -138,18 +138,19 @@ namespace Casino
         private void RenderWaiting(PartySnapshot state)
         {
             var seats = Box("party-row party-seat-row");
-            foreach (PartySeatView member in state.Seats)
+            foreach (PartySeatView member in state.Seats.Where(member => member.Seat < HoldemPartyServer.MaxPlayers || member.Profile != null))
                 seats.Add(Seat(member, state, false));
             roomBody.Add(seats);
 
             var ready = Box("party-row party-ready-row");
             PartySeatView me = state.Seats[state.Me];
-            ready.Add(Button(me.Ready ? "取消准备" : "我已准备", () => client.Send(new PartyMessage
-            {
-                Kind = PartyMessageKind.Ready, Ready = !me.Ready
-            }), "party-ready", primary: !me.Host));
+            if (!me.Spectator)
+                ready.Add(Button(me.Ready ? "取消准备" : "我已准备", () => client.Send(new PartyMessage
+                {
+                    Kind = PartyMessageKind.Ready, Ready = !me.Ready
+                }), "party-ready", primary: !me.Host));
             int readyCount = state.Seats.Count(seat => seat.Ready);
-            int playerCount = state.Seats.Count(seat => seat.Profile != null);
+            int playerCount = state.Seats.Count(seat => seat.Profile != null && !seat.Spectator);
             ready.Add(Label($"{readyCount}/{playerCount} 人已准备", "party-muted"));
             if (me.Host)
             {
@@ -266,7 +267,7 @@ namespace Casino
                 apply.SetEnabled(valid && optionsDirty);
                 if (start != null && displayed != null)
                 {
-                    int seated = displayed.Seats.Count(seat => seat.Profile != null);
+                    int seated = displayed.Seats.Count(seat => seat.Profile != null && !seat.Spectator);
                     start.SetEnabled(!optionsDirty && seated >= 2 && displayed.Seats.Count(seat => seat.Ready) == seated);
                 }
 
@@ -343,10 +344,11 @@ namespace Casino
 
             var felt = Box("party-ring");
             felt.Add(new PartyFelt(ResolveTableTheme(state)));
-            for (int seat = 0; seat < state.Seats.Length; seat++)
+            int perspective = state.Seats[state.Me].Spectator ? 0 : state.Me;
+            for (int seat = 0; seat < HoldemPartyServer.MaxPlayers; seat++)
             {
                 VisualElement seated = Seat(state.Seats[seat], state, true);
-                Vector2 anchor = RingSeats[(seat - state.Me + state.Seats.Length) % state.Seats.Length];
+                Vector2 anchor = RingSeats[(seat - perspective + HoldemPartyServer.MaxPlayers) % HoldemPartyServer.MaxPlayers];
                 seated.AddToClassList("party-ring-seat");
                 seated.EnableInClassList("party-ring-self", seat == state.Me);
                 seated.EnableInClassList("party-ring-empty", state.Seats[seat].Profile == null);
@@ -386,7 +388,7 @@ namespace Casino
             {
                 string result = state.Showdown ? "摊牌结算" : "弃牌结算";
                 actions.Add(Label(result + " · 你本手 " + Signed(me.Net), "party-name"));
-                if (state.Phase == PartyPhase.BetweenHands && me.Connected)
+                if (state.Phase == PartyPhase.BetweenHands && me.Connected && !me.Spectator)
                 {
                     nextHandButton = Button(FormatNextHandButtonText(state, me), () => client.Send(new PartyMessage
                         { Kind = PartyMessageKind.Next, Match = state.Match, Hand = state.Hand }),
@@ -491,7 +493,7 @@ namespace Casino
 
         private string FormatNextHandButtonText(PartySnapshot state, PartySeatView me)
         {
-            int online = state.Seats.Count(seat => seat.Profile != null && seat.Connected);
+            int online = state.Seats.Count(seat => seat.Profile != null && seat.Connected && !seat.Spectator);
             int confirmed = state.Seats.Count(seat => seat.Profile != null && seat.Connected && seat.NextReady);
             string detail;
             if (state.Settings.NextHandSeconds > 0 && state.NextHandCountdown >= 0)

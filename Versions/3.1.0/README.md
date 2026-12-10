@@ -1,15 +1,25 @@
-# Casino 3.1.0 Phase 1
+# Casino 3.1.0 development
 
 Development snapshot, 10 December 2026. Open the source in Unity 6000.6.9f1 and select **Casino → Play Lobby**, or run `Play-Casino.cmd` from the project root. The local Phase 1 source archive is `Casino-3.1.0-source.zip`. The project-root `Casino-Portable.exe` runs the packaged 3.0.0 milestone.
 
-## Changes since 3.0.0
+## Phase 3 Core and Phase 5 Core
+
+- Solo results accumulate per profile from settled casino rounds. Wagers and net profit preserve fractional QM. The largest single win records net profit for one round. Existing profiles retain their LAN careers and visibility, and start with private, empty solo careers. Each name-card summary is filtered independently before broadcast.
+- PartyWire v5 adds batches of one or ten props, server-side item ownership and consumption checks, and runtime updates to the four shared cosmetic slots. A host can use a paid effect owned by its local account. Remote paid effects and consumable inventory require a trusted host-side grant.
+- Each match records pre-blind buy-ins at hand zero and stacks after each settlement, including every +3-hand extension. A reconnect with the original client's seat credential restores the full history. New spectators can join a live table without a buy-in, see the public state and recent chat and interactions, and take a free seat in the preparation room.
+- The active hand's best made hand name is private to its player. Showdowns include five exact indices per revealed hand. The latest completed hand supplies a replay summary of its board, pot, key actions, and winners.
+- `Tools/TestCore.ps1` passed 43 suites and `Tools/TestFloor.ps1` passed 13 suites on Windows with Unity 6000.6.9f1 and .NET SDK 11.0.100. Both final runs used the physical worktree path. Desktop Play Mode and a two-machine v5 LAN session remain to be verified.
+
+## Phase 1
+
+### Changes since 3.0.0
 
 - LAN text fields use a gold caret and focus border with an amber selection highlight. Empty chat fields show **输入消息，Enter 发送…**.
 - Selecting the equipped BGM track in the Collection Hall ends any other audition and shows **当前播放中** on the disabled audition button.
 - Purchase **专业四色牌** in the store and equip it in the Collection Hall to use four-color faces at the table. Existing `preferences.json` files still load the legacy `fourColorDeck` value. The account's equipped card face controls table styling.
 - The solo avatar menu and table tips omit the in-game rules guide. Short rules tips remain available at the table. The [Chinese gameplay reference](../../Docs/GAMEPLAY.md) covers the full rules.
 
-## Verification
+### Verification
 
 Windows 11 x64, Unity 6000.6.9f1 and .NET SDK 11.0.100.
 

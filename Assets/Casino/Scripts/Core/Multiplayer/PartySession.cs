@@ -10,7 +10,7 @@ namespace Casino
     {
         Join, Ready, Configure, Kick, Start, Next, Act, Heartbeat, Snapshot, HandResult, Error,
         Prop, Phrase, Vote, StepAway, ReturnToRoom, Social, Honor,
-        Chat, AvatarUpload, AvatarBlob
+        Chat, AvatarUpload, AvatarBlob, CosmeticUpdate, ChipHistory, ChipHistoryAck
     }
 
     public sealed class PartyMessage
@@ -30,6 +30,14 @@ namespace Casino
         public long RaiseTo;
         public string Text;
         public PartyAvatarBlob Avatar;
+        public int Count = 1;
+        public string ItemId;
+        public PartyCosmetics Cosmetics;
+        public string ReconnectToken;
+        public int HistoryCount;
+
+        [OnDeserializing]
+        private void RequireCountOnWire(StreamingContext context) => Count = 0;
     }
 
     public sealed class PartyReply
@@ -43,6 +51,13 @@ namespace Casino
         public PartyChatEvent Chat;
         public PartyAvatarBlob Avatar;
         public string Error;
+        public PartyCosmetics Cosmetics;
+        public int Seat;
+        public int Match;
+        public ChipHistoryPoint[] Points;
+
+        [OnDeserializing]
+        private void RequireProtocolOnWire(StreamingContext context) => Protocol = 0;
     }
 
     internal static class PartyWire
@@ -56,7 +71,8 @@ namespace Casino
             public int Protocol { get; set; }
         }
 
-        internal const int Version = 4;
+        internal const int Version = 5;
+        internal const int HistoryPageSize = 128;
         internal const double HeartbeatSeconds = 2;
         internal const double PeerTimeout = 9;
 
@@ -90,9 +106,18 @@ namespace Casino
 
     internal sealed class PartyHost : IDisposable
     {
+        private sealed class PeerState
+        {
+            internal readonly HashSet<string> Avatars = new HashSet<string>();
+            internal bool Dirty;
+            internal int Match;
+            internal int HistorySent;
+            internal bool AwaitingHistoryAck;
+        }
+
         private readonly IMultiplayerTransport transport;
         private readonly Dictionary<int, double> alive = new Dictionary<int, double>();
-        private readonly Dictionary<int, HashSet<string>> seated = new Dictionary<int, HashSet<string>>();
+        private readonly Dictionary<int, PeerState> seated = new Dictionary<int, PeerState>();
         private readonly HoldemPartyServer server;
         private readonly string ownerKey = Guid.NewGuid().ToString("N");
         private double lastHeartbeat;
@@ -162,9 +187,13 @@ namespace Casino
                 changed |= server.Disconnect(peer, now);
             }
 
-            if (changed)
-                foreach (int peer in server.ConnectedPeers)
-                    SendState(peer, now);
+            foreach (int peer in server.ConnectedPeers)
+            {
+                PeerState state = seated[peer];
+                state.Dirty |= changed;
+                if (state.Dirty)
+                    SendState(peer, state, now);
+            }
 
             if (now - lastHeartbeat >= PartyWire.HeartbeatSeconds)
             {
@@ -178,19 +207,40 @@ namespace Casino
         {
             if (message.Kind == PartyMessageKind.Join)
             {
-                if (server.Join(peer, message.Card, message.HostKey == ownerKey))
+                if (server.Join(peer, message.Card, message.HostKey == ownerKey, message.ReconnectToken))
                 {
-                    seated.Add(peer, new HashSet<string>());
+                    seated.Add(peer, new PeerState());
                     alive[peer] = now;
                     return true;
                 }
 
-                Reject(peer, "无法加入。房间可能已满、已开局，或此账号已入座。");
+                Reject(peer, "无法加入。房间可能已满，或此档案需要有效的重连凭据。");
                 return server.Disconnect(peer, now);
             }
-            if (!seated.ContainsKey(peer) || message.Kind == PartyMessageKind.Heartbeat)
+            if (!seated.TryGetValue(peer, out PeerState state) || message.Kind == PartyMessageKind.Heartbeat)
                 return false;
 
+            if (message.Kind == PartyMessageKind.ChipHistoryAck)
+            {
+                if (state.Match == message.Match && state.HistorySent == message.HistoryCount)
+                    state.AwaitingHistoryAck = false;
+                return false;
+            }
+            if (message.Kind == PartyMessageKind.CosmeticUpdate)
+            {
+                int seat = server.UpdateCosmetics(peer, message.Cosmetics);
+                if (seat < 0)
+                {
+                    RejectAction(peer, "无效的装扮。");
+                    return false;
+                }
+                foreach (int recipient in server.ConnectedPeers)
+                    transport.Send(recipient, new PartyReply
+                    {
+                        Kind = PartyMessageKind.CosmeticUpdate, Cosmetics = message.Cosmetics, Seat = seat
+                    });
+                return true;
+            }
             if (message.Kind == PartyMessageKind.AvatarUpload)
                 return server.UploadAvatar(peer, message.Avatar);
             if (message.Kind == PartyMessageKind.Chat)
@@ -200,8 +250,9 @@ namespace Casino
             }
             if (message.Kind == PartyMessageKind.Prop || message.Kind == PartyMessageKind.Phrase)
             {
-                if (!server.Interact(peer, message.Kind == PartyMessageKind.Phrase, message.Action, message.Seat, now))
-                    RejectAction(peer, "互动发送失败。请间隔两秒并选择仍在房间内的玩家。");
+                if (!server.Interact(peer, message.Kind == PartyMessageKind.Phrase, message.Action, message.Seat, now,
+                    message.Count, message.ItemId))
+                    RejectAction(peer, "互动发送失败。请检查道具、数量、目标及发送间隔。");
                 return false;
             }
             bool changed = message.Kind switch
@@ -222,12 +273,37 @@ namespace Casino
             return changed;
         }
 
-        private void SendState(int peer, double now)
+        private void SendState(int peer, PeerState state, double now)
         {
-            PartySnapshot snapshot = server.Snapshot(peer, now);
-            transport.Send(peer, new PartyReply { Kind = PartyMessageKind.Snapshot, Snapshot = snapshot });
+            if (state.Match != server.Match || server.HistoryCount == 0)
+            {
+                state.Match = server.Match;
+                state.HistorySent = 0;
+                state.AwaitingHistoryAck = false;
+            }
+            if (state.AwaitingHistoryAck)
+                return;
 
-            HashSet<string> sentAvatars = seated[peer];
+            int count = Math.Min(server.HistoryCount - state.HistorySent, PartyWire.HistoryPageSize);
+            if (count > 0)
+            {
+                transport.Send(peer, new PartyReply
+                {
+                    Kind = PartyMessageKind.ChipHistory, Match = state.Match, Points = server.HistoryPage(state.HistorySent, count)
+                });
+                state.HistorySent += count;
+                if (state.HistorySent < server.HistoryCount)
+                {
+                    state.AwaitingHistoryAck = true;
+                    return;
+                }
+            }
+
+            PartySnapshot snapshot = server.Snapshot(peer, now, includeChipHistory: false);
+            transport.Send(peer, new PartyReply { Kind = PartyMessageKind.Snapshot, Snapshot = snapshot });
+            state.Dirty = false;
+
+            HashSet<string> sentAvatars = state.Avatars;
             sentAvatars.IntersectWith(server.Avatars.Select(blob => blob.AvatarHash));
             string ownHash = snapshot.Seats[snapshot.Me].Profile.AvatarHash;
             foreach (PartyAvatarBlob blob in server.Avatars)
@@ -288,6 +364,7 @@ namespace Casino
         private readonly IMultiplayerTransport transport;
         private readonly PartyProfile profile;
         private readonly string ownerKey;
+        private readonly string reconnectToken;
         private readonly IReadOnlyDictionary<CosmeticCategory, string> equipped;
         private readonly Dictionary<string, byte[]> avatars = new Dictionary<string, byte[]>();
         private readonly byte[] localAvatar;
@@ -296,6 +373,9 @@ namespace Casino
         private int peer;
         private double lastHeartbeat;
         private double lastReceived;
+        private readonly List<ChipHistoryPoint> chipHistory = new List<ChipHistoryPoint>();
+        private IReadOnlyList<ChipHistoryPoint> snapshotHistory = Array.Empty<ChipHistoryPoint>();
+        private int historyMatch;
 
         internal PartySnapshot Snapshot { get; private set; }
         internal double SnapshotAt { get; private set; }
@@ -306,13 +386,15 @@ namespace Casino
         internal event Action<PartyChatEvent> Chat;
         internal event Action<string, byte[]> AvatarReceived;
         internal event Action<PartyHonorProgress> Honor;
+        internal event Action<int, PartyCosmetics> CosmeticsChanged;
 
         internal PartyClient(IMultiplayerTransport transport, PartyProfile profile, string ownerKey = null,
-            IReadOnlyDictionary<CosmeticCategory, string> equipped = null, byte[] avatarPng = null)
+            IReadOnlyDictionary<CosmeticCategory, string> equipped = null, byte[] avatarPng = null, string reconnectToken = null)
         {
             this.transport = transport;
             this.profile = profile;
             this.ownerKey = ownerKey;
+            this.reconnectToken = reconnectToken;
             this.equipped = equipped;
             if (avatarPng != null && avatarPng.Length <= PartyAvatar.MaxBytes)
             {
@@ -343,7 +425,10 @@ namespace Casino
                         peer = received.Peer;
                         PartyCard card = profile.Card(equipped);
                         card.AvatarHash = localAvatarHash;
-                        Send(new PartyMessage { Kind = PartyMessageKind.Join, Card = card, HostKey = ownerKey });
+                        Send(new PartyMessage
+                        {
+                            Kind = PartyMessageKind.Join, Card = card, HostKey = ownerKey, ReconnectToken = reconnectToken
+                        });
                         break;
                     case TransportEventKind.Data:
                         bool decoded = PartyWire.TryDecode(received.Data, out PartyReply message);
@@ -371,6 +456,15 @@ namespace Casino
                         lastReceived = now;
                         if (message.Kind == PartyMessageKind.Snapshot && message.Snapshot != null)
                         {
+                            if (message.Snapshot.HistoryCount == 0)
+                            {
+                                historyMatch = message.Snapshot.Match;
+                                chipHistory.Clear();
+                                snapshotHistory = Array.Empty<ChipHistoryPoint>();
+                            }
+                            else if (snapshotHistory.Count != chipHistory.Count)
+                                snapshotHistory = Array.AsReadOnly(chipHistory.ToArray());
+                            message.Snapshot.ChipHistory = snapshotHistory;
                             Snapshot = message.Snapshot;
                             SnapshotAt = now;
                             foreach (string hash in avatars.Keys.Where(hash => !HasAvatarSeat(hash)).ToArray())
@@ -398,6 +492,10 @@ namespace Casino
                             Honor?.Invoke(message.Honor);
                         else if (message.Kind == PartyMessageKind.Chat)
                             Chat?.Invoke(message.Chat);
+                        else if (message.Kind == PartyMessageKind.CosmeticUpdate)
+                            CosmeticsChanged?.Invoke(message.Seat, message.Cosmetics);
+                        else if (message.Kind == PartyMessageKind.ChipHistory)
+                            ReadHistory(message);
                         else if (message.Kind == PartyMessageKind.Error)
                         {
                             Error = message.Error;
@@ -434,6 +532,31 @@ namespace Casino
 
         internal void SendChat(string text) => Send(new PartyMessage { Kind = PartyMessageKind.Chat, Text = text });
 
+        internal void UpdateCosmetics(PartyCosmetics cosmetics) =>
+            Send(new PartyMessage { Kind = PartyMessageKind.CosmeticUpdate, Cosmetics = cosmetics });
+
+        private void ReadHistory(PartyReply message)
+        {
+            if (historyMatch != message.Match)
+            {
+                chipHistory.Clear();
+                historyMatch = message.Match;
+                snapshotHistory = Array.Empty<ChipHistoryPoint>();
+            }
+            chipHistory.AddRange(message.Points);
+            if (message.Points.Length == PartyWire.HistoryPageSize)
+                Send(new PartyMessage { Kind = PartyMessageKind.ChipHistoryAck, Match = historyMatch, HistoryCount = chipHistory.Count });
+        }
+
+        private bool ValidHistory(PartyReply message)
+        {
+            if (message.Match <= 0 || message.Match < historyMatch || message.Points == null ||
+                message.Points.Length == 0 || message.Points.Length > PartyWire.HistoryPageSize)
+                return false;
+            int index = message.Match == historyMatch ? chipHistory.Count : 0;
+            return message.Points.All(point => point?.IsValid == true && point.HandIndex == index++);
+        }
+
         private void ReceiveAvatar(PartyAvatarBlob blob)
         {
             string hash = blob?.AvatarHash;
@@ -460,15 +583,15 @@ namespace Casino
 
         private bool ValidReply(PartyReply message) => message.Kind switch
         {
-            PartyMessageKind.Snapshot => message.Snapshot?.IsValidFor(profile.PlayerId) == true,
+            PartyMessageKind.Snapshot => message.Snapshot?.IsValidFor(profile.PlayerId) == true &&
+                (message.Snapshot.HistoryCount == 0 ||
+                    (message.Snapshot.Match == historyMatch && message.Snapshot.HistoryCount == chipHistory.Count)),
             PartyMessageKind.HandResult => message.Record != null && !string.IsNullOrEmpty(message.Record.Id) &&
                 PartyWire.ValidCards(message.Record.Hole, 2, 2) && PartyWire.ValidCards(message.Record.Board, 0, 5),
-            PartyMessageKind.Social => message.Social != null && message.Social.From >= 0 &&
-                message.Social.From < HoldemPartyServer.MaxPlayers && message.Social.Value >= 0 &&
-                (message.Social.Phrase
-                    ? message.Social.Value < PartySocial.Phrases.Length && message.Social.Target == -1
-                    : message.Social.Value < PartySocial.Props.Length && message.Social.Target >= 0 &&
-                        message.Social.Target < HoldemPartyServer.MaxPlayers),
+            PartyMessageKind.Social => message.Social?.IsValid == true,
+            PartyMessageKind.CosmeticUpdate => message.Cosmetics?.IsValid == true &&
+                message.Seat >= 0 && message.Seat < HoldemPartyServer.MaxMembers,
+            PartyMessageKind.ChipHistory => ValidHistory(message),
             PartyMessageKind.Honor => message.Honor != null && message.Honor.Value > 0 &&
                 Enum.IsDefined(typeof(PartyHonor), message.Honor.Honor),
             PartyMessageKind.Chat => message.Chat?.IsValid == true,
@@ -477,12 +600,16 @@ namespace Casino
             _ => false
         };
 
-        internal void Act(HoldemAction action, long raiseTo = 0) =>
+        internal void Act(HoldemAction action, long raiseTo = 0)
+        {
+            if (Snapshot == null)
+                return;
             Send(new PartyMessage
             {
                 Kind = PartyMessageKind.Act, Match = Snapshot.Match, Hand = Snapshot.Hand, Revision = Snapshot.Revision,
                 Action = (int)action, RaiseTo = raiseTo
             });
+        }
 
         public void Dispose() => transport.Dispose();
     }

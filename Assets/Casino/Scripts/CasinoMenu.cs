@@ -42,6 +42,10 @@ namespace Casino
         private string recordError;
         private readonly Queue<PartyHandRecord> pendingRecords = new Queue<PartyHandRecord>();
         private double nextRecordRetry;
+        private readonly Queue<(int Slot, RoundResult Round)> pendingSoloRecords = new Queue<(int, RoundResult)>();
+        private double nextSoloRecordRetry;
+        private (string Address, int Port) connectedEndpoint;
+        private (string Address, int Port, string PlayerId, string Token) lastReconnect;
 
         internal bool UsesLanLayout => menuRoot.name.StartsWith("lan-", StringComparison.Ordinal);
 
@@ -72,6 +76,8 @@ namespace Casino
             };
             controller.ExternalHonorsReset = ResetAllPartyHonors;
             controller.AccountChanged += RefreshMenuJincan;
+            controller.AccountChanged += SyncLanCosmetics;
+            controller.SoloRoundRecorded += RecordSoloRound;
 
             root.Add(soloRoot);
             root.Add(menuRoot);
@@ -141,18 +147,8 @@ namespace Casino
                 return false;
             if (profile.PublicStats == isPublic)
                 return true;
-            var updated = new PartyProfile
-            {
-                PlayerId = profile.PlayerId,
-                Nickname = profile.Nickname,
-                Title = profile.Title,
-                Avatar = profile.Avatar,
-                Frame = profile.Frame,
-                CustomAvatar = profile.CustomAvatar,
-                PublicStats = isPublic,
-                Career = profile.Career,
-                Recent = profile.Recent
-            };
+            PartyProfile updated = profile.Copy();
+            updated.PublicStats = isPublic;
             try
             {
                 profiles.Save(slot, updated);
@@ -402,7 +398,9 @@ namespace Casino
                 };
                 row.Add(Label(summary.Players + "/8 · " + state, "party-muted"));
                 Button join = Button("加入", () => Connect(room.Address, summary.Port), "lan-discovered-" + summary.Id);
-                join.SetEnabled(summary.Phase == PartyPhase.Waiting && summary.Players < HoldemPartyServer.MaxPlayers);
+                join.SetEnabled(summary.Phase == PartyPhase.Waiting
+                    ? summary.Players < HoldemPartyServer.MaxPlayers
+                    : summary.Spectators < HoldemPartyServer.MaxMembers - HoldemPartyServer.MaxPlayers);
                 row.Add(join);
                 roomList.Add(row);
             }
@@ -413,15 +411,16 @@ namespace Casino
             discovery?.Dispose();
             discovery = null;
             LanSocketTransport transport = new LanSocketTransport();
+            var server = new HoldemPartyServer(hostOwnsCosmetic: controller.OwnsCosmetic);
             try
             {
-                try { host = new PartyHost(transport, LanSocketTransport.DefaultPort); }
+                try { host = new PartyHost(transport, LanSocketTransport.DefaultPort, server); }
                 catch (SocketException error) when (error.SocketErrorCode == SocketError.AddressAlreadyInUse ||
                     error.SocketErrorCode == SocketError.AccessDenied)
                 {
                     transport.Dispose();
                     transport = new LanSocketTransport();
-                    host = new PartyHost(transport, 0);
+                    host = new PartyHost(transport, 0, server);
                 }
 
                 try
@@ -464,7 +463,10 @@ namespace Casino
                 ? CasinoAvatarImage.LoadNetworkAvatarPng(profiles.AvatarPathFor(slot))
                 : null;
 
-            client = new PartyClient(new LanSocketTransport(), profile, host?.OwnerKey, equipped, avatarPng);
+            connectedEndpoint = (address, port);
+            string token = lastReconnect.Address == address && lastReconnect.Port == port &&
+                lastReconnect.PlayerId == profile.PlayerId ? lastReconnect.Token : null;
+            client = new PartyClient(new LanSocketTransport(), profile, host?.OwnerKey, equipped, avatarPng, token);
             client.Result += SaveRecord;
             client.Honor += PartyHonors.RecordPartyHonor;
             client.Social += EnqueueSocial;
@@ -488,6 +490,8 @@ namespace Casino
             now = time;
             if (pendingRecords.Count > 0 && now >= nextRecordRetry)
                 SavePendingRecords();
+            if (pendingSoloRecords.Count > 0 && now >= nextSoloRecordRetry)
+                SavePendingSoloRecords();
 
             if (discovery != null && discovery.Poll(now) && roomList != null)
                 RefreshRooms();
@@ -509,7 +513,12 @@ namespace Casino
             {
                 if (client.Snapshot != null && displayed != client.Snapshot)
                 {
+                    bool first = displayed == null;
                     RenderRoom(client.Snapshot);
+                    lastReconnect = (connectedEndpoint.Address, connectedEndpoint.Port, profile.PlayerId, client.Snapshot.ReconnectToken);
+                    if (first)
+                        foreach (PartyChatEvent chat in client.Snapshot.ChatHistory)
+                            OnPartyChat(chat);
                     foreach (string hash in remoteAvatarCache.Keys.Where(hash => !client.HasAvatarSeat(hash)).ToArray())
                     {
                         CasinoAvatarImage.DestroyTexture(remoteAvatarCache[hash]);
@@ -526,6 +535,50 @@ namespace Casino
         {
             pendingRecords.Enqueue(record);
             SavePendingRecords();
+        }
+
+        private void SyncLanCosmetics()
+        {
+            PartySnapshot state = client?.Snapshot;
+            if (state == null)
+                return;
+            var cosmetics = new PartyCosmetics
+            {
+                CardBackId = controller.EquippedCosmetic(CosmeticCategory.CardBack),
+                TableThemeId = controller.EquippedCosmetic(CosmeticCategory.TableTheme),
+                AvatarFrameId = controller.EquippedCosmetic(CosmeticCategory.AvatarFrame),
+                PartyEffectId = controller.EquippedCosmetic(CosmeticCategory.PartyEffect)
+            };
+            PartyCard current = state.Seats[state.Me].Profile;
+            if (cosmetics.CardBackId != current.CardBackId || cosmetics.TableThemeId != current.TableThemeId ||
+                cosmetics.AvatarFrameId != current.AvatarFrameId || cosmetics.PartyEffectId != current.PartyEffectId)
+                client.UpdateCosmetics(cosmetics);
+        }
+
+        private void RecordSoloRound(RoundResult round)
+        {
+            pendingSoloRecords.Enqueue((slot, round));
+            if (now >= nextSoloRecordRetry)
+                SavePendingSoloRecords();
+        }
+
+        private void SavePendingSoloRecords()
+        {
+            try
+            {
+                while (pendingSoloRecords.Count > 0)
+                {
+                    (int target, RoundResult round) = pendingSoloRecords.Peek();
+                    PartyProfile saved = target == slot ? profile ??= profiles.Load(target) : profiles.Load(target);
+                    profiles.RecordSolo(target, saved, round);
+                    pendingSoloRecords.Dequeue();
+                }
+            }
+            catch (Exception error) when (IsSaveError(error))
+            {
+                Debug.LogWarning("单机生涯保存失败 · " + error.Message);
+                nextSoloRecordRetry = now + 3;
+            }
         }
 
         private void SavePendingRecords()
@@ -580,8 +633,11 @@ namespace Casino
 
         public void Dispose()
         {
+            SavePendingSoloRecords();
             StopNetwork();
             controller.AccountChanged -= RefreshMenuJincan;
+            controller.AccountChanged -= SyncLanCosmetics;
+            controller.SoloRoundRecorded -= RecordSoloRound;
             controller.ExternalHonorsReset = null;
             solo.Dispose();
             foreach (Texture2D texture in customAvatarCache.Values)
