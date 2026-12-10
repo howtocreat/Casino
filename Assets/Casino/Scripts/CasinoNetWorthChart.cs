@@ -8,8 +8,8 @@ namespace Casino
     internal sealed class CasinoNetWorthChart : VisualElement
     {
         private static readonly Color32 Champagne = new Color32(245, 215, 138, 255);
-        private static readonly Color32 Grid = new Color32(154, 164, 180, 35);
-        private static readonly Color32 Baseline = new Color32(216, 178, 92, 125);
+        private static readonly Color32 Grid = new Color32(166, 184, 173, 40);
+        private static readonly Color32 Baseline = new Color32(216, 178, 92, 135);
         private static readonly Color32 FillTop = new Color32(216, 178, 92, 76);
         private static readonly Color32 FillBottom = new Color32(216, 178, 92, 0);
         private const float FirstGrid = .15f;
@@ -30,9 +30,9 @@ namespace Casino
         {
             name = "solo-net-worth-chart";
             AddToClassList("net-worth-chart");
-            var title = new Label("本场 QM 币净值走势");
+            var title = new Label("单机 QM 币净值走势");
             title.AddToClassList("play-title");
-            title.tooltip = "从初始 QM 资金按结算顺序累计每局净额，礼金与兑换不计入。";
+            title.tooltip = "从 10,000 QM 基准按结算顺序累计单机每局净额，礼金与兑换不计入。";
             Add(title);
 
             var plot = new VisualElement();

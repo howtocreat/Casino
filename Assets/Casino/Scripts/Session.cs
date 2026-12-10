@@ -44,6 +44,7 @@ namespace Casino
     {
         internal const int StartingChips = 10000;
         internal const int GiftChips = 777;
+        internal const int MaxSavedRounds = 300;
 
         [Serializable]
         private sealed class Preferences
@@ -97,7 +98,6 @@ namespace Casino
         private long[] unclaimedCents = Array.Empty<long>();
 
         internal decimal Balance { get; private set; } = StartingChips;
-        internal bool HasSavedSession => ReadCheckpoint() != null;
         internal bool CompactAnimations => preferences.compactAnimations;
         internal bool ShowTips => preferences.showTips;
         internal bool ShowAdvisor => preferences.showAdvisor;
@@ -128,6 +128,7 @@ namespace Casino
             preferences.sfxVolume = Mathf.Clamp01(preferences.sfxVolume);
             preferences.bgmVolume = Mathf.Clamp01(preferences.bgmVolume);
             preferences.defaultProfileSlot = Mathf.Clamp(preferences.defaultProfileSlot, 1, 4);
+            RestoreCheckpoint();
         }
 
         internal void Credit(decimal coins)
@@ -233,18 +234,30 @@ namespace Casino
             else
                 Balance += entry.Profit;
             rounds.Insert(0, entry);
-            TotalWagered += entry.Wager;
-            NetProfit += entry.Profit;
-            switch (entry.Outcome)
-            {
-                case RoundOutcome.Win: Wins++; break;
-                case RoundOutcome.Loss: Losses++; break;
-                case RoundOutcome.Push: Pushes++; break;
-            }
+            if (rounds.Count > MaxSavedRounds)
+                rounds.RemoveRange(MaxSavedRounds, rounds.Count - MaxSavedRounds);
+            RecalculateStats();
             SaveCheckpoint();
         }
 
-        internal bool RestoreCheckpoint()
+        private void RecalculateStats()
+        {
+            NetProfit = TotalWagered = 0m;
+            Wins = Losses = Pushes = 0;
+            foreach (RoundRecord entry in rounds)
+            {
+                TotalWagered += entry.Wager;
+                NetProfit += entry.Profit;
+                switch (entry.Outcome)
+                {
+                    case RoundOutcome.Win: Wins++; break;
+                    case RoundOutcome.Loss: Losses++; break;
+                    case RoundOutcome.Push: Pushes++; break;
+                }
+            }
+        }
+
+        private bool RestoreCheckpoint()
         {
             SavedSession saved = ReadCheckpoint();
             if (saved == null)
@@ -252,23 +265,13 @@ namespace Casino
             Balance = Math.Max(0m, saved.balanceCents / 100m);
             unclaimedCents = saved.unclaimedCents ?? Array.Empty<long>();
             rounds.Clear();
-            NetProfit = TotalWagered = 0;
-            Wins = Losses = Pushes = 0;
             if (saved.rounds != null)
             {
-                foreach (RoundRecord entry in saved.rounds)
-                {
-                    rounds.Add(entry);
-                    TotalWagered += entry.Wager;
-                    NetProfit += entry.Profit;
-                    switch (entry.Outcome)
-                    {
-                        case RoundOutcome.Win: Wins++; break;
-                        case RoundOutcome.Loss: Losses++; break;
-                        case RoundOutcome.Push: Pushes++; break;
-                    }
-                }
+                int limit = Math.Min(saved.rounds.Count, MaxSavedRounds);
+                for (int i = 0; i < limit; i++)
+                    rounds.Add(saved.rounds[i]);
             }
+            RecalculateStats();
             return true;
         }
 
@@ -306,9 +309,7 @@ namespace Casino
                     return null;
                 var saved = new SavedSession();
                 JsonUtility.FromJsonOverwrite(File.ReadAllText(checkpointPath), saved);
-                return saved.schemaVersion == 1 && (saved.balanceCents != ToCents(StartingChips) || saved.rounds?.Count > 0 ||
-                    Array.Exists(saved.unclaimedCents ?? Array.Empty<long>(), amount => amount > 0))
-                    ? saved : null;
+                return saved.schemaVersion == 1 ? saved : null;
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException ||
                                               exception is ArgumentException)
@@ -316,14 +317,6 @@ namespace Casino
                 Debug.LogWarning($"Casino checkpoint could not be read: {exception.Message}");
                 return null;
             }
-        }
-
-        internal void ClearRecords()
-        {
-            rounds.Clear();
-            NetProfit = TotalWagered = 0;
-            Wins = Losses = Pushes = 0;
-            SaveCheckpoint();
         }
 
         internal string ExportRecords()

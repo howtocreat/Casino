@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -13,7 +14,9 @@ namespace Casino
         private int propCount = 1;
         private string propNotice;
         private int rechargeCost;
-        private bool giftingProps;
+        private int nextPropRequestId;
+        private readonly Dictionary<int, (PartyProp Prop, int Count)> pendingPropCharges =
+            new Dictionary<int, (PartyProp, int)>();
 
         private string DirectEndpoint()
         {
@@ -76,7 +79,6 @@ namespace Casino
             {
                 propNotice = null;
                 rechargeCost = 0;
-                giftingProps = false;
                 playerDetails?.Clear();
             }
             replayOpen = false;
@@ -189,18 +191,6 @@ namespace Casino
             }
             picker.Add(header);
 
-            if (host != null)
-            {
-                var gift = Button(giftingProps ? "返回发送道具" : "为此玩家解锁或补充付费道具", () =>
-                {
-                    giftingProps = !giftingProps;
-                    propNotice = null;
-                    rechargeCost = 0;
-                    RefreshDetails();
-                }, "party-prop-gift-mode");
-                picker.Add(gift);
-            }
-
             string[] groups = { "免费基础", "买断永久", "尊享单次消耗" };
             for (int group = 0; group < groups.Length; group++)
             {
@@ -208,22 +198,18 @@ namespace Casino
                 var row = Box("party-prop-grid");
                 foreach (PartySocial.PropOption prop in PartySocial.Options.Skip(group * 4).Take(4))
                 {
-                    int available = GrantedUses(prop);
                     bool owned = !prop.SingleUse && OwnsRoomProp(prop);
-                    bool remoteLocked = host == null && prop.Price > 0 && (prop.SingleUse ? available < propCount : !owned);
-                    bool locked = remoteLocked || host != null && prop.Price > 0 && !prop.SingleUse && !owned;
-                    int cost = prop.SingleUse ? prop.Price * propCount : owned && giftingProps ? 0 : prop.Price;
+                    bool locked = prop.Price > 0 && !prop.SingleUse && !owned;
+                    int cost = prop.SingleUse ? prop.Price * propCount : prop.Price;
                     string price = prop.Price == 0 ? "免费" :
-                        giftingProps ? cost == 0 ? "免费授权" : $"赠予 ✦{cost:N0}" :
-                        host == null ? prop.SingleUse ? $"剩余 {available:N0}" : owned ? "已解锁" : "待房主授权" :
-                        owned ? "已拥有" : $"✦{cost:N0}";
+                        prop.SingleUse ? $"✦{cost:N0}" :
+                        owned ? "已拥有" : $"买断 ✦{cost:N0}";
                     var tile = new Button(() => UseProp(prop, target.Seat))
                     {
                         name = "party-prop-" + (int)prop.Value,
-                        tooltip = $"{prop.Name} · {price}" + (remoteLocked ? " · 向房主申请授权或补充"
-                            : locked && !giftingProps ? " · 点击永久买断" : string.Empty)
+                        tooltip = $"{prop.Name} · {price}" + (locked ? " · 点击消耗金灿永久买断"
+                            : prop.SingleUse ? " · 点击消耗金灿直接发送" : " · 点击免费发送")
                     };
-                    tile.SetEnabled(!remoteLocked && (!giftingProps || prop.Price > 0));
                     tile.AddToClassList("party-prop-tile");
                     string rarity = prop.Rarity switch
                     {
@@ -235,9 +221,12 @@ namespace Casino
                     var badge = Label(rarity, "party-prop-rarity party-ellipsis");
                     badge.AddToClassList("party-prop-" + prop.Rarity.ToString().ToLowerInvariant());
                     tile.Add(badge);
+                    var iconWrap = Box("party-prop-icon-wrap");
+                    iconWrap.pickingMode = PickingMode.Ignore;
+                    iconWrap.Add(new PartyPropGraphic(prop.Value));
+                    tile.Add(iconWrap);
                     if (locked)
                         tile.Add(new PartyPropGraphic(prop.Value, locked: true));
-                    tile.Add(new PartyPropGraphic(prop.Value));
                     tile.Add(Label(prop.Name, "party-prop-title party-ellipsis"));
                     tile.Add(Label(price, "party-prop-price party-ellipsis"));
                     row.Add(tile);
@@ -256,28 +245,16 @@ namespace Casino
             return picker;
         }
 
-        private int GrantedUses(PartySocial.PropOption prop) =>
-            prop.Id != null && displayed?.PropGrants?.TryGetValue(prop.Id, out int count) == true ? count : 0;
-
-        private bool OwnsRoomProp(PartySocial.PropOption prop) => host != null
-            ? controller.AccountAssets?.OwnedProps.Contains(prop.Id) == true
-            : GrantedUses(prop) > 0;
+        private bool OwnsRoomProp(PartySocial.PropOption prop) =>
+            prop?.Id != null && controller.AccountAssets?.OwnedProps.Contains(prop.Id) == true;
 
         private void UseProp(PartySocial.PropOption prop, int target)
         {
             if (client?.Closed != false || displayed?.Seats[target].Connected != true || target == displayed.Me)
                 return;
-            bool purchase = host != null && prop.Price > 0 && !prop.SingleUse && !OwnsRoomProp(prop);
+            bool purchase = prop.Price > 0 && !prop.SingleUse && !OwnsRoomProp(prop);
             int cost = prop.SingleUse ? prop.Price * propCount : prop.Price;
             rechargeCost = 0;
-            if (giftingProps)
-            {
-                propNotice = host?.GrantCatalogProp(target, prop, propCount, BuyPropGrant) == true
-                    ? $"已赠予「{prop.Name}」。"
-                    : "赠予失败，请检查玩家状态及金灿余额。";
-                RefreshDetails();
-                return;
-            }
             if (!purchase && now < nextSocialAt)
             {
                 propNotice = "互动冷却中，稍等片刻。";
@@ -286,61 +263,66 @@ namespace Casino
             }
             try
             {
-                AccountResultCode code = purchase ? controller.Account.BuyProp(prop.Id) :
-                    host != null && prop.SingleUse && controller.JincanBalance < cost
-                        ? AccountResultCode.InsufficientJincan : AccountResultCode.Success;
+                AccountResultCode code;
+                int requestId = 0;
+                if (purchase)
+                    code = controller.Account.BuyProp(prop.Id);
+                else if (prop.SingleUse && prop.Price > 0)
+                    code = controller.Account.PayForPartyProp(prop.Value, propCount);
+                else
+                    code = AccountResultCode.Success;
+
                 if (code == AccountResultCode.InsufficientJincan)
                 {
                     rechargeCost = cost;
-                    propNotice = $"金灿不足 · 需要 ✦{cost:N0}";
+                    propNotice = purchase
+                        ? $"金灿不足 · 买断需要 ✦{cost:N0}"
+                        : $"金灿不足 · 发送需要 ✦{cost:N0}";
                 }
                 else if (purchase && (code == AccountResultCode.Success || code == AccountResultCode.AlreadyOwned))
                 {
                     controller.RefreshAccountAssets();
-                    propNotice = $"已拥有「{prop.Name}」，点击即可发送。";
+                    propNotice = $"已永久解锁「{prop.Name}」，再次点击即可免费发送。";
                 }
                 else if (code == AccountResultCode.Success)
                 {
+                    if (prop.SingleUse && prop.Price > 0)
+                    {
+                        controller.RefreshAccountAssets();
+                        requestId = ++nextPropRequestId;
+                        pendingPropCharges[requestId] = (prop.Value, propCount);
+                    }
                     nextSocialAt = now + PartySocial.Cooldown;
                     client.Send(new PartyMessage
                     {
                         Kind = PartyMessageKind.Prop, Action = (int)prop.Value, Seat = target, Count = propCount,
-                        ItemId = prop.Id
+                        ItemId = prop.Id, PropRequestId = requestId
                     });
                     CloseDetails();
                     return;
                 }
                 else
-                    propNotice = "道具购买失败，请重试。";
+                    propNotice = "道具操作失败，请重试。";
             }
             catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is NotSupportedException)
             {
-                propNotice = "无法保存道具购买，请重试。";
+                propNotice = "无法写入本地金灿账本，请重试。";
             }
             RefreshDetails();
         }
 
-        private bool BuyPropGrant(PartySocial.PropOption prop, int count) =>
-            UseHostProp(prop, count, unlock: true);
-
-        private bool UseHostProp(PartySocial.PropOption prop, int count) =>
-            UseHostProp(prop, count, unlock: false);
-
-        private bool UseHostProp(PartySocial.PropOption prop, int count, bool unlock)
+        private void OnPropReceipt(int requestId, string error)
         {
+            if (!pendingPropCharges.Remove(requestId, out var charge) || string.IsNullOrEmpty(error))
+                return;
             try
             {
-                if (!prop.SingleUse && !unlock)
-                    return controller.Account.OwnsProp(prop.Id);
-                AccountResultCode code = prop.SingleUse ? controller.Account.PayForPartyProp(prop.Value, count) :
-                    controller.Account.BuyProp(prop.Id);
-                if (code == AccountResultCode.Success)
-                    controller.RefreshAccountAssets();
-                return code is AccountResultCode.Success or AccountResultCode.AlreadyOwned;
+                controller.Account?.PayForPartyProp(charge.Prop, charge.Count, refund: true);
+                controller.RefreshAccountAssets();
             }
             catch (Exception failure) when (failure is IOException || failure is UnauthorizedAccessException || failure is NotSupportedException)
             {
-                return false;
+                Debug.LogWarning("互动道具退款失败 · " + failure.Message);
             }
         }
     }

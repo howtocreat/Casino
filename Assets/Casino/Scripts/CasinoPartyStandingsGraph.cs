@@ -205,7 +205,7 @@ namespace Casino
             if (points[peak].Stacks[winner] is long peakChips)
             {
                 Vector2 p = Point(peak, peakChips);
-                PartyInk.Shape(pen, Gold, new Color32(10, 13, 18, 255), 1.5f,
+                PartyInk.Shape(pen, Gold, new Color32(8, 18, 14, 255), 1.5f,
                     p + new Vector2(0, -7), p + new Vector2(7, 0), p + new Vector2(0, 7), p + new Vector2(-7, 0));
             }
         }

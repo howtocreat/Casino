@@ -6,10 +6,10 @@ namespace Casino
 {
     internal sealed class LoungeAtmosphere : VisualElement
     {
-        private const int DustCount = 28;
+        private const int DustCount = 34;
         private readonly CasinoController controller;
-        private readonly (float X, float Y, float Radius, float Alpha, float Speed)[] dust =
-            new (float, float, float, float, float)[DustCount];
+        private readonly (float X, float Y, float Radius, float Alpha, float Speed, float Phase)[] dust =
+            new (float, float, float, float, float, float)[DustCount];
         private IVisualElementScheduledItem motion;
         private double lastFrame;
         private float elapsed;
@@ -19,14 +19,51 @@ namespace Casino
             this.controller = controller;
             AddToClassList("lounge-atmosphere");
             pickingMode = PickingMode.Ignore;
-            var random = new System.Random(310);
+            var random = new System.Random(311);
             for (int i = 0; i < dust.Length; i++)
-                dust[i] = ((float)random.NextDouble(), (float)random.NextDouble(), 1.2f + 1.4f * (float)random.NextDouble(),
-                    0.12f + 0.20f * (float)random.NextDouble(), 2f + 3f * (float)random.NextDouble());
+                dust[i] = ((float)random.NextDouble(), (float)random.NextDouble(),
+                    1.1f + 1.6f * (float)random.NextDouble(),
+                    0.10f + 0.24f * (float)random.NextDouble(),
+                    2.4f + 4.0f * (float)random.NextDouble(),
+                    (float)(random.NextDouble() * Math.PI * 2.0));
 
             generateVisualContent += Draw;
             RegisterCallback<AttachToPanelEvent>(OnAttached);
             RegisterCallback<DetachFromPanelEvent>(OnDetached);
+        }
+
+        internal static Texture2D CreateScrimTexture()
+        {
+            const int width = 96;
+            const int height = 48;
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            var pixels = new Color32[width * height];
+            for (int y = 0; y < height; y++)
+            {
+                // Texture2D y=0 is bottom, y=height-1 is top
+                float ny = y / (float)(height - 1);
+                float topBand = Mathf.SmoothStep(0.84f, 1.0f, ny) * 0.24f;
+                float bottomBand = Mathf.SmoothStep(0.18f, 0.0f, ny) * 0.28f;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = x / (float)(width - 1);
+                    // Deep emerald vignette on left for title legibility; softer warm window on right
+                    float leftFade = Mathf.Lerp(0.90f, 0.24f, Mathf.SmoothStep(0.08f, 0.72f, nx));
+                    float rightEdge = Mathf.SmoothStep(0.88f, 1.0f, nx) * 0.14f;
+                    float alpha = Mathf.Clamp01(leftFade + topBand + bottomBand + rightEdge);
+                    byte r = (byte)Mathf.RoundToInt(Mathf.Lerp(7f, 12f, nx));
+                    byte g = (byte)Mathf.RoundToInt(Mathf.Lerp(19f, 26f, nx));
+                    byte b = (byte)Mathf.RoundToInt(Mathf.Lerp(14f, 19f, nx));
+                    pixels[y * width + x] = new Color32(r, g, b, (byte)Mathf.RoundToInt(alpha * 255f));
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            return tex;
         }
 
         private void OnAttached(AttachToPanelEvent evt)
@@ -76,10 +113,10 @@ namespace Casino
 
             Painter2D painter = context.painter2D;
             Color gold = resolvedStyle.color;
-            Vector2 origin = new Vector2(width * 0.35f, height * 0.30f);
-            float extent = Mathf.Max(width, height) * 0.72f;
-            const int bands = 24;
-            gold.a = 1f - Mathf.Pow(1f - 0.08f, 1f / bands);
+            Vector2 origin = new Vector2(width * 0.68f, height * 0.24f);
+            float extent = Mathf.Max(width, height) * 0.56f;
+            const int bands = 20;
+            gold.a = 1f - Mathf.Pow(1f - 0.09f, 1f / bands);
             painter.fillColor = gold;
             for (int band = bands; band >= 1; band--)
             {
@@ -90,9 +127,12 @@ namespace Casino
             foreach (var particle in dust)
             {
                 float y = Mathf.Repeat(particle.Y * height - elapsed * particle.Speed, height);
-                gold.a = particle.Alpha;
+                float drift = Mathf.Sin(elapsed * 0.55f + particle.Phase) * 8f;
+                float x = Mathf.Repeat(particle.X * width + drift, width);
+                float pulse = 0.78f + 0.22f * Mathf.Sin(elapsed * 1.1f + particle.Phase);
+                gold.a = particle.Alpha * pulse;
                 painter.fillColor = gold;
-                FillCircle(painter, new Vector2(particle.X * width, y), particle.Radius);
+                FillCircle(painter, new Vector2(x, y), particle.Radius);
             }
         }
 
@@ -108,7 +148,7 @@ namespace Casino
     internal sealed class LoungeBadge : VisualElement
     {
         private readonly bool roulette;
-        private Color baseColor = new Color32(26, 32, 45, 255);
+        private Color baseColor = new Color32(15, 36, 28, 255);
         private Color highlight = new Color32(245, 215, 138, 255);
         private static readonly CustomStyleProperty<Color> BadgeBase = new CustomStyleProperty<Color>("--lounge-badge-base");
         private static readonly CustomStyleProperty<Color> BadgeHighlight = new CustomStyleProperty<Color>("--lounge-badge-highlight");

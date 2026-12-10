@@ -129,16 +129,6 @@ namespace Casino
         internal LanRoomSummary Summary => server.Summary(Port);
         internal string Error { get; private set; }
 
-        internal bool GrantCatalogProp(int target, PartySocial.PropOption prop, int count,
-            Func<PartySocial.PropOption, int, bool> buyGrant)
-        {
-            if (!server.GrantCatalogProp(target, prop, count, buyGrant))
-                return false;
-            foreach (PeerState state in seated.Values)
-                state.Dirty = true;
-            return true;
-        }
-
         internal PartyHost(IMultiplayerTransport transport, int port, HoldemPartyServer server = null)
         {
             this.transport = transport;
@@ -272,7 +262,7 @@ namespace Casino
                     transport.Send(peer, new PartyReply { Kind = PartyMessageKind.Prop, PropRequestId = message.PropRequestId, Error = accepted ? null : error });
                 else if (!accepted)
                     RejectAction(peer, error);
-                return accepted && PartySocial.PaidOption(message.ItemId)?.SingleUse == true;
+                return false;
             }
             bool changed = message.Kind switch
             {

@@ -536,24 +536,71 @@ namespace Casino
             CosmeticItem[] pool = CosmeticCatalog.Items
                 .Where(item => item.Acquisition.HasFlag(CosmeticAcquisition.TreasureDraw)).ToArray();
             int previewIndex = Math.Max(0, Array.FindIndex(pool, item => item.Id == treasurePreviewId));
-            var previewSelect = new DropdownField("奖池外观预览", pool.Select(item => item.Name).ToList(), previewIndex);
-            previewSelect.AddToClassList("phase-shop-field");
-            previewSelect.name = "treasure-preview-select";
-            host.Add(previewSelect);
             treasurePreview = Box("phase-cosmetic-showcase");
             treasurePreview.name = "treasure-preview-stage";
             host.Add(treasurePreview);
+
+            var poolSection = Box("treasure-pool-section");
+            poolSection.name = "treasure-preview-strip";
+            var poolHeader = Box("treasure-pool-header");
+            poolHeader.Add(Txt("奖池外观预览", "play-title"));
+            poolHeader.Add(Txt("点击下方缩略卡片，即时在上方大舞台切换预览", "floor-muted"));
+            poolSection.Add(poolHeader);
+
+            var poolCards = new Dictionary<string, Button>(StringComparer.Ordinal);
             void ShowPreview(CosmeticItem item, bool scrollToPreview)
             {
+                if (item == null)
+                    return;
                 treasurePreviewId = item.Id;
-                previewSelect.SetValueWithoutNotify(item.Name);
+                foreach (var kv in poolCards)
+                    kv.Value.EnableInClassList("choice-selected", kv.Key == item.Id);
                 treasurePreview.Clear();
                 BuildShopPreview(treasurePreview, item);
                 ScrollView scroller = treasurePreview.GetFirstAncestorOfType<ScrollView>();
                 if (scrollToPreview && scroller?.panel != null)
-                    scroller.ScrollTo(previewSelect);
+                    scroller.ScrollTo(treasurePreview);
             }
-            previewSelect.RegisterValueChangedCallback(_ => ShowPreview(pool[previewSelect.index], false));
+
+            CosmeticRarity[] rarityOrder = { CosmeticRarity.Legendary, CosmeticRarity.Epic, CosmeticRarity.Rare };
+            foreach (CosmeticRarity rarity in rarityOrder)
+            {
+                CosmeticItem[] groupItems = pool.Where(item => item.Rarity == rarity).ToArray();
+                if (groupItems.Length == 0)
+                    continue;
+                var groupHead = Box("treasure-pool-group-header");
+                groupHead.Add(RarityBadge(rarity));
+                groupHead.Add(Txt($"{groupItems.Length} 款", "treasure-pool-group-count"));
+                poolSection.Add(groupHead);
+
+                var strip = Box("treasure-pool-strip");
+                foreach (CosmeticItem item in groupItems)
+                {
+                    CosmeticItem captured = item;
+                    bool owned = controller.OwnsCosmetic(captured.Id);
+                    var card = Btn(string.Empty, () => ShowPreview(captured, false),
+                        "treasure-pool-card " + CosmeticRarityClass(captured.Rarity),
+                        "treasure-pool-card-" + captured.Id);
+                    card.tooltip = $"{CosmeticRarityName(captured.Rarity)} · {captured.Name}（{captured.Description}）";
+                    var cardTop = Box("treasure-pool-card-top");
+                    cardTop.pickingMode = PickingMode.Ignore;
+                    cardTop.Add(Txt(CosmeticCategoryName(captured.Category), "cosmetic-cat-tag shell-truncate"));
+                    if (owned)
+                        cardTop.Add(Txt("已拥有", "treasure-pool-owned-dot"));
+                    card.Add(cardTop);
+
+                    var thumb = Box("treasure-pool-thumb");
+                    thumb.pickingMode = PickingMode.Ignore;
+                    thumb.Add(BuildCosmeticThumbnail(captured));
+                    card.Add(thumb);
+
+                    card.Add(Txt(captured.Name, "treasure-pool-card-name shell-truncate"));
+                    poolCards[captured.Id] = card;
+                    strip.Add(card);
+                }
+                poolSection.Add(strip);
+            }
+            host.Add(poolSection);
             ShowPreview(pool[previewIndex], false);
 
             var redemption = Box("treasure-control-panel");

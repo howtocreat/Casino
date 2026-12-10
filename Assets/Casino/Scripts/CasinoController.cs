@@ -118,6 +118,12 @@ namespace Casino
             this.saveDirectory = saveDirectory;
             Floor = new CasinoFloor(floorSeed);
             session = new Session(saveDirectory);
+            foreach (CasinoTable table in Floor.Tables)
+            {
+                decimal winnings = session.UnclaimedAt(table.Id);
+                if (winnings > 0)
+                    table.KeepWinnings(winnings);
+            }
             Achievements = new AchievementTracker(saveDirectory);
             InitializeAccount(saveDirectory);
             CasinoBgmStyle initialBgm = BgmStyleForTrackId(EquippedCosmetic(CosmeticCategory.BgmTrack));

@@ -97,78 +97,52 @@ namespace Casino
         {
             if (recordsContentHost == null)
                 return;
+            PopulateRecordsPanel(recordsContentHost, controller);
+        }
 
-            recordsContentHost.Clear();
+        internal static void PopulateRecordsPanel(VisualElement host, CasinoController target)
+        {
+            if (host == null || target == null)
+                return;
+
+            host.Clear();
             var history = Box("history");
             var top = Box("history-top");
             var info = Box("history-info");
-            info.Add(Txt("本次会话明细", "history-title"));
-            info.Add(Txt("胜 " + controller.Wins + "   负 " + controller.Losses + "   和 " + controller.Pushes, "history-counts"));
+            info.Add(Txt("单机对局记录（永久自动保存）", "history-title"));
+            info.Add(Txt($"近 {target.Records.Count} 局（上限 {Session.MaxSavedRounds} 局） · 胜 {target.Wins}   负 {target.Losses}   和 {target.Pushes}", "history-counts"));
             top.Add(info);
-            if (!confirmClearRecords)
-            {
-                var tools = Box("record-tools");
-                var export = Btn("导出 JSON", controller.ExportRecords, "button-secondary", "export-records");
-                export.SetEnabled(controller.Records.Count > 0);
-                tools.Add(export);
-                var clear = Btn("清空记录", () =>
-                {
-                    confirmClearRecords = true;
-                    RefreshRecords();
-                }, "button-secondary", "clear-records");
-                clear.SetEnabled(controller.Records.Count > 0);
-                tools.Add(clear);
-                top.Add(tools);
-            }
+            var tools = Box("record-tools");
+            var export = Btn("导出 JSON", target.ExportRecords, "button-secondary", "export-records");
+            export.SetEnabled(target.Records.Count > 0);
+            tools.Add(export);
+            top.Add(tools);
             history.Add(top);
 
-            if (confirmClearRecords)
-                history.Add(BuildClearRecordsConfirmation());
-            if (!string.IsNullOrWhiteSpace(controller.RecordsFeedback))
+            if (!string.IsNullOrWhiteSpace(target.RecordsFeedback))
             {
-                var feedback = Txt(controller.RecordsFeedback, "records-feedback");
+                var feedback = Txt(target.RecordsFeedback, "records-feedback");
                 feedback.name = "records-feedback";
                 feedback.pickingMode = PickingMode.Position;
                 feedback.selection.isSelectable = true;
                 history.Add(feedback);
             }
 
-            if (controller.Records.Count == 0)
+            if (target.Records.Count == 0)
             {
                 var empty = Box("history-empty");
-                empty.Add(Txt("还没有对局", "empty-title"));
-                empty.Add(Txt("完成一局游戏后，会在这里看到结算。", "empty-description"));
+                empty.Add(Txt("还没有单机对局记录", "empty-title"));
+                empty.Add(Txt("完成一局单机游戏后，结算明细会永久自动保存在这里。", "empty-description"));
                 history.Add(empty);
             }
             else
             {
                 history.Add(RecordLine("时间", "游戏", "选择", "结果", "下注 (QM)", "净额 (QM)", "history-columns", null));
-                foreach (var record in controller.Records)
+                foreach (var record in target.Records)
                     history.Add(RecordLine(record.PlayedAt, FindTable(PageFor(record.Game)).Title, record.Choice,
                         record.Result, Amount(record.Wager), Signed(record.Profit), "history-row", ProfitColor(record.Profit)));
             }
-            recordsContentHost.Add(history);
-        }
-
-        private VisualElement BuildClearRecordsConfirmation()
-        {
-            var confirm = Box("records-confirm");
-            confirm.Add(Txt("清空本次游戏的 " + Amount(controller.RoundsPlayed) + " 局记录？", "records-confirm-title"));
-            confirm.Add(Txt("清空后，会话统计从下一局开始计算，永久生涯与余额将保留。", "records-confirm-copy"));
-
-            var actions = Box("record-tools");
-            actions.Add(Btn("取消", () =>
-            {
-                confirmClearRecords = false;
-                RefreshRecords();
-            }, "button-secondary", "cancel-clear-records"));
-            actions.Add(Btn("确认清空记录", () =>
-            {
-                confirmClearRecords = false;
-                controller.ClearRecords();
-            }, "button-danger", "confirm-clear-records"));
-            confirm.Add(actions);
-            return confirm;
+            host.Add(history);
         }
 
         private static VisualElement RecordLine(string time, string game, string choice, string result,
@@ -305,7 +279,7 @@ namespace Casino
 
             var about = Box("about-panel");
             about.Add(Txt("澳门雅局 · v" + CasinoController.Version, "history-title"));
-            about.Add(Txt("每次启动单机从 10,000 QM 币和空白记录开始；金灿、外观珍藏与藏宝阁保底永久保存于 account.json。商店以模拟美元定价，实际扣款 USD 0.00。", "rule-paragraph"));
+            about.Add(Txt("首次启动赠送 10,000 QM 币，单机余额、未领赢款与最近 300 局明细均永久自动保存；金灿、外观珍藏与藏宝阁保底永久保存于 account.json。商店以模拟美元定价，实际扣款 USD 0.00。", "rule-paragraph"));
             body.Add(about);
 
             RefreshSettings();
@@ -385,8 +359,8 @@ namespace Casino
                 settingsBannerSlot.text = $"档案 {slotNum}";
             if (settingsBannerTitle != null)
                 settingsBannerTitle.text = string.IsNullOrEmpty(title)
-                    ? $"头像框：{CasinoAvatar.Frames[Math.Clamp(frame, 0, CasinoAvatar.Frames.Length - 1)]} · 暂未佩戴成就称号"
-                    : $"佩戴称号：{title} · 头像框：{CasinoAvatar.Frames[Math.Clamp(frame, 0, CasinoAvatar.Frames.Length - 1)]}";
+                    ? $"基础边框：{CasinoAvatar.Frames[Math.Clamp(frame, 0, CasinoAvatar.Frames.Length - 1)]} · 暂未佩戴成就称号"
+                    : $"佩戴称号：{title} · 基础边框：{CasinoAvatar.Frames[Math.Clamp(frame, 0, CasinoAvatar.Frames.Length - 1)]}";
 
             // Refresh 3-tab active states & pane visibility
             settingsTabGeneralBtn?.EnableInClassList("choice-selected", activeSettingsTab == SettingsTab.General);

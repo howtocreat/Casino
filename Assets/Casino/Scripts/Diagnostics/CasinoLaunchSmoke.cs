@@ -53,9 +53,12 @@ namespace Casino
             {
                 yield return CaptureSmoke("main-menu");
                 OpenMenuOverlay("profile");
+                yield return new WaitForEndOfFrame();
                 RequireSmoke(overlayPage == GlobalPage.Profile &&
+                    overlayRoot.resolvedStyle.backgroundColor.a > 0.5f &&
+                    root.IndexOf(dropdownLayer) > root.IndexOf(overlayRoot) &&
                     overlayRoot.Query<Button>(className: "party-avatar-option").ToList().Count == 12,
-                    "The profile did not mount all twelve badges.");
+                    "The profile overlay did not style properly, layer below dropdown, or mount all twelve badges.");
                 TextField nickname = overlayRoot.Q<TextField>("profile-nickname");
                 nickname.Focus();
                 nickname.Q(className: "unity-text-field__input")?.Focus();
@@ -90,6 +93,12 @@ namespace Casino
                     controller.SetFullscreen(false);
                     yield return Until(() => !Screen.fullScreen, "The standalone layout check did not leave fullscreen.");
                 }
+                OpenMenuOverlay("store");
+                RequireSmoke(overlayPage == GlobalPage.Shop, "Store overlay did not open over solo lobby.");
+                Click("nav-floor");
+                RequireSmoke(!overlayPage.HasValue && controller.ActivePage == CasinoPage.Floor,
+                    "Clicking solo top-bar navigation while an overlay was open did not close the overlay and navigate.");
+                Click("nav-lobby");
                 Click("nav-avatar-capsule");
                 RequireSmoke(root.Q("nav-rules") == null, "The avatar menu still links to the retired rules guide.");
                 Click("nav-main-menu");
@@ -125,7 +134,7 @@ namespace Casino
                     Click("main-multiplayer");
                     Click("party-back");
                     yield return null;
-                    RequireSmoke(root.childCount == 3 && client == null && host == null && beacon == null && discovery == null &&
+                    RequireSmoke(root.childCount == 4 && client == null && host == null && beacon == null && discovery == null &&
                         displayed == null && pendingSocial.Count == 0 &&
                         UnityEngine.Object.FindObjectsByType<AudioSource>().Length == audioSources,
                         "Repeated mode changes retained a network endpoint, room view, or additional audio source.");

@@ -470,14 +470,23 @@ namespace Casino
                 game.JoinObservedTable();
                 Require(game.SeatedTable == slot, "Player did not get immediate priority seat at slot machine.");
 
-                // Optional session resume across restarts.
+                // Permanent solo persistence across restarts + 300-round history cap.
                 game.Redeem("777");
-                var restarted = new CasinoController(null, directory, 161);
-                Require(restarted.Balance == Session.StartingChips && restarted.CanResumeSession,
-                    "New launch should start at 10,000 QM while offering optional checkpoint resume.");
-                restarted.ResumeSavedSession();
-                Require(restarted.Balance == Session.StartingChips + Session.GiftChips && !restarted.CanResumeSession,
-                    "ResumeSavedSession did not restore saved QM balance.");
+                using (var restarted = new CasinoController(null, directory, 161))
+                {
+                    Require(restarted.Balance == Session.StartingChips + Session.GiftChips,
+                        "Restart did not automatically restore saved solo QM balance.");
+                }
+                string capDir = Path.Combine(directory, "cap-check");
+                var cappedSession = new Session(capDir);
+                Require(cappedSession.Balance == Session.StartingChips && cappedSession.Rounds.Count == 0,
+                    "Fresh save directory must start at 10,000 QM with zero rounds.");
+                for (int i = 0; i < Session.MaxSavedRounds + 12; i++)
+                    cappedSession.Record(new RoundResult(GameKind.Baccarat, 10m, 10m), "Player", "Win");
+                var reloadedCap = new Session(capDir);
+                Require(reloadedCap.Rounds.Count == Session.MaxSavedRounds &&
+                        reloadedCap.Balance == Session.StartingChips + (Session.MaxSavedRounds + 12) * 10m,
+                    "Permanent solo checkpoint did not enforce the 300-round cap while preserving total QM balance.");
             }
             finally
             {
@@ -872,9 +881,10 @@ namespace Casino
 
                 using (var restarted = new CasinoController(null, directory, 201))
                 {
-                    Require(restarted.Balance == Session.StartingChips &&
+                    Require(restarted.Balance == game.Balance &&
+                            restarted.RoundsPlayed == game.RoundsPlayed &&
                             restarted.Achievements.UnlockedCount == unlockedBeforeRestart,
-                        "achievements.json did not persist unlocked honors independently of session balance reset.");
+                        "Restart did not persist solo QM balance, rounds, and unlocked honors.");
                 }
 
                 // Trigger two-step debug reset via controller & UI
@@ -929,7 +939,8 @@ namespace Casino
                 using var game = new CasinoController(null, directory, 230);
                 game.Redeem("777");
                 using var restarted = new CasinoController(null, directory, 231);
-                Require(restarted.CanResumeSession, "Expected saved checkpoint to exist.");
+                Require(restarted.Balance == Session.StartingChips + Session.GiftChips,
+                    "Expected saved solo QM balance to auto-restore on startup.");
                 using var view = new CasinoView(root, restarted);
                 view.Render();
 
@@ -1148,10 +1159,11 @@ namespace Casino
                 game.SelectStoreTab(StoreTab.Treasure);
                 Require(root.Q("treasure-open-odds") != null && root.Q("treasure-open-history") != null &&
                         root.Q("treasure-wish-target") != null && root.Q("treasure-redemption") != null &&
+                        root.Q("treasure-preview-strip") != null && root.Q("treasure-pool-card-table-golden-banquet") != null &&
                         root.Q("treasure-draw-10") != null &&
                         root.Q<Label>("treasure-epic-pity-label")?.text.Contains("0 / 10", StringComparison.Ordinal) == true &&
                         root.Q<Label>("treasure-pity-label")?.text.Contains("距必得传说还差 60 抽", StringComparison.Ordinal) == true,
-                    "Treasure tab is missing disclosure, history, wish, redemption, ten-pull, or pity controls.");
+                    "Treasure tab is missing disclosure, history, wish, redemption, thumbnail preview strip, ten-pull, or pity controls.");
                 TreasureDrawResult lowDraw = game.DrawTreasure(1, new Random(241));
                 Require(lowDraw.Code == AccountResultCode.InsufficientJincan &&
                         game.ActiveStoreTab == StoreTab.Recharge,
@@ -1254,11 +1266,12 @@ namespace Casino
                     "VectorPlayingCard did not apply Black Gold card face class.");
                 blackGoldCard.RemoveFromHierarchy();
 
-                // 7. Persistence across restart: solo QM resets to 10,000 while JinCan & equipped cosmetics persist permanently
+                // 7. Persistence across restart: solo QM, JinCan & equipped cosmetics all persist permanently
+                decimal persistedBalance = game.Balance;
                 long persistedJincan = game.JincanBalance;
                 using (var restarted = new CasinoController(null, directory, 242))
                 {
-                    Require(restarted.Balance == Session.StartingChips &&
+                    Require(restarted.Balance == persistedBalance &&
                             restarted.JincanBalance == persistedJincan &&
                             restarted.IsCosmeticEquipped("card-back-porcelain") &&
                             restarted.IsCosmeticEquipped("faces-black-gold") &&
@@ -1268,7 +1281,7 @@ namespace Casino
                             VectorPlayingCard.ActiveFaceSkin == "faces-black-gold" &&
                             CasinoChipGraphic.ActiveChipStyle == "chips-obsidian" &&
                             restarted.Audio.CurrentBgmStyle == CasinoBgmStyle.MidnightVelvet,
-                        "Restart did not reset solo QM to 10,000 while preserving permanent JinCan and equipped cosmetics.");
+                        "Restart did not preserve permanent solo QM balance, JinCan, and equipped cosmetics.");
                 }
             }
             finally
@@ -1644,16 +1657,14 @@ namespace Casino
             using (var restored = new CasinoController(null, directory, 64))
             {
                 restored.SetPatronCount(0);
-                restored.ResumeSavedSession();
                 CasinoTable table = restored.Floor.Tables.First(t => t.Id == tableId);
                 Require(restored.Balance == 10000m && table.UnclaimedProfit == 190m && restored.RoundsPlayed == 1,
-                    "Restoring the checkpoint must retain pending winnings without crediting them yet.");
+                    "Auto-restoring the checkpoint must retain pending winnings without crediting them yet.");
                 restored.ObserveTable(table);
                 restored.JoinObservedTable();
                 Require(restored.Balance == 10190m && table.UnclaimedProfit == 0m, "Joining a restored table must pay winnings once.");
             }
             using var reopened = new CasinoController(null, directory, 64);
-            reopened.ResumeSavedSession();
             Require(reopened.Balance == 10190m && reopened.Floor.Tables.All(t => t.UnclaimedProfit == 0m),
                 "A collected win remained in the next checkpoint.");
         }

@@ -25,7 +25,6 @@ namespace Casino
             internal bool WatchingOnly;
             internal bool Spectator;
             internal string ReconnectToken = Guid.NewGuid().ToString("N");
-            internal readonly Dictionary<string, int> InteractionItems = new Dictionary<string, int>(StringComparer.Ordinal);
             internal double NextSocialAt;
             internal double NextChatAt;
             internal int Interactions;
@@ -40,8 +39,6 @@ namespace Casino
         private readonly Dictionary<string, PartyAvatarBlob> avatars = new Dictionary<string, PartyAvatarBlob>();
         private readonly Random random;
         private readonly Func<DateTimeOffset> utcNow;
-        private readonly Func<string, bool> hostOwnsCosmetic;
-        private readonly Func<PartySocial.PropOption, int, bool> useHostAccount;
         private readonly List<ChipHistoryPoint> chipHistory = new List<ChipHistoryPoint>();
         private readonly Queue<PartySocialEvent> socialHistory = new Queue<PartySocialEvent>();
         private readonly Queue<PartyChatEvent> chatHistory = new Queue<PartyChatEvent>();
@@ -73,13 +70,10 @@ namespace Casino
         internal event Action<PartyChatEvent> Chat;
         internal event Action<int, PartyHonorProgress> Honor;
 
-        internal HoldemPartyServer(Random random = null, Func<DateTimeOffset> utcNow = null, Func<string, bool> hostOwnsCosmetic = null,
-            Func<PartySocial.PropOption, int, bool> useHostAccount = null)
+        internal HoldemPartyServer(Random random = null, Func<DateTimeOffset> utcNow = null)
         {
             this.random = random ?? new ShuffleRandom();
             this.utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
-            this.hostOwnsCosmetic = hostOwnsCosmetic;
-            this.useHostAccount = useHostAccount;
         }
 
         private sealed class ShuffleRandom : Random
@@ -301,7 +295,7 @@ namespace Casino
                 return false;
 
             Player sender = players[seat];
-            if (now < sender.NextSocialAt || !SpendInteractionItem(sender, itemId, count))
+            if (now < sender.NextSocialAt)
                 return false;
             sender.NextSocialAt = now + PartySocial.Cooldown;
             if (Phase != PartyPhase.Waiting)
@@ -315,55 +309,6 @@ namespace Casino
             }
             Remember(socialHistory, social);
             Social?.Invoke(social);
-            return true;
-        }
-
-        // Only trusted host-side code can grant items. Cards and wire messages carry no inventory.
-        internal bool GrantInteractionItem(int peer, string itemId, int units = 1)
-        {
-            int seat = SeatFor(peer);
-            bool permanent = PartySocial.IsPermanent(itemId);
-            if (seat < 0 || units <= 0 || (permanent ? units != 1 : !PartySocial.IsConsumable(itemId)))
-                return false;
-            Dictionary<string, int> inventory = players[seat].InteractionItems;
-            inventory.TryGetValue(itemId, out int owned);
-            if (!permanent && units > int.MaxValue - owned)
-                return false;
-            inventory[itemId] = permanent ? 1 : owned + units;
-            return true;
-        }
-
-        internal bool GrantCatalogProp(int target, PartySocial.PropOption prop, int count,
-            Func<PartySocial.PropOption, int, bool> buyGrant)
-        {
-            if (target <= 0 || target >= MaxMembers || players[target]?.Connected != true ||
-                prop?.Id == null || (count != 1 && count != 10))
-                return false;
-            Player recipient = players[target];
-            recipient.InteractionItems.TryGetValue(prop.Id, out int owned);
-            int units = prop.SingleUse ? count : 1;
-            if (!prop.SingleUse && owned > 0)
-                return true;
-            if (units > int.MaxValue - owned || !buyGrant(prop, units))
-                return false;
-            return GrantInteractionItem(recipient.Peer, prop.Id, units);
-        }
-
-        private bool SpendInteractionItem(Player sender, string itemId, int count)
-        {
-            if (itemId == null)
-                return true;
-            if (sender.Peer == hostPeer && PartySocial.PaidOption(itemId) is PartySocial.PropOption prop)
-                return useHostAccount?.Invoke(prop, count) == true;
-            sender.InteractionItems.TryGetValue(itemId, out int owned);
-            if (PartySocial.IsPermanent(itemId))
-                return owned > 0 || (sender.Peer == hostPeer && hostOwnsCosmetic?.Invoke(itemId) == true);
-            if (owned < count)
-                return false;
-            if (owned == count)
-                sender.InteractionItems.Remove(itemId);
-            else
-                sender.InteractionItems[itemId] = owned - count;
             return true;
         }
 
@@ -617,8 +562,6 @@ namespace Casino
                     ? Math.Clamp(nextHandDeadline - now, 0, Settings.NextHandSeconds) : -1,
                 VoteSeconds = voteDeadline > now ? voteDeadline - now : -1, VoteExpired = voteExpired, VoteRound = voteRound,
                 Standings = standings, ReconnectToken = viewer < 0 ? null : players[viewer].ReconnectToken,
-                PropGrants = viewer < 0 ? null : players[viewer].InteractionItems
-                    .Where(item => PartySocial.PaidOption(item.Key) != null).ToDictionary(item => item.Key, item => item.Value),
                 CurrentBestHandName = live && viewerIndex >= 0 && round.Board.Count >= 3
                     ? HoldemRound.BestHand(round.Seats[viewerIndex].Hole, round.Board).Name : null,
                 HistoryCount = chipHistory.Count, ChipHistory = includeChipHistory ? chipHistory.ToArray() : null,

@@ -1,10 +1,10 @@
-# Casino 3.1.0
+# Casino 3.1.1
 
 Casino is a 2D, Chinese-language simulation of a Macau-style casino. Play **Texas Hold'em with 2–8 players over LAN** or explore **10 casino games across 86 tables and machines** in single-player. QM chips and JinCan are virtual currencies. The in-game shop simulates purchases at USD 0.00.
 
-**Local source and Windows x64 build** 3.1.0 · **Unity** 6000.6.9f1 · **Public Windows download** 2.2.1
+**Local source and Windows x64 build** 3.1.1 · **Unity** 6000.6.9f1 · **Public Windows download** 2.2.1
 
-See the [3.1.0 release notes](Versions/3.1.0/README.md) and the [3.0.0 local build record](Versions/3.0.0/README.md).
+See the [3.1.1 release notes](Versions/3.1.1/README.md), [3.1.0 release notes](Versions/3.1.0/README.md), and the [3.0.0 local build record](Versions/3.0.0/README.md).
 
 ## Download and play
 
@@ -44,7 +44,7 @@ Windows executables, Android test APKs, and local archive ZIPs are stored outsid
 - Play baccarat, European roulette, blackjack, sic bo, fan-tan, craps, Caribbean stud, casino war, three-reel slots, and no-limit Texas Hold'em. The game includes optional odds and strategy hints.
 - Follow staged reveals, animated chips, and Macau baccarat roadmaps. Choose from three original procedural Macau jazz tracks (葡京雅韵, 路氹夜色, 南湾爵士) and adjust master, BGM, and SFX volume separately. Enable reduced animations for immediate reveals.
 - Browse 32 solo honors and nine LAN honors by 青铜, 白银, 鎏金, or 黑金. Preview and equip cosmetics across seven slots in the Collection Hall. Equip **专业四色牌** there to use four-color card faces. Selecting the equipped BGM track ends an audition and disables its preview button. Use the shared avatar dropdown to open your profile, settings, honors, collection, or shop over the current view.
-- Open **个人名片 → 单机战绩** for your current profile's career, the session QM chart, JSON export, and session record reset. The chart starts at 10,000 QM and adds the net result of each settled round. It excludes gift credits and JinCan exchanges. The **专注** page shares the chart. Select a patron on the wealth leaderboard or roster to see their current table and join or watch it.
+- Open **个人名片 → 单机战绩** for your current profile's career, the permanent solo QM chart, recent 300-round ledger, and JSON export. The chart starts from the 10,000 QM baseline and adds the net result of each settled round. It excludes gift credits and JinCan exchanges. The **专注** page shares the chart. Select a patron on the wealth leaderboard or roster to see their current table and join or watch it.
 - At a solo table, press **Space** to play, repeat the previous bet on a communal table, or start the next Hold'em hand when available. Press **Esc** to remove the latest uncommitted chip. If your QM is below the table minimum, use **快捷领礼金** or **金灿兑换 QM** in the betting area.
 
 Use **Alt + Enter** or the in-game fullscreen toggle to enter native borderless fullscreen on Windows. See the [version index](Versions/README.md) and [gameplay rules in Chinese](Docs/GAMEPLAY.md).
@@ -53,7 +53,7 @@ Use **Alt + Enter** or the in-game fullscreen toggle to enter native borderless 
 
 On Windows, preferences, checkpoints, achievement progress, and exported records are stored under **%USERPROFILE%\AppData\LocalLow\MacauTableLab\Casino**.
 
-New solo launches start at **10,000 QM**. Exchange **1 JinCan for 10 QM** using the top-right QM `+` button. **商店 → 金灿充值** offers **一键快捷到账** with a simulated receipt at **USD 0.00**. Select an item in **精品直售** to preview, buy, or equip it. In **藏宝阁祈愿**, choose single, five, or ten pulls. Legendary odds rise from pull 45 and guarantee a Legendary by pull 60. An Epic or better arrives within ten pulls. Set a Legendary wish, redeem Starlight, and review the latest 50 rewards.
+First-time solo launches start with **10,000 QM**, and your solo QM balance, unclaimed table winnings, and latest **300** solo rounds are saved and restored automatically across restarts. Exchange **1 JinCan for 10 QM** using the top-right QM `+` button. **商店 → 金灿充值** offers **一键快捷到账** with a simulated receipt at **USD 0.00**. Select an item in **精品直售** to preview, buy, or equip it. In **藏宝阁祈愿**, browse the pool via rarity-grouped thumbnail cards and choose single, five, or ten pulls. Legendary odds rise from pull 45 and guarantee a Legendary by pull 60. An Epic or better arrives within ten pulls. Set a Legendary wish, redeem Starlight, and review the latest 50 rewards.
 
 The separate **account.json** ledger keeps your JinCan, owned and equipped cosmetics, draw guarantee progress, and honor reward receipts between sessions. A progress reset clears solo and LAN honors and preserves those receipts. See the [account and economy reference](Docs/ACCOUNT-ECONOMY.md).
 
@@ -61,7 +61,7 @@ The separate **account.json** ledger keeps your JinCan, owned and equipped cosme
 
 - The host configures the buy-in, blinds, optional blind increases, planned hands, action timer, and next-hand cadence (`5 秒（默认）` / `8 秒` / `手动`). Chip inputs accept positive integers such as `1375` and `1,000,000`. Room connections default to **27777/TCP**, and discovery uses **27778/UDP**.
 - The preparation room shows its room ID and a **一键复制直连地址** button. At the table, press **F** to fold, **C** to check or call, and **R** to focus a legal raise. Between hands, select **下一手** or press **Space** to confirm. These shortcuts pause while editing text. Unanimous confirmation deals immediately, and timed rooms also deal when the countdown ends. Open **上一手** to review the latest settled board, key actions, and payouts.
-- Select another player's avatar for 12 interaction props and the room-scoped **屏蔽此玩家动效** toggle. Switch between **单发 ×1** and **10 连发 ×10**. The host can buy and send paid props or authorize a permanent unlock or consumable uses for a guest. The host checks ownership and remaining uses before broadcasting a batch. Reduced animations display one instant badge per batch.
+- Select another player's avatar for 12 interaction props and the room-scoped **屏蔽此玩家动效** toggle. Switch between **单发 ×1** and **10 连发 ×10**. Hosts and guests use their own local **account.json** JinCan balance and owned props equally: base props are free, permanent buyout props unlock once with JinCan for free reuse, and premium consumables spend JinCan directly per single or ten-shot batch (with automatic refund if a send is rejected). Reduced animations display one instant badge per batch.
 - Open the chat drawer with **T** or the handle. Type a message of up to 80 characters and press **Enter** to send. The drawer also includes quick phrases, blind and pot updates, and unread counts. Seat chat bubbles can be turned off in LAN settings. Free-text chat has its own 1.2-second cooldown, and props and quick phrases share a two-second cooldown. Custom image avatars and room-enabled cosmetics synchronize across seats.
 - When the planned hands end or only one eligible stack remains, the standings show each player's final stack and net result. Hover over the chip history chart to inspect all stacks for one hand and click to pin that hand. **发起加赛 +3 局** opens a 15-second vote. Every seated, connected player with chips must agree, and at least two must remain eligible. A player who declines can select **离座观战** and keep their existing stack frozen for the match. The next hand carries forward the stack values, dealer rotation, and blind schedule. **返回房间准备厅** recalls everyone to the same room and lets the host set up a fresh match. When one player holds every chip, the room can start a fresh match.
 - Join a match underway as a spectator. Spectators can view the public state and use chat and interactions. They can take an open seat when the room returns to preparation. Rejoin the same room from the same running client and profile to reclaim a disconnected seat and restore the match's stack history.
@@ -83,7 +83,7 @@ The script uses the root portable executable, or builds and packages it when the
 .\Casino-Portable.exe -profile 2
 ```
 
-The launcher accepts slots **1–8**. Each slot has its own solo and LAN careers, last 30 LAN hands, and **联机雅局** medals under **Multiplayer/**. Use **公开联机战绩** and **公开单机战绩** in your name card or LAN settings to share each career independently. In a room, you can change privacy and cosmetics. Slot switching is available after you leave. Existing profiles retain their LAN visibility setting and start with empty, private solo stats. Recent hand records go only to the player who played the hand. The host deals and settles each hand and sends each seat its own view. LAN play uses plain TCP and UDP discovery on a trusted private network. Use 3.1.0 on every PC for protocol v5.
+The launcher accepts slots **1–8**. Each slot has its own solo and LAN careers, last 30 LAN hands, and **联机雅局** medals under **Multiplayer/**. Use **公开联机战绩** and **公开单机战绩** in your name card or LAN settings to share each career independently. In a room, you can change privacy and cosmetics. Slot switching is available after you leave. Existing profiles retain their LAN visibility setting and start with empty, private solo stats. Recent hand records go only to the player who played the hand. The host deals and settles each hand and sends each seat its own view. LAN play uses plain TCP and UDP discovery on a trusted private network. Use 3.1.1 on every PC for protocol v5.
 
 ## Tests
 
@@ -94,7 +94,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestCore.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestFloor.ps1
 ```
 
-The core suites cover game rules, chip conservation, privacy, item grants and consumption, cosmetic broadcasts, spectators, paginated reconnect history, showdown, and account migrations. The floor smoke test writes to **Logs/floor-smoke.log**. Use `Play-Casino.cmd -casino-smoke solo` for the Unity Play Mode regression. Run `Tools/LaunchDualLanTest.ps1 -Smoke` for a two-process Windows match or add `-Direct` for a direct IPv4 join. Pass `-PortablePath` to test a candidate package before promoting it. Both LAN runs check closing a guest during their turn and reusing the room port. Launch checks use isolated saves under **Logs/**.
+The core suites cover game rules, chip conservation, privacy, equal local-account prop purchases and receipts, cosmetic broadcasts, spectators, paginated reconnect history, showdown, and account migrations. The floor smoke test writes to **Logs/floor-smoke.log**. Use `Play-Casino.cmd -casino-smoke solo` for the Unity Play Mode regression. Run `Tools/LaunchDualLanTest.ps1 -Smoke` for a two-process Windows match or add `-Direct` for a direct IPv4 join. Pass `-PortablePath` to test a candidate package before promoting it. Both LAN runs check closing a guest during their turn and reusing the room port. Launch checks use isolated saves under **Logs/**.
 
 ## Project layout
 

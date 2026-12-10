@@ -32,7 +32,8 @@ namespace Casino
 
         internal VisualElement Element { get; }
         internal VisualElement Dropdown { get; }
-        private bool DropdownOpen => Dropdown.style.display.value == DisplayStyle.Flex;
+        internal bool IsDropdownOpen => Dropdown.style.display.value == DisplayStyle.Flex;
+        private bool DropdownOpen => IsDropdownOpen;
 
         internal CasinoTopBar(CasinoController controller, CasinoIdentityBridge identity, VisualElement navigation,
             Action<GlobalPage> openPage, Action recharge, Action exchange, Action exit, string exitLabel)
@@ -63,7 +64,7 @@ namespace Casino
             right.Add(avatarButton);
             inner.Add(right);
 
-            Dropdown = View("shell-dropdown-overlay");
+            Dropdown = View("casino shell-dropdown-overlay");
             Dropdown.name = "avatar-dropdown-overlay";
             Dropdown.style.display = DisplayStyle.None;
             Dropdown.RegisterCallback<PointerDownEvent>(evt =>
@@ -77,7 +78,7 @@ namespace Casino
 
             void Open(GlobalPage page)
             {
-                DismissDropdown();
+                DismissDropdown(focusAvatar: false);
                 openPage(page);
             }
 
@@ -107,7 +108,7 @@ namespace Casino
                 dropdown.Add(View("shell-dropdown-line"));
                 exitButton = ActionButton(exitLabel, () =>
                 {
-                    DismissDropdown();
+                    DismissDropdown(focusAvatar: false);
                     exit();
                 }, "shell-dropdown-item shell-dropdown-exit", "nav-main-menu");
                 dropdown.Add(exitButton);
@@ -125,17 +126,20 @@ namespace Casino
 
         internal void FocusAvatar() => avatarButton.Focus();
 
-        internal bool DismissDropdown()
+        internal bool DismissDropdown(bool focusAvatar = true)
         {
             if (!DropdownOpen)
                 return false;
             SetDropdown(false);
-            FocusAvatar();
+            if (focusAvatar)
+                FocusAvatar();
             return true;
         }
 
         private void SetDropdown(bool open)
         {
+            if (open)
+                Dropdown.BringToFront();
             Dropdown.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
             avatarButton.EnableInClassList("shell-avatar-open", open);
         }

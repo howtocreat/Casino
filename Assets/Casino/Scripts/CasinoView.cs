@@ -87,6 +87,8 @@ namespace Casino
         private readonly Action returnToMenu;
         private readonly Action<GlobalPage> showGlobalPage;
         private readonly Action<StoreTab, string> showStore;
+        private readonly Func<CasinoPage, bool> interceptSoloNavigate;
+        private readonly VisualElement globalModalHost;
         private readonly bool embedded;
         private CasinoTopBar topBar;
         private CasinoView browseView;
@@ -121,13 +123,11 @@ namespace Casino
         private CasinoPage? mountedPage;
         private CasinoTable mountedTable;
         private string giftDraft = string.Empty;
-        private bool confirmClearRecords;
         private readonly Dictionary<CasinoPage, string> displayedBetGroups = new Dictionary<CasinoPage, string>();
         private ScrollView betScroll;
 
         // Lobby incremental state
         private VisualElement lobbyHeroActions;
-        private Button lobbyResumeButton;
         private VisualElement lobbyUnclaimedHost;
         private decimal lastLobbyUnclaimedTotal = -1m;
         private VisualElement lobbyGiftCopy;
@@ -204,7 +204,8 @@ namespace Casino
 
         internal CasinoView(VisualElement root, CasinoController controller, Action returnToMenu,
             Func<AchievementTracker> partyHonors, CasinoIdentityBridge identity,
-            Action<GlobalPage> showGlobalPage = null, Action<StoreTab, string> showStore = null, bool embedded = false, bool renderLobbyArt = true)
+            Action<GlobalPage> showGlobalPage = null, Action<StoreTab, string> showStore = null, bool embedded = false, bool renderLobbyArt = true,
+            VisualElement globalModalHost = null, Func<CasinoPage, bool> interceptSoloNavigate = null)
         {
             this.root = root;
             this.controller = controller;
@@ -213,6 +214,8 @@ namespace Casino
             this.identity = identity;
             this.showGlobalPage = showGlobalPage;
             this.showStore = showStore;
+            this.globalModalHost = globalModalHost;
+            this.interceptSoloNavigate = interceptSoloNavigate;
             this.embedded = embedded;
             if (renderLobbyArt)
             {
@@ -324,16 +327,25 @@ namespace Casino
                 RebuildHonorsResetControls();
                 return true;
             }
-            if (confirmClearRecords)
-            {
-                confirmClearRecords = false;
-                RefreshRecords();
-                return true;
-            }
             return false;
         }
 
         internal bool DismissAvatarDropdown() => topBar?.DismissDropdown() == true;
+        internal bool IsAvatarDropdownOpen => topBar?.IsDropdownOpen == true;
+        internal bool IsExchangeModalOpen => exchangeModalOpen;
+        internal VisualElement TopBarElement => topBar?.Element;
+        internal VisualElement DropdownElement => topBar?.Dropdown;
+        internal VisualElement ExchangeModalElement => exchangeModalOverlay;
+
+        internal void AttachGlobalLayer(VisualElement host)
+        {
+            if (host == null)
+                return;
+            if (topBar?.Dropdown != null && topBar.Dropdown.parent != host)
+                host.Add(topBar.Dropdown);
+            if (exchangeModalOverlay != null && exchangeModalOverlay.parent != host)
+                host.Add(exchangeModalOverlay);
+        }
 
         internal bool TryTableShortcut(KeyCode key)
         {
@@ -365,6 +377,8 @@ namespace Casino
             CloseStoreDialog(restoreFocus: false);
             ClosePatronCard(restoreFocus: false);
             browseView?.Dispose();
+            topBar?.Dropdown?.RemoveFromHierarchy();
+            exchangeModalOverlay?.RemoveFromHierarchy();
             root.Clear();
             ReleaseTexture(heroShade);
             ReleaseTexture(wheelArt);
@@ -414,8 +428,6 @@ namespace Casino
 
             if (pageChanged || tableChanged)
             {
-                if (pageChanged)
-                    confirmClearRecords = false;
                 MountPage(current);
                 if (scroll != null)
                     scroll.scrollOffset = Vector2.zero;
@@ -454,8 +466,9 @@ namespace Casino
             scroll.Add(shellBody);
             root.Add(scroll);
             root.Add(BuildHonorToastOverlay());
-            root.Add(topBar.Dropdown);
-            root.Add(BuildExchangeModalOverlay());
+            VisualElement modalHost = globalModalHost ?? root;
+            modalHost.Add(topBar.Dropdown);
+            modalHost.Add(BuildExchangeModalOverlay());
             RefreshIdentityPresentation();
             RefreshCurrencyDisplays();
         }
@@ -533,6 +546,13 @@ namespace Casino
         };
 
         private void ShowSoloPage(CasinoPage page)
+        {
+            if (interceptSoloNavigate != null && interceptSoloNavigate(page))
+                return;
+            NavigateSoloPageDirect(page);
+        }
+
+        internal void NavigateSoloPageDirect(CasinoPage page)
         {
             DismissAvatarDropdown();
             CloseExchangeModal();
@@ -669,7 +689,6 @@ namespace Casino
             betScroll = null;
             tableClock = null;
             lobbyHeroActions = null;
-            lobbyResumeButton = null;
             lobbyUnclaimedHost = null;
             lastLobbyUnclaimedTotal = -1m;
             lobbyGiftCopy = null;
@@ -752,7 +771,7 @@ namespace Casino
 
         private VisualElement BuildExchangeModalOverlay()
         {
-            exchangeModalOverlay = Box("exchange-modal-overlay");
+            exchangeModalOverlay = Box("casino exchange-modal-overlay");
             exchangeModalOverlay.name = "qm-exchange-modal";
             exchangeModalOverlay.style.display = DisplayStyle.None;
             exchangeModalOverlay.RegisterCallback<PointerDownEvent>(evt =>
@@ -782,7 +801,7 @@ namespace Casino
             balances.Add(jCard);
 
             var qCard = Box("exchange-balance-card");
-            qCard.Add(Txt("当前 QM 币（单机会话）", "exchange-balance-label"));
+            qCard.Add(Txt("当前 QM 币（永久自动保存）", "exchange-balance-label"));
             exchangeQmBalanceLabel = Txt("◈ 10,000", "exchange-balance-value");
             qCard.Add(exchangeQmBalanceLabel);
             balances.Add(qCard);
@@ -865,7 +884,10 @@ namespace Casino
                 exchangeFeedbackLabel.style.display = DisplayStyle.None;
             }
             if (exchangeModalOverlay != null)
+            {
+                exchangeModalOverlay.BringToFront();
                 exchangeModalOverlay.style.display = DisplayStyle.Flex;
+            }
             RefreshExchangeModalPreview();
         }
 
@@ -999,7 +1021,7 @@ namespace Casino
             kicker.Add(Txt("MACAU TABLE CLUB · 单人畅玩", "eyebrow"));
             copy.Add(kicker);
             copy.Add(Txt("澳门桌游馆", "hero-title"));
-            copy.Add(Txt("86 桌四区分厅实况运转 · 10 种澳门经典玩法 · 启动即赠 10,000 QM 币", "hero-subtitle"));
+            copy.Add(Txt("86 桌四区分厅实况运转 · 10 种澳门经典玩法 · 单机数据永久自动保存", "hero-subtitle"));
             lobbyHeroActions = Box("floor-actions hero-actions");
             lobbyHeroActions.Add(Btn("快速进入赌场  ›", () =>
                 {
@@ -1095,14 +1117,6 @@ namespace Casino
 
         private void RefreshLobby()
         {
-            // During the current debug phase, keep the underlying ResumeSavedSession mechanism intact
-            // while hiding the lobby resume button from the UI.
-            if (lobbyResumeButton != null)
-            {
-                lobbyResumeButton.RemoveFromHierarchy();
-                lobbyResumeButton = null;
-            }
-
             if (lobbyUnclaimedHost != null)
             {
                 decimal totalUnclaimed = controller.Floor.Tables.Sum(t => t.UnclaimedProfit);

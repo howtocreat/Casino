@@ -116,79 +116,68 @@ internal static partial class RuleTests
         SendGuest(1, "invented-prop");
         SendGuest(1, null, value: int.MaxValue);
         SendGuest(1, "frame-pearl");
-        SendGuest(1, "party-effect-dragon");
-        SendGuest(1, "prop-egg-single");
-        SendGuest(1, "prop-flowers-single");
-        Require(events.Count == 0 && guest.Error != null, "The host broadcast an invalid count, unknown prop, or forged inventory.");
+        SendGuest(1, "prop-fireworks", (int)PartyProp.ChampagneTower);
+        SendGuest(10, "prop-flowers-single", value: (int)PartyProp.Egg);
+        Require(events.Count == 0 && guest.Error != null, "The server broadcast an invalid count, unknown prop, or mismatched item ID.");
 
-        const string consumable = "prop-flowers-single";
-        const string permanent = "party-effect-dragon";
-        Require(!room.Server.GrantInteractionItem(2, consumable, -1) &&
-            !room.Server.GrantInteractionItem(2, "made-up", 1) &&
-            room.Server.GrantInteractionItem(2, consumable, 10), "Host-side consumable validation failed.");
-        SendGuest(10, consumable, value: (int)PartyProp.Egg);
-        SendGuest(10, consumable);
-        Require(events.Count == 1 && events[0].Count == 10 && events[0].ItemId == consumable,
-            "A legitimate ten-use batch did not broadcast exactly once.");
-        room.Pump(2);
-        SendGuest(1, consumable, time: 2);
-        Require(events.Count == 1, "A consumable with no remaining uses was accepted.");
+        // Free props work for both host and guest with 1x and 10x bursts and cooldown enforcement.
+        SendGuest(10, null, (int)PartyProp.Flowers, time: 0);
+        SendGuest(1, null, (int)PartyProp.Flowers, time: 1);
+        Require(events.Count == 1 && events[0].Count == 10 && events[0].From == 1,
+            "Guest free 10-shot prop failed or ignored cooldown.");
 
-        Require(room.Server.GrantInteractionItem(2, permanent), "Host-side permanent ownership could not be assigned.");
-        owner.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Action = (int)PartyProp.Flowers, Seat = 1, ItemId = permanent });
-        room.Pump(2);
-        Require(events.Count == 1 && owner.Error != null, "Another player used the guest's permanent unlock.");
-        SendGuest(1, permanent, time: 2);
-        SendGuest(10, permanent, time: 4);
-        Require(events.Select(social => social.Count).SequenceEqual(new[] { 10, 1, 10 }) && !guest.Closed,
-            "A permanent unlock was depleted or batch sending no longer works.");
-
+        // Guests and hosts equally purchase permanent buyout props and send single-use consumables via their own local account.json.
+        const PartyProp fan = PartyProp.FoldingFan;
+        const string fanId = "prop-folding-fan";
         const PartyProp tower = PartyProp.ChampagneTower;
         const string towerId = "prop-champagne-tower";
         var receipts = new List<(int Id, string Error)>();
         guest.PropReceipt += (id, error) => receipts.Add((id, error));
-        WithAccount((directory, ledger) =>
+
+        WithAccount((directory, guestLedger) =>
         {
-            Require(ledger.SimulateRecharge(JincanShop.Packs[0].Id) == AccountResultCode.Success, "Could not initialize the prop wallet.");
-            WriteAccountBalance(ledger, 51);
-            Require(ledger.PayForPartyProp(tower, 2) == AccountResultCode.UnknownProp &&
-                ledger.PayForPartyProp(tower, 10) == AccountResultCode.Success && ledger.Read().JincanBalance == 1 &&
-                ledger.PayForPartyProp(tower, 1) == AccountResultCode.InsufficientJincan,
+            Require(guestLedger.SimulateRecharge(JincanShop.Packs[0].Id) == AccountResultCode.Success, "Could not initialize guest prop wallet.");
+            WriteAccountBalance(guestLedger, 160);
+            Require(!guestLedger.OwnsProp(fanId) &&
+                guestLedger.BuyProp(fanId) == AccountResultCode.Success &&
+                guestLedger.OwnsProp(fanId) &&
+                guestLedger.BuyProp(fanId) == AccountResultCode.AlreadyOwned,
+                "Guest permanent prop buyout did not persist or allowed duplicate purchase.");
+
+            guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)fan, Count = 1, ItemId = fanId, PropRequestId = 1 });
+            room.Pump(2);
+            guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)fan, Count = 10, ItemId = fanId, PropRequestId = 2 });
+            room.Pump(4);
+            Require(events.Count == 3 && events[1].Value == (int)fan && events[2].Count == 10 &&
+                receipts.Count == 2 && receipts.All(r => r.Error == null),
+                "Guest could not send an owned permanent prop in 1x and 10x batches without host authorization.");
+
+            WriteAccountBalance(guestLedger, 51);
+            Require(guestLedger.PayForPartyProp(tower, 2) == AccountResultCode.UnknownProp &&
+                guestLedger.PayForPartyProp(tower, 10) == AccountResultCode.Success && guestLedger.Read().JincanBalance == 1 &&
+                guestLedger.PayForPartyProp(tower, 1) == AccountResultCode.InsufficientJincan,
                 "The ten-shot consumable did not charge atomically or reject an invalid count or insufficient balance.");
-            SendGuest(1, "prop-folding-fan", (int)PartyProp.FoldingFan, time: 6);
-            guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)tower, Count = 10, ItemId = towerId, PropRequestId = 1 });
+
+            guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)tower, Count = 10, ItemId = towerId, PropRequestId = 3 });
             room.Pump(6);
-            Require(events.Count == 3 && receipts.Count == 1 && receipts[0].Error != null,
-                "A guest received a catalog prop without a host grant.");
-            Require(ledger.PayForPartyProp(tower, 10, refund: true) == AccountResultCode.Success &&
-                room.Host.GrantCatalogProp(1, PartySocial.PaidOption(towerId), 10,
-                    (prop, count) => ledger.PayForPartyProp(prop.Value, count) == AccountResultCode.Success),
-                "The host could not buy a ten-use grant.");
-            room.Pump(6);
-            Require(guest.Snapshot.PropGrants[towerId] == 10 && !owner.Snapshot.PropGrants.ContainsKey(towerId),
-                "The grant balance did not reach only its recipient.");
-            guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)tower, Count = 10, ItemId = towerId, PropRequestId = 2 });
-            room.Pump(6);
-            Require(!guest.Snapshot.PropGrants.ContainsKey(towerId), "The consumed grant balance was not synchronized.");
-            guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)tower, Count = 1, ItemId = towerId, PropRequestId = 3 });
-            room.Pump(8);
             Require(events.Count == 4 && events[^1].Count == 10 && events[^1].Value == (int)tower &&
-                receipts.Count == 3 && receipts[1] == (2, null) && receipts[2].Id == 3 && receipts[2].Error != null,
-                "An exhausted grant was reusable or the client missed a receipt.");
-            SendGuest(1, "prop-fireworks", (int)tower, time: 8);
-            Require(events.Count == 4 && ledger.Read().JincanBalance == 1,
-                "A mismatched catalog prop was accepted or the authorizing wallet was charged twice.");
-            const string fan = "prop-folding-fan";
-            int purchases = 0;
-            bool BuyFan(PartySocial.PropOption prop, int count) { purchases += count; return true; }
-            Require(!room.Host.GrantCatalogProp(1, PartySocial.PaidOption(fan), 2, BuyFan) &&
-                room.Host.GrantCatalogProp(1, PartySocial.PaidOption(fan), 10, BuyFan) &&
-                room.Host.GrantCatalogProp(1, PartySocial.PaidOption(fan), 1, BuyFan) && purchases == 1,
-                "A permanent unlock accepted an invalid count, charged per shot, or charged again.");
-            SendGuest(10, fan, (int)PartyProp.FoldingFan, time: 8);
-            SendGuest(1, fan, (int)PartyProp.FoldingFan, time: 10);
-            Require(events.Count == 6 && guest.Snapshot.PropGrants[fan] == 1,
-                "Sending a catalog permanent prop consumed the unlock.");
+                receipts.Count == 3 && receipts[^1] == (3, null),
+                "Guest paid 10-shot consumable did not broadcast or acknowledge.");
+
+            // Rejected prop request (e.g. during cooldown) returns an error receipt so local ledger can refund cleanly.
+            guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)tower, Count = 1, ItemId = towerId, PropRequestId = 4 });
+            room.Pump(6.5);
+            Require(events.Count == 4 && receipts.Count == 4 && receipts[^1].Id == 4 && receipts[^1].Error != null,
+                "Cooldown-rejected prop did not return an error receipt.");
+            Require(guestLedger.PayForPartyProp(tower, 10, refund: true) == AccountResultCode.Success &&
+                guestLedger.Read().JincanBalance == 51,
+                "Refunding a rejected consumable charge did not restore exact JinCan.");
+
+            // Host can equally send paid props to guest.
+            owner.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 1, Action = (int)tower, Count = 1, ItemId = towerId, PropRequestId = 5 });
+            room.Pump(8);
+            Require(events.Count == 5 && events[^1].From == 0 && events[^1].Target == 1 && !guest.Closed,
+                "Host could not send a paid consumable prop to guest.");
         });
 
         void SendGuest(int count, string id = null, int value = (int)PartyProp.Flowers, double time = 0)

@@ -31,7 +31,7 @@ namespace Casino
 
             Camera camera = gameObject.AddComponent<Camera>();
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color32(11, 22, 19, 255);
+            camera.backgroundColor = new Color32(8, 18, 14, 255);
             camera.cullingMask = 0;
 
             panel = ScriptableObject.CreateInstance<PanelSettings>();
@@ -44,6 +44,11 @@ namespace Casino
             UIDocument document = ui.AddComponent<UIDocument>();
             document.panelSettings = panel;
             ui.SetActive(true);
+
+            StyleSheet casinoStyles = Resources.Load<StyleSheet>("Casino");
+            if (casinoStyles != null)
+                document.rootVisualElement.styleSheets.Add(casinoStyles);
+            document.rootVisualElement.AddToClassList("casino");
 
             Font sourceFont = Resources.Load<Font>("Fonts/NotoSansCJKsc-Regular");
             if (sourceFont != null)

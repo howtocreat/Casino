@@ -8,6 +8,7 @@ namespace Casino
     internal sealed partial class CasinoMenu
     {
         private readonly VisualElement overlayRoot = new VisualElement { name = "GlobalOverlayRoot" };
+        private readonly VisualElement dropdownLayer = new VisualElement { name = "GlobalDropdownLayer", pickingMode = PickingMode.Ignore };
         private readonly Dictionary<GlobalPage, Button> overlayTabs = new Dictionary<GlobalPage, Button>();
         private CasinoTopBar menuTopBar;
         private CasinoView overlayView;
@@ -23,6 +24,7 @@ namespace Casino
         private VisualElement keyboardRoot;
         private GlobalPage? overlayPage;
         private Label loungeCareer;
+        private Texture2D loungeScrim;
 
         private void MountGlobalOverlay()
         {
@@ -59,6 +61,8 @@ namespace Casino
             panel.Add(overlayScroll);
             overlayRoot.Add(panel);
             root.Add(overlayRoot);
+            Classes(dropdownLayer, "casino global-dropdown-layer");
+            root.Add(dropdownLayer);
             overlayView = new CasinoView(overlayPageHost, controller, null, () => PartyHonors, identityBridge,
                 OpenGlobalPage, OpenStoreOverlay, embedded: true, renderLobbyArt: false);
 
@@ -112,7 +116,31 @@ namespace Casino
             if (overlayPage.HasValue && overlayView.KeepStoreDialogFocus(focused))
                 return;
             if (overlayPage.HasValue && focused != overlayRoot && !overlayRoot.Contains(focused))
+            {
+                if (IsAllowedOverlayChromeFocus(focused))
+                    return;
                 overlayClose.Focus();
+            }
+        }
+
+        private bool IsAllowedOverlayChromeFocus(VisualElement focused) =>
+            dropdownLayer.Contains(focused) ||
+            (menuTopBar?.Element != null && menuTopBar.Element.Contains(focused)) ||
+            (solo?.TopBarElement != null && solo.TopBarElement.Contains(focused));
+
+        private bool InterceptSoloTopBarNavigate(CasinoPage page)
+        {
+            if (!overlayPage.HasValue)
+                return false;
+            if (ConfirmProfileDraft(() =>
+                {
+                    HideGlobalOverlay();
+                    solo.NavigateSoloPageDirect(page);
+                }))
+                return true;
+            HideGlobalOverlay();
+            solo.NavigateSoloPageDirect(page);
+            return true;
         }
 
         private void OpenStoreOverlay(StoreTab tab, string feedback = null)
@@ -135,10 +163,12 @@ namespace Casino
         {
             if (!overlayPage.HasValue)
             {
-                menuTopBar.DismissDropdown();
+                menuTopBar.DismissDropdown(focusAvatar: false);
                 solo.DismissAvatarDropdown();
+                solo.CloseExchangeModal();
                 overlayReturnFocus = root.panel?.focusController?.focusedElement as VisualElement;
                 overlayRoot.style.display = DisplayStyle.Flex;
+                dropdownLayer.BringToFront();
             }
 
             ReleaseOverlayPage();
@@ -333,14 +363,23 @@ namespace Casino
                 return true;
             }
             bool inSolo = soloRoot.style.display.value == DisplayStyle.Flex;
+            if (inSolo && solo.IsExchangeModalOpen)
+            {
+                solo.CloseExchangeModal();
+                return true;
+            }
+            if (inSolo && solo.DismissAvatarDropdown())
+                return true;
+            if (!inSolo && menuTopBar.DismissDropdown())
+                return true;
             if (overlayPage.HasValue)
             {
-                if (profileRecordsView?.DismissConfirmation() != true && !overlayView.DismissConfirmation())
+                if (!overlayView.DismissConfirmation())
                     CloseGlobalOverlay();
                 return true;
             }
             if (inSolo)
-                return solo.DismissConfirmation() || solo.DismissAvatarDropdown();
+                return solo.DismissConfirmation();
             if (CloseDetails())
                 return true;
             if (chatDrawerOpen)
@@ -348,7 +387,7 @@ namespace Casino
                 SetChatDrawerOpen(false);
                 return true;
             }
-            return menuTopBar.DismissDropdown();
+            return false;
         }
 
         private void ShowLeaveConfirmation(string message)
@@ -389,38 +428,74 @@ namespace Casino
 
         private void ExitFromMenuTopBar()
         {
-            if (menuRoot.name == "main-menu")
-                Exit();
-            else
-                ConfirmLeave();
+            void Proceed()
+            {
+                HideGlobalOverlay();
+                if (menuRoot.name == "main-menu")
+                    Exit();
+                else
+                    ConfirmLeave();
+            }
+            if (!ConfirmProfileDraft(Proceed))
+                Proceed();
         }
 
-        private void RefreshShellWallets() => menuTopBar.RefreshBalances();
+        private void RefreshShellWallets()
+        {
+            menuTopBar.RefreshBalances();
+            RefreshLoungeStatus();
+        }
 
         private void RefreshShellIdentity()
         {
             menuTopBar.RefreshIdentity();
-            if (loungeCareer != null)
-            {
-                PartyProfile current = EnsureActiveProfile();
-                loungeCareer.text = $"档案 {slot} · {current?.Nickname ?? "雅局玩家"} · 联机 {current?.Career?.Hands ?? 0:N0} 手";
-                loungeCareer.tooltip = loungeCareer.text;
-            }
+            RefreshLoungeStatus();
+        }
+
+        private void RefreshLoungeStatus()
+        {
+            if (loungeCareer == null)
+                return;
+            PartyProfile current = EnsureActiveProfile();
+            string name = current?.Nickname ?? "雅局玩家";
+            long lanHands = current?.Career?.Hands ?? 0;
+            loungeCareer.text = $"档案 {slot} · {name} · ◈ {controller.Balance:#,0.##} QM · 联机 {lanHands:N0} 手";
+            loungeCareer.tooltip = loungeCareer.text;
         }
 
         private void BuildLounge()
         {
             var lounge = Box("lounge");
             lounge.EnableInClassList("shell-compact-motion", controller.CompactAnimations);
+
+            Texture2D lobbyArt = Resources.Load<Texture2D>("Art/Lobby");
+            if (lobbyArt != null)
+            {
+                var photo = new Image { image = lobbyArt, scaleMode = ScaleMode.ScaleAndCrop, pickingMode = PickingMode.Ignore };
+                photo.AddToClassList("lounge-photo");
+                lounge.Add(photo);
+
+                loungeScrim ??= LoungeAtmosphere.CreateScrimTexture();
+                var scrim = new Image { image = loungeScrim, scaleMode = ScaleMode.StretchToFill, pickingMode = PickingMode.Ignore };
+                scrim.AddToClassList("lounge-scrim");
+                lounge.Add(scrim);
+            }
+
             lounge.Add(new LoungeAtmosphere(controller));
+            var frame = Box("lounge-frame");
+            frame.pickingMode = PickingMode.Ignore;
+            lounge.Add(frame);
 
             var row = Box("lounge-layout");
             var brand = Box("lounge-brand");
             brand.Add(Box("lounge-rule"));
-            brand.Add(Label("MACAU GRAND LOUNGE", "lounge-kicker"));
+            brand.Add(Label("MACAU TABLE CLUB", "lounge-kicker"));
             brand.Add(Label("澳门雅局", "lounge-title shell-truncate"));
-            brand.Add(Label("v" + CasinoController.Version, "lounge-version"));
-            brand.Add(Label("澳门风情的经典赌场\n独自入座，或邀好友同桌", "lounge-subtitle"));
+            var metaRow = Box("lounge-meta-row");
+            metaRow.Add(Label("v" + CasinoController.Version, "lounge-version"));
+            metaRow.Add(Label("翡翠暗金贵宾厅", "lounge-edition-tag"));
+            brand.Add(metaRow);
+            brand.Add(Label("澳门风情的经典娱乐场\n独自畅游八十六桌，或邀好友局域网同桌", "lounge-subtitle"));
             loungeCareer = Label(string.Empty, "lounge-career shell-truncate");
             brand.Add(loungeCareer);
             row.Add(brand);
@@ -435,31 +510,36 @@ namespace Casino
             quit.AddToClassList("lounge-quit");
             lounge.Add(quit);
             menuRoot.Add(lounge);
+            menuRoot.Add(menuTopBar.Element);
             RefreshShellIdentity();
         }
 
         private VisualElement BuildEntrance(bool singlePlayer)
         {
-            var card = Box(singlePlayer ? "lounge-entry lounge-entry-solo" : "lounge-entry");
-            card.Add(new LoungeBadge(singlePlayer));
-            card.Add(Label(singlePlayer ? "单人畅玩" : "多人联机", "lounge-entry-title shell-truncate"));
-            card.Add(Label(singlePlayer ? "86 张牌桌 · 10 种经典玩法" : "2–8 人零抽水德州", "lounge-entry-fact shell-truncate"));
-            bool canResume = singlePlayer && controller.CanResumeSession;
-            var second = Label(canResume ? "可继续上次牌局" : singlePlayer ? "自动存档 · 随时续玩" : "局域网直连 · 实时互动",
-                "lounge-entry-fact shell-truncate");
-            second.EnableInClassList("lounge-resume", canResume);
-            card.Add(second);
+            var card = Box(singlePlayer ? "lounge-entry lounge-entry-solo" : "lounge-entry lounge-entry-lan");
+            var head = Box("lounge-entry-head");
+            head.Add(new LoungeBadge(singlePlayer));
+            var titleCol = Box("lounge-entry-titles");
+            titleCol.Add(Label(singlePlayer ? "SOLO CASINO" : "LAN HOLD'EM", "lounge-entry-kicker shell-truncate"));
+            titleCol.Add(Label(singlePlayer ? "单人畅玩" : "多人联机", "lounge-entry-title shell-truncate"));
+            head.Add(titleCol);
+            card.Add(head);
+
+            card.Add(Label(singlePlayer ? "86 桌四区分厅 · 10 种经典玩法" : "2–8 人零抽水 · 局域网实时德州",
+                "lounge-entry-lead"));
+            card.Add(Label(singlePlayer ? "单机余额、未领赢款与战绩永久自动保存" : "局域网自动发现与 IP 直连，头像装扮同步",
+                "lounge-entry-sub"));
+            card.Add(Box("lounge-entry-divider"));
+
             var start = Button(singlePlayer ? "进入单人赌场" : "进入联机大厅", singlePlayer ? StartFromLounge : OpenLobby,
                 singlePlayer ? "main-solo" : "main-multiplayer");
-            Classes(start, singlePlayer ? "lounge-enter shell-gold-button" : "lounge-enter shell-outline-button");
+            Classes(start, singlePlayer ? "lounge-enter shell-gold-button" : "lounge-enter shell-jade-button");
             card.Add(start);
             return card;
         }
 
         private void StartFromLounge()
         {
-            if (controller.CanResumeSession)
-                controller.ResumeSavedSession();
             OpenSolo(CasinoPage.Lobby);
         }
     }

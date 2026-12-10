@@ -34,7 +34,7 @@ namespace Casino
             replayOpen = false;
             propCount = 1;
             propNotice = null;
-            giftingProps = false;
+            rechargeCost = 0;
             standingsMatch = 0;
             selectedHistoryHand = -1;
             clock = null;
@@ -765,7 +765,7 @@ namespace Casino
             replayOpen = false;
             inspectedSeat = -1;
             propNotice = null;
-            giftingProps = false;
+            rechargeCost = 0;
             playerDetails.Clear();
             playerDetails.style.display = DisplayStyle.None;
             return true;

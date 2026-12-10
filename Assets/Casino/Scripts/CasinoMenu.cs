@@ -74,11 +74,17 @@ namespace Casino
             };
             controller.ExternalHonorsReset = ResetAllPartyHonors;
 
+            StyleSheet casinoStyles = Resources.Load<StyleSheet>("Casino");
+            if (casinoStyles != null && !root.styleSheets.Contains(casinoStyles))
+                root.styleSheets.Add(casinoStyles);
+            root.AddToClassList("casino");
+
             root.Add(soloRoot);
             root.Add(menuRoot);
             solo = new CasinoView(soloRoot, controller, ShowMenu, () => PartyHonors, identityBridge,
-                OpenGlobalPage, OpenStoreOverlay);
-            menuRoot.styleSheets.Add(Resources.Load<StyleSheet>("Casino"));
+                OpenGlobalPage, OpenStoreOverlay, globalModalHost: dropdownLayer, interceptSoloNavigate: InterceptSoloTopBarNavigate);
+            if (casinoStyles != null)
+                menuRoot.styleSheets.Add(casinoStyles);
             menuRoot.AddToClassList("casino");
             menuRoot.AddToClassList("party-shell");
             menuRoot.RegisterCallback<GeometryChangedEvent>(Resize);
@@ -177,17 +183,18 @@ namespace Casino
 
         private void ShowMenu()
         {
+            HideGlobalOverlay();
             controller.SetSoloPresentation(false);
             if (controller.ActivePage != CasinoPage.Lobby)
                 controller.Navigate(CasinoPage.Lobby);
             ShowShell("main-menu");
             BuildLounge();
-            menuTopBar.Dropdown.BringToFront();
         }
 
         private void OpenSolo(CasinoPage page)
         {
-            menuTopBar.DismissDropdown();
+            HideGlobalOverlay();
+            menuTopBar.DismissDropdown(focusAvatar: false);
             controller.SetSoloPresentation(true);
             menuRoot.style.display = DisplayStyle.None;
             menuRoot.Clear();
@@ -196,12 +203,16 @@ namespace Casino
             soloRoot.name = "single-player";
             controller.Navigate(page);
             solo.Render();
+            dropdownLayer.Clear();
+            solo.AttachGlobalLayer(dropdownLayer);
+            dropdownLayer.BringToFront();
             if (page == CasinoPage.Lobby)
                 Debug.Log($"Casino {CasinoController.Version} floor ready: {controller.Floor.Tables.Count} tables, {controller.Floor.Patrons.Count} guests.");
         }
 
         private void ShowShell(string name)
         {
+            HideGlobalOverlay();
             CloseLeaveConfirmation();
             solo.CloseSoloBrowse();
             solo.DismissAvatarDropdown();
@@ -209,11 +220,16 @@ namespace Casino
             soloRoot.style.display = DisplayStyle.None;
             menuRoot.style.display = DisplayStyle.Flex;
             menuRoot.name = name;
-            menuTopBar.DismissDropdown();
+            menuTopBar.DismissDropdown(focusAvatar: false);
             menuRoot.Clear();
-            menuTopBar.SetExitLabel(name == "main-menu" ? "退出游戏" : "返回主菜单");
-            menuRoot.Add(menuTopBar.Element);
-            menuRoot.Add(menuTopBar.Dropdown);
+            bool isMainMenu = name == "main-menu";
+            menuTopBar.SetExitLabel(isMainMenu ? "退出游戏" : "返回主菜单");
+            menuTopBar.Element.EnableInClassList("lounge-topbar", isMainMenu);
+            if (!isMainMenu)
+                menuRoot.Add(menuTopBar.Element);
+            dropdownLayer.Clear();
+            dropdownLayer.Add(menuTopBar.Dropdown);
+            dropdownLayer.BringToFront();
             menuTopBar.RefreshIdentity();
             loungeCareer = null;
         }
@@ -231,7 +247,6 @@ namespace Casino
             header.Add(pageTitleLabel);
             if (back != null)
                 header.Add(Button(backText, back, "party-back"));
-            menuTopBar.Dropdown.BringToFront();
             content.Add(header);
             status = Label(string.Empty, "party-message");
             status.style.display = DisplayStyle.None;
@@ -355,7 +370,7 @@ namespace Casino
             discovery?.Dispose();
             discovery = null;
             LanSocketTransport transport = new LanSocketTransport();
-            var server = new HoldemPartyServer(hostOwnsCosmetic: controller.OwnsCosmetic, useHostAccount: UseHostProp);
+            var server = new HoldemPartyServer();
             try
             {
                 try { host = new PartyHost(transport, LanSocketTransport.DefaultPort, server); }
@@ -419,6 +434,8 @@ namespace Casino
             client.Joined += RestoreRoomFeed;
             client.AvatarReceived += OnPartyAvatarReceived;
             client.CosmeticsChanged += RefreshSeatCosmetics;
+            client.PropReceipt += OnPropReceipt;
+            pendingPropCharges.Clear();
             nextSocialAt = 0;
             nextChatAt = 0;
             Application.runInBackground = true;
@@ -580,6 +597,7 @@ namespace Casino
             localAddress = null;
             roomList = null;
             pendingSocial.Clear();
+            pendingPropCharges.Clear();
             mutedEffectPlayers.Clear();
             ClearRemoteAvatarCache();
             ResetChatState();
@@ -619,6 +637,14 @@ namespace Casino
                 CasinoAvatarImage.DestroyTexture(texture);
             customAvatarCache.Clear();
             ClearRemoteAvatarCache();
+            if (loungeScrim != null)
+            {
+                if (Application.isPlaying)
+                    UnityEngine.Object.Destroy(loungeScrim);
+                else
+                    UnityEngine.Object.DestroyImmediate(loungeScrim);
+                loungeScrim = null;
+            }
             menuRoot.UnregisterCallback<GeometryChangedEvent>(Resize);
             root.Clear();
         }

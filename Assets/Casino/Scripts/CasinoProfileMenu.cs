@@ -25,7 +25,8 @@ namespace Casino
         private bool profileSoloSelected;
         private VisualElement profileCareerHost;
         private VisualElement profileCareerPane;
-        private CasinoView profileRecordsView;
+        private VisualElement profileSoloRecordsHost;
+        private bool profileSoloRecordsSubscribed;
         private bool? profileSwitchAllowed;
         private Func<bool> profileHasDraft;
         private Func<bool> saveProfileDraft;
@@ -84,12 +85,12 @@ namespace Casino
             var titleField = new DropdownField("成就称号", titleChoices, Math.Max(0, titles.FindIndex(definition => definition.Id == profile.Title) + 1));
             titleField.AddToClassList("party-field");
             fields.Add(titleField);
-            var frameField = new DropdownField("头像框", CasinoAvatar.Frames.ToList(), Math.Clamp(profile.Frame, 0, 3));
+            var frameField = new DropdownField("基础边框风格", CasinoAvatar.Frames.ToList(), Math.Clamp(profile.Frame, 0, 3));
             frameField.AddToClassList("party-field");
             fields.Add(frameField);
             var ownedFrames = CosmeticCatalog.Items.Where(item => item.Category == CosmeticCategory.AvatarFrame &&
                 controller.OwnsCosmetic(item.Id)).ToList();
-            var shimmerField = new DropdownField("流光外观", ownedFrames.Select(item => item.Name).ToList(),
+            var shimmerField = new DropdownField("收藏室流光框", ownedFrames.Select(item => item.Name).ToList(),
                 ownedFrames.FindIndex(item => controller.IsCosmeticEquipped(item.Id)));
             shimmerField.AddToClassList("party-field");
             shimmerField.RegisterValueChangedCallback(_ =>
@@ -295,8 +296,8 @@ namespace Casino
 
         private void BuildLocalCareerPane()
         {
-            profileRecordsView?.Dispose();
-            profileRecordsView = null;
+            UnsubscribeProfileSoloRecords();
+            profileSoloRecordsHost = null;
             profileCareerPane.Clear();
             profileCareerHost = Box("party-panel profile-career-summary");
             profileCareerPane.Add(profileCareerHost);
@@ -305,11 +306,25 @@ namespace Casino
                 return;
 
             profileCareerPane.Add(new CasinoNetWorthChart(controller));
-            var recordsHost = Box("profile-session-records");
-            profileCareerPane.Add(recordsHost);
-            profileRecordsView = new CasinoView(recordsHost, controller, null, () => PartyHonors, identityBridge,
-                OpenGlobalPage, OpenStoreOverlay, embedded: true, renderLobbyArt: false);
-            profileRecordsView.SetEmbeddedPage(CasinoPage.Records);
+            profileSoloRecordsHost = Box("profile-session-records");
+            profileCareerPane.Add(profileSoloRecordsHost);
+            RefreshProfileSoloRecords();
+            controller.Changed += RefreshProfileSoloRecords;
+            profileSoloRecordsSubscribed = true;
+        }
+
+        private void RefreshProfileSoloRecords()
+        {
+            if (profileSoloRecordsHost != null)
+                CasinoView.PopulateRecordsPanel(profileSoloRecordsHost, controller);
+        }
+
+        private void UnsubscribeProfileSoloRecords()
+        {
+            if (!profileSoloRecordsSubscribed)
+                return;
+            controller.Changed -= RefreshProfileSoloRecords;
+            profileSoloRecordsSubscribed = false;
         }
 
         private void RefreshLocalCareer()
@@ -325,7 +340,7 @@ namespace Casino
                 return;
             }
             records.Add(Label(CareerLine(profile.Career), "party-wrap"));
-            records.Add(Label("最近 30 手", "party-section-title"));
+            records.Add(Label("最近 30 手联机牌谱", "party-section-title"));
             if (profile.Recent.Length == 0)
                 records.Add(Label("完成一手联机牌局后，这里会显示牌谱。", "party-muted party-wrap"));
             foreach (PartyHandRecord record in profile.Recent)
@@ -333,16 +348,25 @@ namespace Casino
                 string time = DateTimeOffset.TryParse(record.TimeUtc, out DateTimeOffset date)
                     ? date.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "—";
                 var item = Box("party-record");
-                item.Add(Label(time + "   " + Signed(record.Net), "party-name"));
-                item.Add(Label("底牌 " + CardsText(record.Hole) + "    公共牌 " + CardsText(record.Board), "party-muted party-wrap"));
+                var topRow = Box("party-record-top");
+                topRow.Add(Label(time, "party-record-time"));
+                string netClass = record.Net > 0 ? "party-record-net phase-positive"
+                    : record.Net < 0 ? "party-record-net phase-negative"
+                    : "party-record-net party-muted";
+                topRow.Add(Label(Signed(record.Net) + " 筹码", netClass));
+                item.Add(topRow);
+                var cardsRow = Box("party-record-cards");
+                cardsRow.Add(Label("底牌  " + CardsText(record.Hole), "party-record-pill"));
+                cardsRow.Add(Label("公共牌  " + CardsText(record.Board), "party-record-pill"));
+                item.Add(cardsRow);
                 records.Add(item);
             }
         }
 
         private void ReleaseProfilePage()
         {
-            profileRecordsView?.Dispose();
-            profileRecordsView = null;
+            UnsubscribeProfileSoloRecords();
+            profileSoloRecordsHost = null;
             profileCareerHost = null;
             profileCareerPane = null;
             profileHasDraft = null;
@@ -540,7 +564,7 @@ namespace Casino
             pen.Stroke();
             PartyInk.Shape(pen, brass, Color.clear, 0, P(.17f, .46f), P(.83f, .46f), P(.83f, .87f), P(.17f, .87f));
             PartyInk.Oval(pen, P(.5f, .65f), bounds.width * .06f, bounds.height * .075f,
-                new Color32(10, 13, 18, 255), Color.clear, 0);
+                new Color32(8, 18, 14, 255), Color.clear, 0);
         }
     }
 }

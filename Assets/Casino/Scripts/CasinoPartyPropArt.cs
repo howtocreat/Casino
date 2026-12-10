@@ -5,9 +5,9 @@ namespace Casino
 {
     internal sealed class PartyPropGraphic : VisualElement
     {
-        private static readonly Color Black = new Color32(10, 13, 18, 255);
-        private static readonly Color Panel = new Color32(26, 32, 45, 255);
-        private static readonly Color Steel = new Color32(154, 164, 180, 255);
+        private static readonly Color Black = new Color32(8, 18, 14, 255);
+        private static readonly Color Panel = new Color32(22, 43, 34, 255);
+        private static readonly Color Steel = new Color32(166, 184, 173, 255);
         private static readonly Color Ink = new Color32(242, 239, 233, 255);
         private static readonly Color Gold = new Color32(216, 178, 92, 255);
         private static readonly Color Champagne = new Color32(245, 215, 138, 255);

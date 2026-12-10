@@ -11,7 +11,7 @@ namespace Casino
 
     public sealed partial class CasinoController
     {
-        public const string Version = "3.1.0";
+        public const string Version = "3.1.1";
 
         public static IReadOnlyList<JincanPack> Packs => JincanShop.Packs;
 
@@ -37,10 +37,7 @@ namespace Casino
         public event Action AccountChanged;
         public event Action CosmeticsChanged;
 
-        private bool resumedSession;
         private string bgmPreviewTrackId;
-
-        public bool CanResumeSession => !resumedSession && RoundsPlayed == 0 && Balance == Session.StartingChips && session.HasSavedSession;
 
         // An overlay checkout may run while ActivePage still belongs to the solo table.
         internal bool StoreOverlayVisible { get; set; }
@@ -139,22 +136,6 @@ namespace Casino
 
             CosmeticsRevision++;
             CosmeticsChanged?.Invoke();
-        }
-
-        public void ResumeSavedSession()
-        {
-            if (!CanResumeSession || !session.RestoreCheckpoint())
-                return;
-            resumedSession = true;
-            foreach (CasinoTable table in Floor.Tables)
-            {
-                decimal winnings = session.UnclaimedAt(table.Id);
-                if (winnings > 0)
-                    table.KeepWinnings(winnings);
-            }
-            GiftFeedback = $"已恢复上次余额 {Balance:#,0.##} QM 币与 {RoundsPlayed} 局记录。";
-            RefreshBalance();
-            Notify();
         }
 
         public void SelectStoreTab(StoreTab tab, string feedback = null)
@@ -512,16 +493,6 @@ namespace Casino
                 Debug.LogWarning($"Casino records export failed: {exception.Message}");
                 RecordsFeedback = "记录导出失败，请检查文件夹权限和剩余空间。";
             }
-            Notify();
-        }
-
-        public void ClearRecords()
-        {
-            if (session.Rounds.Count == 0)
-                return;
-
-            session.ClearRecords();
-            RecordsFeedback = "已清空本次游戏的对局记录。";
             Notify();
         }
 
