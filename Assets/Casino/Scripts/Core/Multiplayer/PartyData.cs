@@ -537,6 +537,8 @@ namespace Casino
             new PropOption(PartyProp.MacauFireworks, "澳门夜空烟火秀", CosmeticRarity.Legendary, "prop-macau-fireworks", 30, true)
         });
         private static readonly Dictionary<int, PropOption> OptionsByValue = Options.ToDictionary(option => (int)option.Value);
+        private static readonly Dictionary<string, PropOption> PaidOptionsById =
+            Options.Where(option => option.Id != null).ToDictionary(option => option.Id, StringComparer.Ordinal);
         private static readonly string[] LegacyProps = { "送鲜花", "热咖啡", "敬香槟", "扔鸡蛋", "泼冰水桶", "折扇拍打" };
         private static readonly string[] Consumables =
             { "prop-flowers-single", "prop-coffee-single", "prop-champagne-single", "prop-egg-single", "prop-ice-water-single", "prop-fan-single" };
@@ -547,10 +549,16 @@ namespace Casino
         };
 
         internal static bool IsPermanent(string id) =>
-            CosmeticCatalog.TryGet(id, out CosmeticItem item) && item.Category == CosmeticCategory.PartyEffect &&
-            item.Acquisition.HasFlag(CosmeticAcquisition.DirectSale);
+            CosmeticCatalog.TryGetProp(id, out _) || IsLegacyEffect(id);
 
-        internal static bool IsConsumable(string id) => Array.IndexOf(Consumables, id) >= 0;
+        private static bool IsLegacyEffect(string id) => CosmeticCatalog.TryGet(id, out CosmeticItem item) &&
+            item.Category == CosmeticCategory.PartyEffect && item.Acquisition.HasFlag(CosmeticAcquisition.DirectSale);
+
+        internal static bool IsConsumable(string id) => Array.IndexOf(Consumables, id) >= 0 ||
+            PaidOption(id)?.SingleUse == true;
+
+        internal static PropOption PaidOption(string id) =>
+            id != null && PaidOptionsById.TryGetValue(id, out PropOption option) ? option : null;
 
         internal static PropOption LocalPaidProp(int value) =>
             value >= LegacyProps.Length && OptionsByValue.TryGetValue(value, out PropOption option) ? option : null;
@@ -562,7 +570,7 @@ namespace Casino
 
         internal static bool ValidProp(int value, int count, string id) =>
             (count == 1 || count == 10) && (value >= 0 && value < LegacyProps.Length
-                ? id == null || id == Consumables[value] || IsPermanent(id)
+                ? id == null || id == Consumables[value] || IsLegacyEffect(id)
                 : IsLocalPaidProp(value, id));
     }
 
@@ -707,6 +715,7 @@ namespace Casino
         public PartyHandReplay PreviousHand;
         public PartyChatEvent[] ChatHistory;
         public PartySocialEvent[] SocialHistory;
+        public Dictionary<string, int> PropGrants;
 
         internal bool IsValidFor(string playerId)
         {
@@ -720,6 +729,9 @@ namespace Casino
                 (HistoryCount > 1 && PreviousHand == null) ||
                 ChatHistory == null || ChatHistory.Length > PartySocial.FeedLimit || ChatHistory.Any(chat => chat?.IsValid != true) ||
                 SocialHistory == null || SocialHistory.Length > PartySocial.FeedLimit || SocialHistory.Any(social => social?.IsValid != true) ||
+                (PropGrants != null && (PropGrants.Count > PartySocial.Options.Count || PropGrants.Any(grant =>
+                    PartySocial.PaidOption(grant.Key) is not PartySocial.PropOption prop || grant.Value <= 0 ||
+                    (!prop.SingleUse && grant.Value != 1)))) ||
                 Pots == null || Pots.Length >= HoldemPartyServer.MaxPlayers ||
                 Standings == null || Standings.Length > HoldemPartyServer.MaxPlayers ||
                 !PartyWire.Finite(SecondsLeft) || !PartyWire.Finite(VoteSeconds) ||

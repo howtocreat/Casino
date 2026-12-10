@@ -355,7 +355,7 @@ namespace Casino
             discovery?.Dispose();
             discovery = null;
             LanSocketTransport transport = new LanSocketTransport();
-            var server = new HoldemPartyServer(hostOwnsCosmetic: controller.OwnsCosmetic);
+            var server = new HoldemPartyServer(hostOwnsCosmetic: controller.OwnsCosmetic, useHostAccount: UseHostProp);
             try
             {
                 try { host = new PartyHost(transport, LanSocketTransport.DefaultPort, server); }
@@ -416,9 +416,9 @@ namespace Casino
             client.Honor += PartyHonors.RecordPartyHonor;
             client.Social += EnqueueSocial;
             client.Chat += OnPartyChat;
+            client.Joined += RestoreRoomFeed;
             client.AvatarReceived += OnPartyAvatarReceived;
             client.CosmeticsChanged += RefreshSeatCosmetics;
-            client.PropReceipt += OnPropReceipt;
             nextSocialAt = 0;
             nextChatAt = 0;
             Application.runInBackground = true;
@@ -465,13 +465,9 @@ namespace Casino
             {
                 if (client.Snapshot != null && displayed != client.Snapshot)
                 {
-                    bool first = displayed == null;
                     RenderRoom(client.Snapshot);
                     SyncLanProfilePrivacy();
                     lastReconnect = (connectedEndpoint.Address, connectedEndpoint.Port, profile.PlayerId, client.Snapshot.ReconnectToken);
-                    if (first)
-                        foreach (PartyChatEvent chat in client.Snapshot.ChatHistory)
-                            OnPartyChat(chat);
                     foreach (string hash in remoteAvatarCache.Keys.Where(hash => !client.HasAvatarSeat(hash)).ToArray())
                     {
                         CasinoAvatarImage.DestroyTexture(remoteAvatarCache[hash]);

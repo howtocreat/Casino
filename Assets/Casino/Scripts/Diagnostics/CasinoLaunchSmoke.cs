@@ -18,7 +18,7 @@ namespace Casino
             if (index < 0 || index + 1 >= args.Length)
                 return null;
             string mode = args[index + 1];
-            return mode == "solo" || mode == "lan-host" || mode == "lan-guest" || mode == "lan-direct" ? mode : null;
+            return mode is "menu" or "solo" or "lan-host" or "lan-guest" or "lan-direct" ? mode : null;
         }
 
         internal static string SmokeSavePath(string[] args)
@@ -36,16 +36,37 @@ namespace Casino
             yield return new WaitForEndOfFrame();
             RequireSmoke(menuRoot.name == "main-menu" && menuRoot.worldBound.width > 0 &&
                 soloRoot.style.display.value == DisplayStyle.None, "The startup menu was not visibly mounted.");
+            if (mode == "menu")
+            {
+                Rect viewport = menuRoot.worldBound;
+                Rect soloEntry = menuRoot.Q<Button>("main-solo").worldBound;
+                Rect lanEntry = menuRoot.Q<Button>("main-multiplayer").worldBound;
+                RequireSmoke(soloEntry.width > 0 && lanEntry.width > 0 && !soloEntry.Overlaps(lanEntry) &&
+                    viewport.Contains(soloEntry.center) && viewport.Contains(lanEntry.center),
+                    "The main menu entries overlapped or fell outside the viewport.");
+                yield return CaptureSmoke($"main-menu-{Screen.width}x{Screen.height}");
+                ReportSmoke($"clean portable main menu at {Screen.width}×{Screen.height}");
+                FinishSmoke();
+                yield break;
+            }
             if (mode == "solo")
             {
                 yield return CaptureSmoke("main-menu");
-                Click("main-profile");
-                RequireSmoke(menuRoot.name == "player-profile" && root.Query<Button>(className: "party-avatar-option").ToList().Count == 12,
+                OpenMenuOverlay("profile");
+                RequireSmoke(overlayPage == GlobalPage.Profile &&
+                    overlayRoot.Query<Button>(className: "party-avatar-option").ToList().Count == 12,
                     "The profile did not mount all twelve badges.");
+                TextField nickname = overlayRoot.Q<TextField>("profile-nickname");
+                nickname.Focus();
+                nickname.Q(className: "unity-text-field__input")?.Focus();
+                RequireSmoke(IsTextInputFocused(root), "The shell did not recognize the profile text input.");
+                SendSmokeKey(KeyCode.Escape);
+                RequireSmoke(overlayPage == GlobalPage.Profile && !IsTextInputFocused(root),
+                    "Escape in a text field closed the overlay instead of releasing text focus.");
                 yield return CaptureSmoke("profile");
                 Click("profile-slot-2");
                 RequireSmoke(slot == 2 && profile?.PlayerId != null, "Profile switching failed.");
-                Click("party-back");
+                Click("global-overlay-close");
                 Click("main-solo");
                 RequireSmoke(soloRoot.style.display.value == DisplayStyle.Flex && root.Q("nav-lobby") != null &&
                     root.Q("nav-collection") != null && root.Q("nav-avatar-capsule") != null &&
@@ -73,11 +94,11 @@ namespace Casino
                 RequireSmoke(root.Q("nav-rules") == null, "The avatar menu still links to the retired rules guide.");
                 Click("nav-main-menu");
                 RequireSmoke(menuRoot.name == "main-menu", "The floor could not return to the main menu.");
-                Click("main-settings");
-                RequireSmoke(soloRoot.name == "public-settings" && controller.ActivePage == CasinoPage.Settings &&
-                    root.Q("toggle-pranks") == null && root.Q("toggle-four-color") == null &&
-                    root.Q("settings-profile-banner") != null,
-                    "Settings failed to open as a unified public page from the main menu.");
+                OpenMenuOverlay("settings");
+                RequireSmoke(overlayPage == GlobalPage.Settings && menuRoot.name == "main-menu" &&
+                    overlayRoot.Q("toggle-pranks") == null && overlayRoot.Q("toggle-four-color") == null &&
+                    overlayRoot.Q("settings-profile-banner") != null,
+                    "Settings failed to open over the main menu.");
                 Click("settings-tab-solo");
                 Click("settings-tab-lan");
                 bool chatBubbles = controller.ShowLanChatBubbles;
@@ -85,14 +106,14 @@ namespace Casino
                 RequireSmoke(controller.ShowLanChatBubbles != chatBubbles, "The LAN chat bubbles preference did not toggle.");
                 Click("toggle-lan-chat-bubbles");
                 Click("settings-tab-general");
-                Click("public-back");
+                Click("global-overlay-close");
                 RequireSmoke(menuRoot.name == "main-menu", "Settings did not return to the main menu.");
-                Click("main-achievements");
-                RequireSmoke(soloRoot.name == "public-achievements" && controller.ActivePage == CasinoPage.Achievements,
-                    "The hall of honors failed to open as a unified public page from the main menu.");
+                OpenMenuOverlay("achievements");
+                RequireSmoke(overlayPage == GlobalPage.Honors && menuRoot.name == "main-menu",
+                    "The hall of honors failed to open over the main menu.");
                 Click("honor-tier-bronzejade");
                 Click("honor-tier-bronzejade");
-                Click("public-back");
+                Click("global-overlay-close");
                 RequireSmoke(menuRoot.name == "main-menu", "Hall of honors did not return to the main menu.");
                 int audioSources = UnityEngine.Object.FindObjectsByType<AudioSource>().Length;
                 long memoryBefore = GC.GetTotalMemory(forceFullCollection: true);
@@ -104,7 +125,7 @@ namespace Casino
                     Click("main-multiplayer");
                     Click("party-back");
                     yield return null;
-                    RequireSmoke(root.childCount == 2 && client == null && host == null && beacon == null && discovery == null &&
+                    RequireSmoke(root.childCount == 3 && client == null && host == null && beacon == null && discovery == null &&
                         displayed == null && pendingSocial.Count == 0 &&
                         UnityEngine.Object.FindObjectsByType<AudioSource>().Length == audioSources,
                         "Repeated mode changes retained a network endpoint, room view, or additional audio source.");
@@ -203,6 +224,7 @@ namespace Casino
                 chips.value = "1375";
                 root.Q<TextField>("party-planned-hands").value = "2";
                 root.Q<DropdownField>("party-blind-interval").index = 1;
+                root.Q<DropdownField>("party-turn-seconds").index = 2;
                 var nextHandDropdown = root.Q<DropdownField>("party-next-hand-seconds");
                 RequireSmoke(nextHandDropdown != null && nextHandDropdown.choices.Count == 3 && nextHandDropdown.index == 0,
                     "Host room options did not expose the 5s/8s/manual next-hand dropdown.");
@@ -210,7 +232,7 @@ namespace Casino
             }
 
             yield return Until(() => client?.Snapshot?.Settings.Hands == 2 && client.Snapshot.Settings.BlindInterval == 2 &&
-                client.Snapshot.Settings.StartingChips == 1375,
+                client.Snapshot.Settings.StartingChips == 1375 && client.Snapshot.Settings.TurnSeconds == 0,
                 "The host's settings did not reach both clients.");
             bool flowers = false;
             bool egg = false;
@@ -247,6 +269,11 @@ namespace Casino
             {
                 yield return CaptureSmoke("lan-table");
                 RequireSmoke(client.Snapshot.Me == 0 && root.Q<Slider>("party-raise-slider") != null, "Host raise controls are missing.");
+                PartySnapshot live = client.Snapshot;
+                OpenMenuOverlay("settings");
+                RequireSmoke(overlayPage == GlobalPage.Settings && displayed == live &&
+                    turnReminder.style.display.value == DisplayStyle.Flex, "Opening settings interrupted the live table or hid the turn reminder.");
+                Click("global-overlay-turn");
                 var amount = root.Q<TextField>("party-raise-amount");
                 string minimum = amount.value;
                 var chip = root.Query<Button>(className: "party-bet-chip").First();
@@ -255,7 +282,12 @@ namespace Casino
                 Click("party-all-in");
                 RequireSmoke(long.Parse(amount.value) == client.Snapshot.MaximumRaiseTo, "All-in sizing disagrees with the legal maximum.");
                 Click("party-seat-1");
-                RequireSmoke(root.Q<Label>(className: "party-card-stats")?.text == "此玩家隐藏了战绩。", "Guest private career appeared in the name card.");
+                RequireSmoke(playerDetails.Q(className: "phase-privacy-lock") != null &&
+                    playerDetails.Query<Button>(className: "party-prop-tile").ToList().Count == 12,
+                    "The guest's private LAN career or the 12-prop grid did not mount.");
+                Click("room-career-solo");
+                RequireSmoke(playerDetails.Q(className: "phase-privacy-lock") != null,
+                    "The guest's private solo career did not show its lock.");
                 Click("party-mute-player-effects");
                 RequireSmoke(IsPlayerEffectsMuted(client.Snapshot.Seats[1]), "Per-player effect mute toggle did not enable.");
                 Click("party-mute-player-effects");
@@ -481,12 +513,12 @@ namespace Casino
                     "Closing the guest on their turn did not settle the hand and match.");
                 RequireSmoke(client.Snapshot.Seats[1].Folded && !client.Snapshot.Showdown && client.Snapshot.Seats[1].Hole == null &&
                     client.Snapshot.Seats.Sum(seat => seat.Stack) == 2_750, "Disconnect folded incorrectly or lost chips.");
-                Click("party-back");
+                OpenMenuTopBarExit();
+                Click("main-multiplayer");
                 Click("lan-host");
                 yield return Until(() => client?.Snapshot?.Phase == PartyPhase.Waiting, "The host could not reopen a room.");
                 RequireSmoke(host.Port == port, "The closed room's TCP port could not be reused.");
-                Click("party-back");
-                Click("party-back");
+                OpenMenuTopBarExit();
                 Click("main-solo");
                 RequireSmoke(controller.Floor == floor && controller.Floor.Patrons.Count == 30 &&
                     controller.Balance == soloBalance && controller.RoundsPlayed == soloHands &&
@@ -511,7 +543,7 @@ namespace Casino
             double end = Time.realtimeSinceStartupAsDouble + 20;
             while (!ready() && Time.realtimeSinceStartupAsDouble < end)
                 yield return null;
-            RequireSmoke(ready(), failure);
+            RequireSmoke(ready(), client?.Error == null ? failure : failure + " " + client.Error);
         }
 
         private IEnumerator VerifySoloFloorLayout(string captureName)
@@ -597,18 +629,42 @@ namespace Casino
 
         private void Click(string name)
         {
-            Button button = root.Q<Button>(name);
+            VisualElement scope = overlayPage.HasValue ? overlayRoot :
+                soloRoot.style.display.value == DisplayStyle.Flex ? soloRoot : menuRoot;
+            Button button = scope.Q<Button>(name) ?? root.Q<Button>(name);
             RequireSmoke(button != null && button.enabledInHierarchy && button.panel != null, "Button unavailable: " + name);
             using var submit = NavigationSubmitEvent.GetPooled();
             submit.target = button;
             button.SendEvent(submit);
         }
 
+        private void OpenMenuOverlay(string tab)
+        {
+            Click("nav-avatar-capsule");
+            Click("nav-" + tab);
+        }
+
+        private void OpenMenuTopBarExit()
+        {
+            Click("nav-avatar-capsule");
+            Click("nav-main-menu");
+        }
+
+        private void SendSmokeKey(KeyCode key)
+        {
+            using var keyDown = KeyDownEvent.GetPooled(new Event { type = EventType.KeyDown, keyCode = key });
+            var focused = root.panel?.focusController?.focusedElement as VisualElement ?? root;
+            keyDown.target = focused;
+            focused.SendEvent(keyDown);
+        }
+
         private static void RequireSmoke(bool success, string reason)
         {
             if (success)
                 return;
-#if !UNITY_EDITOR
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.delayCall += () => UnityEditor.EditorApplication.Exit(1);
+#else
             Application.Quit(1);
 #endif
             throw new InvalidOperationException("CASINO_LAUNCH_SMOKE FAIL: " + reason);
@@ -624,6 +680,7 @@ namespace Casino
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.Exit(0);
 #else
+            Application.runInBackground = true;
             Application.Quit();
 #endif
         }

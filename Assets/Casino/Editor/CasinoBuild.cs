@@ -34,7 +34,7 @@ namespace Casino
             PlayerSettings.defaultIsNativeResolution = true;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.resizableWindow = true;
-            PlayerSettings.allowFullscreenSwitch = true;
+            PlayerSettings.allowFullscreenSwitch = false; // The UI Toolkit shell handles Alt+Enter with text-focus guards.
             PlayerSettings.forceSingleInstance = false;
             AnalyticsSettings.initializeOnStartup = false;
             AnalyticsSettings.enabled = false;

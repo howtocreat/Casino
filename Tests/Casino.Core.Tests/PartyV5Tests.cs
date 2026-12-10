@@ -155,17 +155,40 @@ internal static partial class RuleTests
                 ledger.PayForPartyProp(tower, 10) == AccountResultCode.Success && ledger.Read().JincanBalance == 1 &&
                 ledger.PayForPartyProp(tower, 1) == AccountResultCode.InsufficientJincan,
                 "The ten-shot consumable did not charge atomically or reject an invalid count or insufficient balance.");
+            SendGuest(1, "prop-folding-fan", (int)PartyProp.FoldingFan, time: 6);
             guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)tower, Count = 10, ItemId = towerId, PropRequestId = 1 });
             room.Pump(6);
+            Require(events.Count == 3 && receipts.Count == 1 && receipts[0].Error != null,
+                "A guest received a catalog prop without a host grant.");
+            Require(ledger.PayForPartyProp(tower, 10, refund: true) == AccountResultCode.Success &&
+                room.Host.GrantCatalogProp(1, PartySocial.PaidOption(towerId), 10,
+                    (prop, count) => ledger.PayForPartyProp(prop.Value, count) == AccountResultCode.Success),
+                "The host could not buy a ten-use grant.");
+            room.Pump(6);
+            Require(guest.Snapshot.PropGrants[towerId] == 10 && !owner.Snapshot.PropGrants.ContainsKey(towerId),
+                "The grant balance did not reach only its recipient.");
             guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)tower, Count = 10, ItemId = towerId, PropRequestId = 2 });
             room.Pump(6);
+            Require(!guest.Snapshot.PropGrants.ContainsKey(towerId), "The consumed grant balance was not synchronized.");
+            guest.Send(new PartyMessage { Kind = PartyMessageKind.Prop, Seat = 0, Action = (int)tower, Count = 1, ItemId = towerId, PropRequestId = 3 });
+            room.Pump(8);
             Require(events.Count == 4 && events[^1].Count == 10 && events[^1].Value == (int)tower &&
-                receipts.Count == 2 && receipts[0] == (1, null) && receipts[1].Id == 2 && receipts[1].Error != null,
-                "A remote client did not receive distinct success and rejection receipts for its paid batch.");
+                receipts.Count == 3 && receipts[1] == (2, null) && receipts[2].Id == 3 && receipts[2].Error != null,
+                "An exhausted grant was reusable or the client missed a receipt.");
             SendGuest(1, "prop-fireworks", (int)tower, time: 8);
-            Require(events.Count == 4 &&
-                ledger.PayForPartyProp(tower, 10, refund: true) == AccountResultCode.Success && ledger.Read().JincanBalance == 51,
-                "A mismatched catalog prop was accepted or a rejected purchase could not be refunded.");
+            Require(events.Count == 4 && ledger.Read().JincanBalance == 1,
+                "A mismatched catalog prop was accepted or the authorizing wallet was charged twice.");
+            const string fan = "prop-folding-fan";
+            int purchases = 0;
+            bool BuyFan(PartySocial.PropOption prop, int count) { purchases += count; return true; }
+            Require(!room.Host.GrantCatalogProp(1, PartySocial.PaidOption(fan), 2, BuyFan) &&
+                room.Host.GrantCatalogProp(1, PartySocial.PaidOption(fan), 10, BuyFan) &&
+                room.Host.GrantCatalogProp(1, PartySocial.PaidOption(fan), 1, BuyFan) && purchases == 1,
+                "A permanent unlock accepted an invalid count, charged per shot, or charged again.");
+            SendGuest(10, fan, (int)PartyProp.FoldingFan, time: 8);
+            SendGuest(1, fan, (int)PartyProp.FoldingFan, time: 10);
+            Require(events.Count == 6 && guest.Snapshot.PropGrants[fan] == 1,
+                "Sending a catalog permanent prop consumed the unlock.");
         });
 
         void SendGuest(int count, string id = null, int value = (int)PartyProp.Flowers, double time = 0)
@@ -254,12 +277,14 @@ internal static partial class RuleTests
         PartyClient impostor = room.Join(guestProfile);
         Require(impostor.Closed && impostor.Snapshot == null, "A profile ID alone reclaimed a disconnected seat.");
         room.Wire.Frames.Clear();
-        PartyClient returned = room.Join(guestProfile, reconnectToken: guestToken);
+        PartyClient returned = room.Join(guestProfile, reconnectToken: guestToken,
+            equipped: new Dictionary<CosmeticCategory, string> { [CosmeticCategory.AvatarFrame] = "frame-pearl" });
         room.Pump();
         Require(!returned.Closed && returned.Snapshot != null && returned.Snapshot.Me == 1 &&
             returned.Snapshot.ChipHistory.Select(point => point.HandIndex).SequenceEqual(Enumerable.Range(0, hands + 4)) &&
             returned.Snapshot.ChipHistory.Zip(expected.ChipHistory, (a, b) => a.Stacks.SequenceEqual(b.Stacks)).All(equal => equal) &&
             returned.Snapshot.PreviousHand.HandIndex == hands + 3 &&
+            owner.Snapshot.Seats[1].Profile.AvatarFrameId == "frame-pearl" &&
             room.Wire.Frames.Count(frame => PartyJson.Decode<PartyReply>(frame.Payload).Kind == PartyMessageKind.ChipHistory) == 2,
             "A verified reconnect did not receive every checkpoint across paginated history and the +3 extension.");
         owner.Send(new PartyMessage { Kind = PartyMessageKind.ReturnToRoom, Match = expected.Match, Hand = expected.Hand });

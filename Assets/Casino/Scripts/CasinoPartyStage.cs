@@ -83,6 +83,7 @@ namespace Casino
         private Button chatHandleBtn;
         private Label chatUnreadBadge;
         private ScrollView chatScroll;
+        private IVisualElementScheduledItem chatScrollToBottom;
         private VisualElement chatFeed;
         private TextField chatInput;
         private Button chatSendBtn;
@@ -101,6 +102,8 @@ namespace Casino
         {
             if (social == null)
                 return;
+            if (social.From == client?.Snapshot?.Me)
+                nextSocialAt = Math.Max(nextSocialAt, now + PartySocial.Cooldown);
             if (pendingSocial.Count == 0)
                 socialGraceUntil = now + 0.12;
             pendingSocial.Enqueue(social);
@@ -167,6 +170,7 @@ namespace Casino
 
         private void UnmountChatDrawer()
         {
+            CancelChatScroll();
             menuRoot.RemoveFromClassList("party-chat-docked");
             chatDrawerWrap?.RemoveFromHierarchy();
             chatDrawerWrap = null;
@@ -189,6 +193,7 @@ namespace Casino
             menuRoot.EnableInClassList("party-chat-docked", chatDrawerOpen);
             chatDrawerWrap.EnableInClassList("party-chat-instant", controller.CompactAnimations);
             chatDrawerWrap.pickingMode = PickingMode.Ignore;
+            chatDrawerWrap.RegisterCallback<DetachFromPanelEvent>(_ => CancelChatScroll());
 
             chatHandleBtn = Button(string.Empty, () => SetChatDrawerOpen(!chatDrawerOpen), "party-chat-handle");
             chatHandleBtn.RemoveFromClassList("party-button");
@@ -306,7 +311,41 @@ namespace Casino
             UpdateChatHint();
         }
 
-        private void OnPartyChat(PartyChatEvent evt)
+        private void OnPartyChat(PartyChatEvent evt) => AddPartyChat(evt, client.Snapshot?.Me ?? -1, live: true);
+
+        private void RestoreRoomFeed(PartySnapshot snapshot)
+        {
+            foreach (PartyChatEvent chat in snapshot.ChatHistory)
+                AddPartyChat(chat, snapshot.Me, live: false);
+            foreach (PartySocialEvent social in snapshot.SocialHistory)
+            {
+                PartySeatView sender = snapshot.Seats[social.From];
+                if (sender.Profile == null)
+                    continue;
+                if (social.Phrase)
+                    AppendChatEntry(new ChatFeedEntry
+                    {
+                        Kind = ChatEntryKind.Phrase,
+                        Sender = sender.Profile.Nickname,
+                        Text = PartySocial.Phrases[social.Value],
+                        IsSelf = social.From == snapshot.Me
+                    }, countUnread: false);
+                else
+                    AddPropAnnouncement(snapshot, social, sender, live: false);
+            }
+        }
+
+        private void AddPropAnnouncement(PartySnapshot snapshot, PartySocialEvent social, PartySeatView sender, bool live)
+        {
+            string target = snapshot.Seats[social.Target].Profile?.Nickname ?? $"座位 {social.Target + 1}";
+            AppendChatEntry(new ChatFeedEntry
+            {
+                Kind = ChatEntryKind.Interaction,
+                Text = $"{sender.Profile.Nickname} → {target} · {PartySocial.PropName(social.Value)} ×{social.Count}"
+            }, countUnread: live && sender.Seat != snapshot.Me);
+        }
+
+        private void AddPartyChat(PartyChatEvent evt, int viewer, bool live)
         {
             if (evt == null)
                 return;
@@ -319,11 +358,11 @@ namespace Casino
                     TimeLabel = timeLabel,
                     Sender = evt.Nickname,
                     Text = evt.Text
-                }, countUnread: true);
+                }, countUnread: live);
                 return;
             }
 
-            bool isSelf = displayed != null && evt.From == displayed.Me;
+            bool isSelf = evt.From == viewer;
             AppendChatEntry(new ChatFeedEntry
             {
                 Kind = ChatEntryKind.Player,
@@ -331,9 +370,9 @@ namespace Casino
                 Sender = evt.Nickname,
                 Text = evt.Text,
                 IsSelf = isSelf
-            }, countUnread: !isSelf);
+            }, countUnread: live && !isSelf);
 
-            if (controller.ShowLanChatBubbles && evt.From >= 0 && evt.From < HoldemPartyServer.MaxPlayers)
+            if (live && controller.ShowLanChatBubbles && evt.From >= 0 && evt.From < HoldemPartyServer.MaxPlayers)
             {
                 string preview = PartyCard.Clean(evt.Text, 35);
                 string bubble = preview.Length < evt.Text.Length ? preview + "…" : evt.Text;
@@ -477,11 +516,20 @@ namespace Casino
 
         private void ScrollChatToBottom()
         {
-            if (chatScroll == null)
+            if (chatScroll == null || chatScrollToBottom != null)
                 return;
             ScrollView current = chatScroll;
-            current.schedule.Execute(() =>
-                current.scrollOffset = new Vector2(0, current.verticalScroller.highValue)).StartingIn(16);
+            chatScrollToBottom = current.schedule.Execute(() =>
+            {
+                chatScrollToBottom = null;
+                current.scrollOffset = new Vector2(0, current.verticalScroller.highValue);
+            }).StartingIn(16);
+        }
+
+        private void CancelChatScroll()
+        {
+            chatScrollToBottom?.Pause();
+            chatScrollToBottom = null;
         }
 
         private static string FormatChatTime(string timeUtc)
@@ -933,6 +981,7 @@ namespace Casino
             if (partyEffects == null)
                 return;
 
+            chatDrawerWrap?.EnableInClassList("party-chat-instant", controller.CompactAnimations);
             CaptureLiveAnchors();
             UpdateCardFlips();
             UpdatePartyCombos();

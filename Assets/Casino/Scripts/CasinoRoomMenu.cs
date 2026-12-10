@@ -34,7 +34,7 @@ namespace Casino
             replayOpen = false;
             propCount = 1;
             propNotice = null;
-            pendingPaidProp = null;
+            giftingProps = false;
             standingsMatch = 0;
             selectedHistoryHand = -1;
             clock = null;
@@ -215,7 +215,10 @@ namespace Casino
             {
                 name = "party-blind-interval"
             };
-            var timer = new DropdownField("行动倒计时", timerLabels.ToList(), Math.Max(0, Array.IndexOf(timers, settings.TurnSeconds)));
+            var timer = new DropdownField("行动倒计时", timerLabels.ToList(), Math.Max(0, Array.IndexOf(timers, settings.TurnSeconds)))
+            {
+                name = "party-turn-seconds"
+            };
             var nextHand = new DropdownField("下一手发牌节奏", nextHandLabels.ToList(), Math.Max(0, Array.IndexOf(nextHandValues, settings.NextHandSeconds)))
             {
                 name = "party-next-hand-seconds"
@@ -680,15 +683,16 @@ namespace Casino
             if (replayOpen && displayed?.PreviousHand is PartyHandReplay replay)
             {
                 playerDetails.style.display = DisplayStyle.Flex;
-                playerDetails.Clear();
-                playerDetails.Add(BuildReplay(displayed, replay));
+                ReplaceDetails(BuildReplay(displayed, replay));
                 return;
             }
             PartySeatView seat = inspectedSeat < 0 ? null : displayed?.Seats[inspectedSeat];
             playerDetails.style.display = seat?.Profile == null ? DisplayStyle.None : DisplayStyle.Flex;
             if (seat?.Profile == null)
+            {
+                playerDetails.Clear();
                 return;
-            playerDetails.Clear();
+            }
             var card = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
             card.AddToClassList("party-name-card");
             card.AddToClassList("phase-room-profile");
@@ -727,7 +731,31 @@ namespace Casino
             }
             if (seat.Connected && seat.Seat != displayed.Me)
                 card.Add(BuildPropPicker(seat));
+            ReplaceDetails(card);
+        }
+
+        private void ReplaceDetails(ScrollView card)
+        {
+            ScrollView previous = playerDetails.Q<ScrollView>();
+            VisualElement restoreFocus = null;
+            if (previous != null && previous.ClassListContains("party-replay-card") == card.ClassListContains("party-replay-card"))
+            {
+                Vector2 offset = previous.scrollOffset;
+                var focused = root.panel?.focusController?.focusedElement as VisualElement;
+                if (offset.y > 0)
+                    card.contentContainer.RegisterCallback<GeometryChangedEvent>(RestoreOffset);
+                if (!string.IsNullOrEmpty(focused?.name) && previous.Contains(focused))
+                    restoreFocus = card.Q(focused.name);
+
+                void RestoreOffset(GeometryChangedEvent evt)
+                {
+                    card.contentContainer.UnregisterCallback<GeometryChangedEvent>(RestoreOffset);
+                    card.scrollOffset = offset;
+                }
+            }
+            playerDetails.Clear();
             playerDetails.Add(card);
+            restoreFocus?.Focus();
         }
 
         private bool CloseDetails()
@@ -737,6 +765,7 @@ namespace Casino
             replayOpen = false;
             inspectedSeat = -1;
             propNotice = null;
+            giftingProps = false;
             playerDetails.Clear();
             playerDetails.style.display = DisplayStyle.None;
             return true;

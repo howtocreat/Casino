@@ -6880,7 +6880,7 @@
     justify-content: center;
 }
 .lounge-rule { width: 72px; height: 1px; background-color: var(--gold); margin-bottom: 16px; }
-.lounge-kicker { max-width: 100%; color: var(--gold); font-size: 14px; letter-spacing: 4px; }
+.lounge-kicker { align-self: stretch; white-space: normal; color: var(--gold); font-size: 14px; letter-spacing: 4px; }
 .lounge-title { max-width: 100%; color: var(--ink); font-size: 64px; -unity-font-style: bold; margin: 8px 0; }
 .lounge-version, .lounge-career {
     max-width: 100%;

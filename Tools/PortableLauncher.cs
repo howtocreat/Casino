@@ -57,7 +57,8 @@ internal static class PortableLauncher
                 forwarded.Append(" -profile ").Append(slot);
             else if (args[i] == "-logFile" && value.IndexOf('"') < 0)
                 forwarded.Append(" -logFile \"").Append(Path.GetFullPath(value)).Append("\"");
-            else if (args[i] == "-casino-smoke" && (value == "solo" || value == "lan-host" || value == "lan-guest" || value == "lan-direct"))
+            else if (args[i] == "-casino-smoke" &&
+                (value == "menu" || value == "solo" || value == "lan-host" || value == "lan-guest" || value == "lan-direct"))
                 forwarded.Append(" -casino-smoke ").Append(value);
             else if (args[i] == "-casino-lan-port" && int.TryParse(value, out port) && port > 0 && port <= 65535)
                 forwarded.Append(" -casino-lan-port ").Append(port);

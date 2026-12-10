@@ -273,7 +273,14 @@ namespace Casino
         private void OnShellKeyDown(KeyDownEvent evt)
         {
             if (IsTextInputFocused(root))
+            {
+                if (evt.keyCode == KeyCode.Escape && root.panel?.focusController?.focusedElement is VisualElement input)
+                {
+                    input.Blur();
+                    evt.StopImmediatePropagation();
+                }
                 return;
+            }
 
             if (evt.altKey && !evt.ctrlKey && !evt.commandKey && !evt.shiftKey &&
                 (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter))
@@ -293,7 +300,10 @@ namespace Casino
             if (soloRoot.style.display.value == DisplayStyle.Flex)
             {
                 if (solo.TryTableShortcut(evt.keyCode))
+                {
                     evt.StopImmediatePropagation();
+                    root.panel?.focusController?.IgnoreEvent(evt);
+                }
                 return;
             }
             if (client == null || displayed == null)
@@ -407,7 +417,7 @@ namespace Casino
             var row = Box("lounge-layout");
             var brand = Box("lounge-brand");
             brand.Add(Box("lounge-rule"));
-            brand.Add(Label("MACAU GRAND LOUNGE", "lounge-kicker shell-truncate"));
+            brand.Add(Label("MACAU GRAND LOUNGE", "lounge-kicker"));
             brand.Add(Label("澳门雅局", "lounge-title shell-truncate"));
             brand.Add(Label("v" + CasinoController.Version, "lounge-version"));
             brand.Add(Label("澳门风情的经典赌场\n独自入座，或邀好友同桌", "lounge-subtitle"));

@@ -39,14 +39,7 @@ namespace Casino
             string identity = MuteKeyFor(sender);
             string name = PartySocial.PropName(social.Value);
             if (social.Count > 1 || PartySocial.LocalPaidProp(social.Value) != null)
-            {
-                string target = displayed.Seats[social.Target].Profile?.Nickname ?? $"座位 {social.Target + 1}";
-                AppendChatEntry(new ChatFeedEntry
-                {
-                    Kind = ChatEntryKind.Interaction,
-                    Text = $"{sender.Profile.Nickname} → {target} · {name} ×{social.Count}"
-                }, countUnread: sender.Seat != displayed.Me);
-            }
+                AddPropAnnouncement(displayed, social, sender, live: true);
             if (controller.CompactAnimations)
             {
                 ShowPartyImpact(social.Target, identity, name + $" ×{social.Count}", Color.clear);

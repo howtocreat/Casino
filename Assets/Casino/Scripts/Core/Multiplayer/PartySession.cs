@@ -115,6 +115,7 @@ namespace Casino
             internal int Match;
             internal int HistorySent;
             internal bool AwaitingHistoryAck;
+            internal bool SentInitialSnapshot;
         }
 
         private readonly IMultiplayerTransport transport;
@@ -127,6 +128,16 @@ namespace Casino
         internal string OwnerKey => ownerKey;
         internal LanRoomSummary Summary => server.Summary(Port);
         internal string Error { get; private set; }
+
+        internal bool GrantCatalogProp(int target, PartySocial.PropOption prop, int count,
+            Func<PartySocial.PropOption, int, bool> buyGrant)
+        {
+            if (!server.GrantCatalogProp(target, prop, count, buyGrant))
+                return false;
+            foreach (PeerState state in seated.Values)
+                state.Dirty = true;
+            return true;
+        }
 
         internal PartyHost(IMultiplayerTransport transport, int port, HoldemPartyServer server = null)
         {
@@ -261,7 +272,7 @@ namespace Casino
                     transport.Send(peer, new PartyReply { Kind = PartyMessageKind.Prop, PropRequestId = message.PropRequestId, Error = accepted ? null : error });
                 else if (!accepted)
                     RejectAction(peer, error);
-                return false;
+                return accepted && PartySocial.PaidOption(message.ItemId)?.SingleUse == true;
             }
             bool changed = message.Kind switch
             {
@@ -309,6 +320,7 @@ namespace Casino
 
             PartySnapshot snapshot = server.Snapshot(peer, now, includeChipHistory: false);
             transport.Send(peer, new PartyReply { Kind = PartyMessageKind.Snapshot, Snapshot = snapshot });
+            state.SentInitialSnapshot = true;
             state.Dirty = false;
 
             HashSet<string> sentAvatars = state.Avatars;
@@ -342,13 +354,15 @@ namespace Casino
         private void SendSocial(PartySocialEvent social)
         {
             foreach (int peer in server.ConnectedPeers)
-                transport.Send(peer, new PartyReply { Kind = PartyMessageKind.Social, Social = social });
+                if (seated[peer].SentInitialSnapshot)
+                    transport.Send(peer, new PartyReply { Kind = PartyMessageKind.Social, Social = social });
         }
 
         private void SendChat(PartyChatEvent chat)
         {
             foreach (int peer in server.ConnectedPeers)
-                transport.Send(peer, new PartyReply { Kind = PartyMessageKind.Chat, Chat = chat });
+                if (seated[peer].SentInitialSnapshot)
+                    transport.Send(peer, new PartyReply { Kind = PartyMessageKind.Chat, Chat = chat });
         }
 
         private void SendHonor(int peer, PartyHonorProgress honor) =>
@@ -396,6 +410,7 @@ namespace Casino
         internal event Action<PartyHonorProgress> Honor;
         internal event Action<int, PartyCosmetics> CosmeticsChanged;
         internal event Action<int, string> PropReceipt;
+        internal event Action<PartySnapshot> Joined;
 
         internal PartyClient(IMultiplayerTransport transport, PartyProfile profile, string ownerKey = null,
             IReadOnlyDictionary<CosmeticCategory, string> equipped = null, byte[] avatarPng = null, string reconnectToken = null)
@@ -474,6 +489,7 @@ namespace Casino
                             else if (snapshotHistory.Count != chipHistory.Count)
                                 snapshotHistory = Array.AsReadOnly(chipHistory.ToArray());
                             message.Snapshot.ChipHistory = snapshotHistory;
+                            bool firstSnapshot = Snapshot == null;
                             Snapshot = message.Snapshot;
                             SnapshotAt = now;
                             foreach (string hash in avatars.Keys.Where(hash => !HasAvatarSeat(hash)).ToArray())
@@ -485,6 +501,8 @@ namespace Casino
                             }
                             Error = null;
                             changed = true;
+                            if (firstSnapshot)
+                                Joined?.Invoke(Snapshot);
                         }
                         else if (message.Kind == PartyMessageKind.HandResult && message.Record != null)
                             Result?.Invoke(message.Record);
