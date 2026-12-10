@@ -218,11 +218,17 @@ namespace Casino
 
             if (overlayPage.HasValue || leaveConfirmation != null || soloRoot.style.display.value == DisplayStyle.Flex)
                 return;
-            if (evt.keyCode == KeyCode.T && !evt.ctrlKey && !evt.altKey && !evt.commandKey && !evt.shiftKey &&
-                client != null && displayed != null && chatDrawerWrap != null)
+            if (evt.ctrlKey || evt.altKey || evt.commandKey || evt.shiftKey || client == null || displayed == null)
+                return;
+            if (evt.keyCode == KeyCode.T && chatDrawerWrap != null)
             {
                 SetChatDrawerOpen(!chatDrawerOpen);
                 evt.StopImmediatePropagation();
+            }
+            else if (inspectedSeat < 0 && !replayOpen && HandlePartyShortcut(evt.keyCode))
+            {
+                evt.StopImmediatePropagation();
+                root.panel?.focusController?.IgnoreEvent(evt);
             }
         }
 

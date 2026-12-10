@@ -191,6 +191,7 @@ namespace Casino
             CardBackId = PartyCosmetics.Equipped(equipped, CosmeticCategory.CardBack),
             TableThemeId = PartyCosmetics.Equipped(equipped, CosmeticCategory.TableTheme),
             AvatarFrameId = PartyCosmetics.Equipped(equipped, CosmeticCategory.AvatarFrame),
+            ChipStyleId = PartyCosmetics.Equipped(equipped, CosmeticCategory.ChipStyle),
             PartyEffectId = PartyCosmetics.Equipped(equipped, CosmeticCategory.PartyEffect)
         };
     }
@@ -212,6 +213,7 @@ namespace Casino
         public string CardBackId;
         public string TableThemeId;
         public string AvatarFrameId;
+        public string ChipStyleId;
         public string PartyEffectId;
 
         internal PartyCard ForViewer(bool owner)
@@ -252,6 +254,7 @@ namespace Casino
                 CardBackId = PartyCosmetics.ValidId(supplied.CardBackId, CosmeticCategory.CardBack) ? supplied.CardBackId : null,
                 TableThemeId = PartyCosmetics.ValidId(supplied.TableThemeId, CosmeticCategory.TableTheme) ? supplied.TableThemeId : null,
                 AvatarFrameId = PartyCosmetics.ValidId(supplied.AvatarFrameId, CosmeticCategory.AvatarFrame) ? supplied.AvatarFrameId : null,
+                ChipStyleId = PartyCosmetics.ValidId(supplied.ChipStyleId, CosmeticCategory.ChipStyle) ? supplied.ChipStyleId : null,
                 PartyEffectId = PartyCosmetics.ValidId(supplied.PartyEffectId, CosmeticCategory.PartyEffect) ? supplied.PartyEffectId : null
             };
         }
@@ -417,7 +420,11 @@ namespace Casino
 
     public enum PartyPhase { Waiting, Playing, BetweenHands, Finished }
 
-    public enum PartyProp { Flowers, Coffee, Champagne, Egg, IceWater, Fan }
+    public enum PartyProp
+    {
+        Flowers, Coffee, Champagne, Egg, IceWater, Fan,
+        FoldingFan, ChampagneToast, JadeThumb, GoldenIngot, ChampagneTower, Fireworks, DragonSalute, MacauFireworks
+    }
     public enum PartyVote { Pending, Yes, No }
 
     public sealed class PartyCosmetics
@@ -425,11 +432,12 @@ namespace Casino
         public string CardBackId;
         public string TableThemeId;
         public string AvatarFrameId;
+        public string ChipStyleId;
         public string PartyEffectId;
 
         internal bool IsValid => ValidId(CardBackId, CosmeticCategory.CardBack) &&
             ValidId(TableThemeId, CosmeticCategory.TableTheme) && ValidId(AvatarFrameId, CosmeticCategory.AvatarFrame) &&
-            ValidId(PartyEffectId, CosmeticCategory.PartyEffect);
+            ValidId(ChipStyleId, CosmeticCategory.ChipStyle) && ValidId(PartyEffectId, CosmeticCategory.PartyEffect);
 
         internal static bool ValidId(string id, CosmeticCategory category) =>
             id == null || (CosmeticCatalog.TryGet(id, out CosmeticItem item) && item.Category == category);
@@ -442,6 +450,7 @@ namespace Casino
             card.CardBackId = CardBackId;
             card.TableThemeId = TableThemeId;
             card.AvatarFrameId = AvatarFrameId;
+            card.ChipStyleId = ChipStyleId;
             card.PartyEffectId = PartyEffectId;
         }
     }
@@ -487,9 +496,48 @@ namespace Casino
 
     internal static class PartySocial
     {
+        internal sealed class PropOption
+        {
+            internal readonly PartyProp Value;
+            internal readonly string Id;
+            internal readonly string Name;
+            internal readonly CosmeticRarity Rarity;
+            internal readonly int Price;
+            internal readonly bool SingleUse;
+
+            internal PropOption(PartyProp value, string name, CosmeticRarity rarity = CosmeticRarity.Common,
+                string id = null, int price = 0, bool singleUse = false)
+            {
+                Value = value;
+                Id = id;
+                Name = name;
+                Rarity = rarity;
+                Price = price;
+                SingleUse = singleUse;
+            }
+
+            internal PropOption(PartyProp value, InteractionProp prop) : this(value, prop.Name, prop.Rarity, prop.Id, prop.JincanPrice) { }
+        }
+
         internal const int FeedLimit = 12;
         internal const double Cooldown = 2;
-        internal static readonly string[] Props = { "送鲜花", "送热咖啡", "敬香槟", "扔鸡蛋", "泼冰水桶", "折扇拍打" };
+        internal static readonly IReadOnlyList<PropOption> Options = Array.AsReadOnly(new[]
+        {
+            new PropOption(PartyProp.Flowers, "送鲜花"),
+            new PropOption(PartyProp.Coffee, "热咖啡"),
+            new PropOption(PartyProp.Egg, "扔鸡蛋"),
+            new PropOption(PartyProp.IceWater, "泼冰水桶"),
+            new PropOption(PartyProp.FoldingFan, CosmeticCatalog.Props[0]),
+            new PropOption(PartyProp.ChampagneToast, CosmeticCatalog.Props[1]),
+            new PropOption(PartyProp.JadeThumb, CosmeticCatalog.Props[2]),
+            new PropOption(PartyProp.GoldenIngot, CosmeticCatalog.Props[3]),
+            new PropOption(PartyProp.ChampagneTower, "璀璨香槟塔", CosmeticRarity.Epic, "prop-champagne-tower", 5, true),
+            new PropOption(PartyProp.Fireworks, "满堂烟花", CosmeticRarity.Epic, "prop-fireworks", 10, true),
+            new PropOption(PartyProp.DragonSalute, "金龙贺岁礼炮", CosmeticRarity.Legendary, "prop-dragon-salute", 20, true),
+            new PropOption(PartyProp.MacauFireworks, "澳门夜空烟火秀", CosmeticRarity.Legendary, "prop-macau-fireworks", 30, true)
+        });
+        private static readonly Dictionary<int, PropOption> OptionsByValue = Options.ToDictionary(option => (int)option.Value);
+        private static readonly string[] LegacyProps = { "送鲜花", "热咖啡", "敬香槟", "扔鸡蛋", "泼冰水桶", "折扇拍打" };
         private static readonly string[] Consumables =
             { "prop-flowers-single", "prop-coffee-single", "prop-champagne-single", "prop-egg-single", "prop-ice-water-single", "prop-fan-single" };
         internal static readonly string[] Phrases =
@@ -504,9 +552,18 @@ namespace Casino
 
         internal static bool IsConsumable(string id) => Array.IndexOf(Consumables, id) >= 0;
 
+        internal static PropOption LocalPaidProp(int value) =>
+            value >= LegacyProps.Length && OptionsByValue.TryGetValue(value, out PropOption option) ? option : null;
+
+        internal static bool IsLocalPaidProp(int value, string id) => LocalPaidProp(value) is PropOption option && id == option.Id;
+
+        internal static string PropName(int value) =>
+            OptionsByValue.TryGetValue(value, out PropOption option) ? option.Name : LegacyProps[value];
+
         internal static bool ValidProp(int value, int count, string id) =>
-            (count == 1 || count == 10) && value >= 0 && value < Props.Length &&
-            (id == null || id == Consumables[value] || IsPermanent(id));
+            (count == 1 || count == 10) && (value >= 0 && value < LegacyProps.Length
+                ? id == null || id == Consumables[value] || IsPermanent(id)
+                : IsLocalPaidProp(value, id));
     }
 
     public sealed class PartyStanding
@@ -607,6 +664,7 @@ namespace Casino
 
     public sealed class PartySnapshot
     {
+        public string RoomId;
         public PartySettings Settings;
         public PartyPhase Phase;
         public int Me;
@@ -653,6 +711,7 @@ namespace Casino
         internal bool IsValidFor(string playerId)
         {
             if (Settings?.IsValid != true || !Enum.IsDefined(typeof(PartyPhase), Phase) ||
+                (RoomId != null && !Guid.TryParseExact(RoomId, "N", out _)) ||
                 Street < (int)HoldemStreet.Preflop || Street > (int)HoldemStreet.River ||
                 !PartyWire.ValidCards(Board, 0, 5) || Seats?.Length != HoldemPartyServer.MaxMembers ||
                 !Guid.TryParseExact(ReconnectToken, "N", out _) ||

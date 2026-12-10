@@ -293,7 +293,8 @@ namespace Casino
                 return false;
 
             Player sender = players[seat];
-            if (now < sender.NextSocialAt || !SpendInteractionItem(sender, itemId, count))
+            // Catalog props are paid by the sending client's local account. Legacy host grants retain their own inventory.
+            if (now < sender.NextSocialAt || (!PartySocial.IsLocalPaidProp(value, itemId) && !SpendInteractionItem(sender, itemId, count)))
                 return false;
             sender.NextSocialAt = now + PartySocial.Cooldown;
             if (Phase != PartyPhase.Waiting)
@@ -552,6 +553,7 @@ namespace Casino
             int viewerIndex = Array.IndexOf(atTable, viewer);
             return new PartySnapshot
             {
+                RoomId = RoomId,
                 Settings = Settings.Copy(), Phase = Phase, Me = viewer, Hand = Hand, Match = match, PlannedHands = plannedHands,
                 BlindLevel = Settings.BlindLevel(Hand), HandsToBlind = handsToBlind,
                 NextSmallBlind = nextSmall, NextBigBlind = nextBig,
@@ -619,7 +621,7 @@ namespace Casino
                 NextReady = player.NextReady,
                 Host = player.Peer == hostPeer, Chips = player.Chips == null ? null : (long[])player.Chips.Clone(),
                 Stack = stack, StreetBet = current?.StreetBet ?? 0, Paid = current?.TotalBet ?? 0,
-                Folded = current?.Folded == true, AllIn = Phase == PartyPhase.Playing && current != null && stack == 0 && !current.Folded,
+                Folded = current?.Folded == true, AllIn = current?.Status.StartsWith("全押 ", StringComparison.Ordinal) == true && !current.Folded,
                 Spectator = player.Spectator,
                 Watching = Phase != PartyPhase.Playing ? stack == 0 || player.WatchingOnly : current == null,
                 ChangedChips = player.ChangedChips, Vote = player.Vote, CanExtend = Eligible(player),

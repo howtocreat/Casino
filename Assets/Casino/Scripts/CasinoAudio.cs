@@ -53,6 +53,14 @@ namespace Casino
         private readonly Dictionary<CasinoBgmStyle, AudioClip> bgmCache = new Dictionary<CasinoBgmStyle, AudioClip>();
         private AudioSource sfxSource;
         private AudioSource secondarySfxSource;
+        private sealed class PartyVoice
+        {
+            internal AudioSource Source;
+            internal string Identity;
+            internal double Until;
+        }
+        private readonly PartyVoice[] partyVoices = { new PartyVoice(), new PartyVoice(), new PartyVoice() };
+        private double nextPartyImpactAt;
         private AudioSource bgmSource;
         private AudioSource bgmCrossfadeSource;
         private AudioListener ownedListener;
@@ -229,6 +237,9 @@ namespace Casino
                     sfxSource.volume = effectiveSfx;
                 if (secondarySfxSource != null)
                     secondarySfxSource.volume = effectiveSfx;
+                foreach (PartyVoice voice in partyVoices)
+                    if (voice.Source != null)
+                        voice.Source.volume = effectiveSfx * .65f;
                 if (bgmSource != null)
                 {
                     bgmSource.volume = effectiveBgm;
@@ -273,10 +284,65 @@ namespace Casino
                 PlayEffect(cue, volumeScale, pitch);
         }
 
-        internal void PlayParty(CasinoSoundCue cue, float volumeScale = 1f)
+        internal void PlayParty(CasinoSoundCue cue, float volumeScale = 1f, float pitch = 1f)
         {
             if (!soloEffects)
-                PlayEffect(cue, volumeScale, 1f);
+                PlayEffect(cue, volumeScale, pitch);
+        }
+
+        internal void PlayPartyImpact(CasinoSoundCue cue, float pitch, string identity, double now)
+        {
+            if (soloEffects || now < nextPartyImpactAt)
+                return;
+            PartyVoice available = null;
+            foreach (PartyVoice voice in partyVoices)
+            {
+                if (voice.Until <= now)
+                {
+                    available = voice;
+                    break;
+                }
+            }
+            if (available == null)
+                return;
+            nextPartyImpactAt = now + .060;
+            available.Identity = identity;
+            available.Until = now + .177;
+            LastCue = cue;
+            CueCount++;
+            if (!audioReady || masterVolume * sfxVolume <= .0001f || !clips.TryGetValue(cue, out AudioClip clip))
+                return;
+            try
+            {
+                if (available.Source == null)
+                {
+                    available.Source = host.gameObject.AddComponent<AudioSource>();
+                    available.Source.playOnAwake = false;
+                }
+                AudioSource source = available.Source;
+                source.Stop();
+                source.clip = clip;
+                source.volume = masterVolume * sfxVolume * .65f;
+                source.pitch = pitch;
+                source.Play();
+                source.SetScheduledEndTime(AudioSettings.dspTime + .175);
+            }
+            catch (Exception)
+            {
+                audioReady = false;
+            }
+        }
+
+        internal void StopPartyImpacts(string identity = null)
+        {
+            foreach (PartyVoice voice in partyVoices)
+            {
+                if (identity != null && voice.Identity != identity)
+                    continue;
+                voice.Source?.Stop();
+                voice.Identity = null;
+                voice.Until = 0;
+            }
         }
 
         internal void SetSoloEffects(bool enabled)
@@ -292,6 +358,8 @@ namespace Casino
             CancelSlotSequence();
             sfxSource?.Stop();
             secondarySfxSource?.Stop();
+            StopPartyImpacts();
+            nextPartyImpactAt = 0;
         }
 
         private void PlayEffect(CasinoSoundCue cue, float volumeScale, float pitch)
@@ -1126,6 +1194,8 @@ namespace Casino
             }
             DestroyAudioSource(ref sfxSource);
             DestroyAudioSource(ref secondarySfxSource);
+            foreach (PartyVoice voice in partyVoices)
+                DestroyAudioSource(ref voice.Source);
             DestroyAudioSource(ref bgmSource);
             DestroyAudioSource(ref bgmCrossfadeSource);
             if (ownedListener != null)

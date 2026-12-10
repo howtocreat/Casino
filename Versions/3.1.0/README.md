@@ -2,6 +2,14 @@
 
 Development snapshot, 10 December 2026. Open the source in Unity 6000.6.9f1 and select **Casino → Play Lobby**, or run `Play-Casino.cmd` from the project root. The local Phase 1 source archive is `Casino-3.1.0-source.zip`. The project-root `Casino-Portable.exe` runs the packaged 3.0.0 milestone.
 
+## Phase 5 LAN UI
+
+- Player cards group 12 vector props by free use, permanent purchase, and per-use price. Single shots and ten-shot batches share the sender's equipped flight trail. The room-scoped mute suppresses the batch's visuals, sound, and chat announcement for the recipient who set it. Reduced animations show a single instant badge.
+- The standings chart tracks stacks from the starting buy-in through every settled hand and extension. Hover or click to inspect a hand, with markers for the champion's peak and each elimination.
+- The table shows the local player's made hand, lifts the exact five showdown cards, and includes all-in feedback and a last-hand replay. Live cosmetic updates cover card backs, chip styles, avatar frames, and trails. The preparation room has a copyable direct address, and late spectators keep the social features and global overlays.
+- Catalog interaction purchases use the sending client's local `account.json` in the trusted LAN. Permanent purchases reuse existing prop ownership. A host rejection refunds a per-use debit. If the connection closes before a receipt, the debit is retained because delivery may already have occurred.
+- On Windows x64 with .NET SDK 11.0.100 and Unity 6000.6.9f1, `Tools/TestCore.ps1` passed all 48 suites and `Tools/TestFloor.ps1` passed all 13 suites. The two target resolutions, desktop keyboard and clipboard behavior, and live two-client visuals and audio still need interactive verification.
+
 ## Wave 1 integration
 
 - The shared top bar opens profile, shop, collection, honors, and settings pages in one overlay. The merged shell retains LAN cosmetic updates and recording of solo rounds to each profile.

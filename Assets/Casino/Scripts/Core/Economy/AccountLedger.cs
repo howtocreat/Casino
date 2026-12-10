@@ -63,6 +63,23 @@ namespace Casino
 
         public bool OwnsProp(string propId) => Read().OwnedProps.Contains(propId, StringComparer.Ordinal);
 
+        internal AccountResultCode PayForPartyProp(PartyProp value, int count, bool refund = false)
+        {
+            PartySocial.PropOption prop = PartySocial.LocalPaidProp((int)value);
+            if (prop == null || !prop.SingleUse || (count != 1 && count != 10))
+                return AccountResultCode.UnknownProp;
+            int cost = prop.Price * count;
+            return Apply(account =>
+            {
+                if (refund)
+                    return Credit(account, cost);
+                if (account.JincanBalance < cost)
+                    return AccountResultCode.InsufficientJincan;
+                account.JincanBalance -= cost;
+                return AccountResultCode.Success;
+            });
+        }
+
         public AccountResultCode EquipCosmetic(string cosmeticId) => Mutate(account =>
         {
             if (!CosmeticCatalog.TryGet(cosmeticId, out CosmeticItem item))
