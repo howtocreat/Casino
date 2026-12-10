@@ -41,6 +41,7 @@ namespace Casino
         private double nextRecordRetry;
         private readonly Queue<(int Slot, RoundResult Round)> pendingSoloRecords = new Queue<(int, RoundResult)>();
         private double nextSoloRecordRetry;
+        private bool pendingPrivacySync;
         private (string Address, int Port) connectedEndpoint;
         private (string Address, int Port, string PlayerId, string Token) lastReconnect;
 
@@ -68,7 +69,8 @@ namespace Casino
                     return active?.Title == null ? null : AchievementTracker.Catalog.FirstOrDefault(d => d.Id == active.Title)?.Title;
                 },
                 SetDefaultSlot = SetDefaultProfileSlotFromSettings,
-                SetPublicStats = SetPublicStatsFromSettings
+                SetPublicStats = SetCareerPrivacy,
+                CanSwitchSlot = () => client == null
             };
             controller.ExternalHonorsReset = ResetAllPartyHonors;
 
@@ -127,7 +129,7 @@ namespace Casino
         private bool SetDefaultProfileSlotFromSettings(int selected)
         {
             selected = Math.Clamp(selected, 1, 4);
-            if (pendingRecords.Count > 0)
+            if (pendingRecords.Count > 0 || client != null)
                 return false;
             controller.SetDefaultProfileSlot(selected);
             if (slot != selected && client == null)
@@ -141,18 +143,23 @@ namespace Casino
             return true;
         }
 
-        private bool SetPublicStatsFromSettings(bool isPublic)
+        private bool SetCareerPrivacy(bool soloCareer, bool isPublic)
         {
             if (pendingRecords.Count > 0 || !LoadProfile())
                 return false;
-            if (profile.PublicStats == isPublic)
+            if ((soloCareer ? profile.PublicSoloStats : profile.PublicStats) == isPublic)
                 return true;
             PartyProfile updated = profile.Copy();
-            updated.PublicStats = isPublic;
+            if (soloCareer)
+                updated.PublicSoloStats = isPublic;
+            else
+                updated.PublicStats = isPublic;
             try
             {
                 profiles.Save(slot, updated);
                 profile = updated;
+                pendingPrivacySync = client != null;
+                SyncLanProfilePrivacy();
                 identityBridge.NotifyChanged();
                 return true;
             }
@@ -425,6 +432,7 @@ namespace Casino
         internal void Tick(double time)
         {
             now = time;
+            RefreshProfileSlotLock();
             if (pendingRecords.Count > 0 && now >= nextRecordRetry)
                 SavePendingRecords();
             if (pendingSoloRecords.Count > 0 && now >= nextSoloRecordRetry)
@@ -456,6 +464,7 @@ namespace Casino
                 {
                     bool first = displayed == null;
                     RenderRoom(client.Snapshot);
+                    SyncLanProfilePrivacy();
                     lastReconnect = (connectedEndpoint.Address, connectedEndpoint.Port, profile.PlayerId, client.Snapshot.ReconnectToken);
                     if (first)
                         foreach (PartyChatEvent chat in client.Snapshot.ChatHistory)
@@ -497,6 +506,14 @@ namespace Casino
                 client.UpdateCosmetics(cosmetics);
         }
 
+        private void SyncLanProfilePrivacy()
+        {
+            if (!pendingPrivacySync || client?.Snapshot == null)
+                return;
+            client.Send(new PartyMessage { Kind = PartyMessageKind.ProfilePrivacy, Card = profile.Card() });
+            pendingPrivacySync = false;
+        }
+
         private void RecordSoloRound(RoundResult round)
         {
             pendingSoloRecords.Enqueue((slot, round));
@@ -514,6 +531,8 @@ namespace Casino
                     PartyProfile saved = target == slot ? profile ??= profiles.Load(target) : profiles.Load(target);
                     profiles.RecordSolo(target, saved, round);
                     pendingSoloRecords.Dequeue();
+                    if (target == slot)
+                        RefreshLocalCareer();
                 }
             }
             catch (Exception error) when (IsSaveError(error))
@@ -531,6 +550,7 @@ namespace Casino
                 {
                     profiles.Record(slot, profile, pendingRecords.Peek());
                     pendingRecords.Dequeue();
+                    RefreshLocalCareer();
                 }
                 recordError = null;
             }
@@ -543,6 +563,7 @@ namespace Casino
 
         private void StopNetwork()
         {
+            bool wasConnected = client != null;
             if (client != null)
                 controller.Audio.StopEffects();
             client?.Dispose();
@@ -550,6 +571,7 @@ namespace Casino
             beacon?.Dispose();
             discovery?.Dispose();
             client = null;
+            pendingPrivacySync = false;
             host = null;
             beacon = null;
             discovery = null;
@@ -562,6 +584,8 @@ namespace Casino
             ResetChatState();
             ResetRoom();
             Application.runInBackground = backgroundByDefault;
+            if (wasConnected)
+                identityBridge.NotifyChanged();
         }
 
         private static void Exit()
@@ -575,7 +599,7 @@ namespace Casino
 
         public void Dispose()
         {
-            CloseGlobalOverlay();
+            HideGlobalOverlay();
             SavePendingSoloRecords();
             StopNetwork();
             controller.AccountChanged -= RefreshShellWallets;

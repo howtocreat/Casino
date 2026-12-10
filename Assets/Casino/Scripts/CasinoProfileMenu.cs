@@ -13,7 +13,8 @@ namespace Casino
         public Func<Texture2D> GetActiveAvatarTexture;
         public Func<string> GetActiveTitle;
         public Func<int, bool> SetDefaultSlot;
-        public Func<bool, bool> SetPublicStats;
+        public Func<bool, bool, bool> SetPublicStats;
+        public Func<bool> CanSwitchSlot;
         public event Action Changed;
 
         public void NotifyChanged() => Changed?.Invoke();
@@ -21,9 +22,19 @@ namespace Casino
 
     internal sealed partial class CasinoMenu
     {
+        private bool profileSoloSelected;
+        private VisualElement profileCareerHost;
+        private VisualElement profileCareerPane;
+        private CasinoView profileRecordsView;
+        private bool? profileSwitchAllowed;
+        private Func<bool> profileHasDraft;
+        private Func<bool> saveProfileDraft;
+        private string inspectedCareerPlayer;
+        private bool inspectedSoloCareer;
+
         private void BuildProfilePage()
         {
-            profileContent?.RemoveFromHierarchy();
+            ReleaseProfilePage();
             profileContent = Box("overlay-profile-content");
             overlayPageHost.Add(profileContent);
             profileStatus = Label(string.Empty, "party-message");
@@ -34,22 +45,29 @@ namespace Casino
             {
                 int selected = index;
                 Button tab = Button("档案 " + selected, () => SwitchSlot(selected), "profile-slot-" + selected, selected == slot);
-                tab.SetEnabled(client == null);
                 slots.Add(tab);
             }
             if (slot > 4)
                 slots.Add(Label("命令行档案 " + slot, "party-muted"));
             profileContent.Add(slots);
-            if (client != null)
-                profileContent.Add(Label("当前房间使用加入时的档案。离开房间后可切换档案。", "party-muted party-wrap"));
+            var slotLock = Label("离开房间后可切换档案", "party-muted party-wrap");
+            slotLock.name = "profile-slot-lock";
+            profileContent.Add(slotLock);
+            RefreshProfileSlotLock();
             if (!LoadProfile())
                 return;
 
             var panel = Box("party-panel party-profile-card");
             var identity = Box("party-row party-profile-top");
+            var preview = Box("profile-live-preview");
             var emblem = Avatar(profile);
             emblem.AddToClassList("party-profile-avatar");
-            identity.Add(emblem);
+            preview.Add(emblem);
+            var previewName = Label(profile.Nickname, "party-name shell-truncate");
+            var previewTitle = Label(string.Empty, "party-muted shell-truncate");
+            preview.Add(previewName);
+            preview.Add(previewTitle);
+            identity.Add(preview);
 
             var fields = Box("party-profile-fields");
             var nickname = new TextField("昵称") { name = "profile-nickname", value = profile.Nickname, maxLength = 20 };
@@ -69,20 +87,47 @@ namespace Casino
             var frameField = new DropdownField("头像框", CasinoAvatar.Frames.ToList(), Math.Clamp(profile.Frame, 0, 3));
             frameField.AddToClassList("party-field");
             fields.Add(frameField);
-            var privacy = new Toggle("公开战绩") { value = profile.PublicStats, name = "profile-public" };
-            privacy.AddToClassList("party-field");
+            var ownedFrames = CosmeticCatalog.Items.Where(item => item.Category == CosmeticCategory.AvatarFrame &&
+                controller.OwnsCosmetic(item.Id)).ToList();
+            var shimmerField = new DropdownField("流光外观", ownedFrames.Select(item => item.Name).ToList(),
+                ownedFrames.FindIndex(item => controller.IsCosmeticEquipped(item.Id)));
+            shimmerField.AddToClassList("party-field");
+            shimmerField.RegisterValueChangedCallback(_ =>
+            {
+                if (shimmerField.index < 0)
+                    return;
+                var result = controller.EquipCosmetic(ownedFrames[shimmerField.index].Id);
+                if (result != AccountResultCode.Success)
+                {
+                    shimmerField.SetValueWithoutNotify(ownedFrames.Find(item => controller.IsCosmeticEquipped(item.Id))?.Name);
+                    SetProfileStatus(controller.CollectionFeedback);
+                }
+            });
+            fields.Add(shimmerField);
+            var privacy = Box("phase-actions");
+            privacy.Add(BuildPrivacyToggle(false));
+            privacy.Add(BuildPrivacyToggle(true));
             fields.Add(privacy);
-            fields.Add(Label("隐藏时，房间中的其他玩家只能看到你的名片。近期牌谱仅自己可查看。", "party-muted party-wrap"));
-            fields.Add(Label("Player ID  " + profile.PlayerId, "party-muted party-wrap"));
+            fields.Add(Label("房间玩家可查看你公开的生涯统计。近期牌谱仅自己可查看。", "party-muted party-wrap"));
             identity.Add(fields);
             panel.Add(identity);
 
             int avatarIndex = Math.Clamp(profile.Avatar, 0, CasinoAvatar.Names.Length - 1);
             int frameIndex = frameField.index;
             bool useCustomAvatar = profile.CustomAvatar && GetAvatarTexture(slot, profile) != null;
+            string SelectedTitle() => titleField.index <= 0 ? null : titles[titleField.index - 1].Id;
+            void UpdatePreviewCopy()
+            {
+                previewName.text = PartyCard.Clean(nickname.value, 20);
+                previewTitle.text = titleField.index <= 0 ? string.Empty : titles[titleField.index - 1].Title;
+            }
+            nickname.RegisterValueChangedCallback(_ => UpdatePreviewCopy());
+            titleField.RegisterValueChangedCallback(_ => UpdatePreviewCopy());
+            UpdatePreviewCopy();
+            profileHasDraft = () => nickname.value != profile.Nickname || SelectedTitle() != profile.Title;
 
-            // Custom local image avatar import & one-click switch back to vector emblem
-            panel.Add(Label("自定义图片头像", "party-section-title"));
+            var avatarEditor = new Foldout { text = "更换图片或徽章", value = false };
+            avatarEditor.AddToClassList("profile-avatar-editor");
             var customRow = Box("party-row party-avatar-import-row");
             var avatarModeLabel = Label(string.Empty, "party-muted party-wrap");
             avatarModeLabel.name = "profile-avatar-mode";
@@ -137,10 +182,10 @@ namespace Casino
                 SetProfileStatus("已切回矢量徽章头像。");
             }, "profile-use-vector");
             customRow.Add(useVectorBtn);
-            panel.Add(customRow);
-            panel.Add(avatarModeLabel);
+            avatarEditor.Add(customRow);
+            avatarEditor.Add(avatarModeLabel);
 
-            panel.Add(Label("徽章头像（12 款）", "party-section-title"));
+            avatarEditor.Add(Label("徽章头像（12 款）", "party-section-title"));
             var choices = Box("party-row party-avatar-options");
             for (int index = 0; index < avatarButtons.Length; index++)
             {
@@ -164,46 +209,121 @@ namespace Casino
                 RefreshAvatarPreview();
             });
             RefreshAvatarPreview();
-            panel.Add(choices);
+            avatarEditor.Add(choices);
+            panel.Add(avatarEditor);
 
             var actions = Box("party-row party-profile-actions");
-            actions.Add(Button("保存名片", () =>
+            bool Save()
             {
                 if (pendingRecords.Count > 0)
                 {
                     SetProfileStatus(recordError);
-                    return;
+                    return false;
                 }
                 string name = PartyCard.Clean(nickname.value, 20);
                 if (name.Length == 0)
                 {
                     SetProfileStatus("请输入昵称。");
-                    return;
+                    return false;
                 }
                 PartyProfile updated = profile.Copy();
                 updated.Nickname = name;
                 updated.Avatar = avatarIndex;
                 updated.Frame = frameIndex;
                 updated.CustomAvatar = useCustomAvatar;
-                updated.Title = titleField.index <= 0 ? null : titles[titleField.index - 1].Id;
-                updated.PublicStats = privacy.value;
+                updated.Title = SelectedTitle();
                 try
                 {
                     profiles.Save(slot, updated);
                     profile = updated;
+                    nickname.SetValueWithoutNotify(name);
                     identityBridge.NotifyChanged();
                     SetProfileStatus("个人名片已保存。");
+                    return true;
                 }
                 catch (Exception error) when (IsSaveError(error))
                 {
                     SetProfileStatus("无法保存名片 · " + error.Message);
+                    return false;
                 }
-            }, "profile-save", primary: true));
+            }
+            saveProfileDraft = Save;
+            actions.Add(Button("保存名片", () => Save(), "profile-save", primary: true));
             panel.Add(actions);
             profileContent.Add(panel);
 
-            var records = Box("party-panel");
-            records.Add(Label("联机德州战绩", "party-section-title"));
+            var tabs = Box("party-row party-tabs phase-actions");
+            Button lanTab = null;
+            Button soloTab = null;
+            lanTab = Button("联机德州战绩", () => SelectCareer(false), "profile-career-lan");
+            soloTab = Button("单机战绩", () => SelectCareer(true), "profile-career-solo");
+            tabs.Add(lanTab);
+            tabs.Add(soloTab);
+            profileContent.Add(tabs);
+            profileCareerPane = Box("profile-career-pane");
+            profileContent.Add(profileCareerPane);
+            void SelectCareer(bool soloCareer)
+            {
+                profileSoloSelected = soloCareer;
+                lanTab.EnableInClassList("party-primary", !soloCareer);
+                soloTab.EnableInClassList("party-primary", soloCareer);
+                BuildLocalCareerPane();
+            }
+            SelectCareer(profileSoloSelected);
+        }
+
+        private Toggle BuildPrivacyToggle(bool soloCareer)
+        {
+            var toggle = new Toggle(soloCareer ? "公开单机战绩" : "公开联机战绩")
+            {
+                name = soloCareer ? "profile-public-solo" : "profile-public",
+                value = soloCareer ? profile.PublicSoloStats : profile.PublicStats
+            };
+            toggle.AddToClassList("party-field");
+            toggle.RegisterValueChangedCallback(evt =>
+            {
+                if (SetCareerPrivacy(soloCareer, evt.newValue))
+                    SetProfileStatus("战绩隐私已保存。");
+                else
+                {
+                    toggle.SetValueWithoutNotify(evt.previousValue);
+                    SetProfileStatus(recordError ?? "暂时无法保存隐私设置，请稍后重试。");
+                }
+            });
+            return toggle;
+        }
+
+        private void BuildLocalCareerPane()
+        {
+            profileRecordsView?.Dispose();
+            profileRecordsView = null;
+            profileCareerPane.Clear();
+            profileCareerHost = Box("party-panel profile-career-summary");
+            profileCareerPane.Add(profileCareerHost);
+            RefreshLocalCareer();
+            if (!profileSoloSelected)
+                return;
+
+            profileCareerPane.Add(new CasinoNetWorthChart(controller));
+            var recordsHost = Box("profile-session-records");
+            profileCareerPane.Add(recordsHost);
+            profileRecordsView = new CasinoView(recordsHost, controller, null, () => PartyHonors, identityBridge,
+                OpenGlobalPage, OpenStoreOverlay, embedded: true, renderLobbyArt: false);
+            profileRecordsView.SetEmbeddedPage(CasinoPage.Records);
+        }
+
+        private void RefreshLocalCareer()
+        {
+            if (profileCareerHost == null || profile == null)
+                return;
+            var records = profileCareerHost;
+            records.Clear();
+            if (profileSoloSelected)
+            {
+                records.Add(Label("永久单机生涯 · 当前档案", "party-section-title"));
+                records.Add(SoloCareerSummary(profile.SoloCareer));
+                return;
+            }
             records.Add(Label(CareerLine(profile.Career), "party-wrap"));
             records.Add(Label("最近 30 手", "party-section-title"));
             if (profile.Recent.Length == 0)
@@ -217,8 +337,104 @@ namespace Casino
                 item.Add(Label("底牌 " + CardsText(record.Hole) + "    公共牌 " + CardsText(record.Board), "party-muted party-wrap"));
                 records.Add(item);
             }
-            profileContent.Add(records);
         }
+
+        private void ReleaseProfilePage()
+        {
+            profileRecordsView?.Dispose();
+            profileRecordsView = null;
+            profileCareerHost = null;
+            profileCareerPane = null;
+            profileHasDraft = null;
+            saveProfileDraft = null;
+            profileContent?.RemoveFromHierarchy();
+            profileContent = null;
+            profileStatus = null;
+            profileSwitchAllowed = null;
+        }
+
+        private void RefreshProfileSlotLock()
+        {
+            bool canSwitch = client == null;
+            if (profileContent == null || profileSwitchAllowed == canSwitch)
+                return;
+            profileSwitchAllowed = canSwitch;
+            profileContent.Q<Label>("profile-slot-lock").style.display = canSwitch ? DisplayStyle.None : DisplayStyle.Flex;
+            for (int index = 1; index <= 4; index++)
+            {
+                Button button = profileContent.Q<Button>("profile-slot-" + index);
+                button.SetEnabled(canSwitch);
+                button.tooltip = canSwitch ? null : "离开房间后可切换档案";
+            }
+        }
+
+        private static VisualElement SoloCareerSummary(SoloCareer career)
+        {
+            career ??= new SoloCareer();
+            var metrics = Box("profile-career-metrics");
+            metrics.tooltip = $"总下注 {career.TotalWagered:N2} QM · 胜 {career.Wins:N0} · 负 {career.Losses:N0} · 和 {career.Pushes:N0}";
+            void Add(string title, string value, string color = null)
+            {
+                var cell = Box("profile-career-metric");
+                cell.Add(Label(title, "party-muted shell-truncate"));
+                var figure = Label(value, "party-name shell-truncate");
+                figure.tooltip = value;
+                if (color != null)
+                    figure.AddToClassList(color);
+                cell.Add(figure);
+                metrics.Add(cell);
+            }
+            Add("生涯局数", career.TotalHands.ToString("N0"));
+            Add("胜率", career.TotalHands == 0 ? "—" : ((decimal)career.Wins / career.TotalHands).ToString("P1"));
+            Add("净盈亏 (QM)", CareerQm(career.NetProfitLoss), career.NetProfitLoss >= 0 ? "phase-positive" : "phase-negative");
+            Add("单局最高盈利 (QM)", CareerQm(career.BiggestSingleWin));
+            metrics[metrics.childCount - 1].AddToClassList("profile-career-final");
+            return metrics;
+        }
+
+        private void BuildRoomCareerTabs(VisualElement card, PartySeatView seat)
+        {
+            string player = MuteKeyFor(seat);
+            if (inspectedCareerPlayer != player)
+            {
+                inspectedCareerPlayer = player;
+                inspectedSoloCareer = false;
+            }
+            bool ownCard = seat.Seat == displayed.Me;
+            var tabs = Box("party-row phase-actions");
+            var body = Box("party-card-stats");
+            Button lan = null;
+            Button soloStats = null;
+            lan = Button("联机德州战绩", () => Select(false), "room-career-lan");
+            soloStats = Button("单机战绩", () => Select(true), "room-career-solo");
+            tabs.Add(lan);
+            tabs.Add(soloStats);
+            if (ownCard)
+                tabs.Add(Button("编辑我的名片", () => OpenGlobalPage(GlobalPage.Profile), "room-career-open-profile"));
+            card.Add(tabs);
+            card.Add(body);
+            void Select(bool soloCareer)
+            {
+                inspectedSoloCareer = soloCareer;
+                lan.EnableInClassList("party-primary", !soloCareer);
+                soloStats.EnableInClassList("party-primary", soloCareer);
+                body.Clear();
+                if (soloCareer && (ownCard || seat.Profile.PublicSoloStats && seat.Profile.SoloCareer != null))
+                    body.Add(SoloCareerSummary(ownCard ? profile?.SoloCareer : seat.Profile.SoloCareer));
+                else if (!soloCareer && (ownCard || seat.Profile.PublicStats && seat.Profile.Career != null))
+                    body.Add(Label(CareerLine((ownCard ? profile?.Career : seat.Profile.Career) ?? new PartyCareer()), "party-wrap"));
+                else
+                {
+                    var locked = Box("party-row phase-privacy-lock");
+                    locked.Add(new CasinoPrivacyLock());
+                    locked.Add(Label(soloCareer ? "此玩家已隐藏单机战绩。" : "此玩家已隐藏联机德州战绩。", "party-wrap"));
+                    body.Add(locked);
+                }
+            }
+            Select(inspectedSoloCareer);
+        }
+
+        private static string CareerQm(decimal value) => value.ToString("+#,0.##;-#,0.##;0");
 
         internal bool ImportCustomAvatarFromPath(string sourcePath, out string error)
         {
@@ -263,6 +479,13 @@ namespace Casino
         {
             if (selected == slot || client != null)
                 return;
+            if (ConfirmProfileDraft(() => ApplyProfileSlot(selected)))
+                return;
+            ApplyProfileSlot(selected);
+        }
+
+        private void ApplyProfileSlot(int selected)
+        {
             if (pendingRecords.Count > 0)
             {
                 SetProfileStatus(recordError ?? "请等待当前档案的战绩保存完成。");
@@ -290,5 +513,34 @@ namespace Casino
 
         private static string TitleFor(PartyCard card) =>
             AchievementTracker.Catalog.FirstOrDefault(definition => definition.Id == card.Title)?.Title;
+    }
+
+    internal sealed class CasinoPrivacyLock : VisualElement
+    {
+        internal CasinoPrivacyLock()
+        {
+            AddToClassList("privacy-lock-icon");
+            pickingMode = PickingMode.Ignore;
+            generateVisualContent += Draw;
+        }
+
+        private void Draw(MeshGenerationContext context)
+        {
+            Rect bounds = contentRect;
+            Vector2 P(float x, float y) => new Vector2(bounds.x + bounds.width * x, bounds.y + bounds.height * y);
+            Painter2D pen = context.painter2D;
+            Color32 brass = new Color32(216, 178, 92, 173);
+            pen.BeginPath();
+            pen.MoveTo(P(.29f, .49f));
+            pen.LineTo(P(.29f, .36f));
+            pen.BezierCurveTo(P(.29f, .06f), P(.71f, .06f), P(.71f, .36f));
+            pen.LineTo(P(.71f, .49f));
+            pen.strokeColor = brass;
+            pen.lineWidth = 1.5f;
+            pen.Stroke();
+            PartyInk.Shape(pen, brass, Color.clear, 0, P(.17f, .46f), P(.83f, .46f), P(.83f, .87f), P(.17f, .87f));
+            PartyInk.Oval(pen, P(.5f, .65f), bounds.width * .06f, bounds.height * .075f,
+                new Color32(10, 13, 18, 255), Color.clear, 0);
+        }
     }
 }

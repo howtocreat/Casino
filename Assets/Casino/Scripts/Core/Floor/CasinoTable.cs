@@ -10,6 +10,7 @@ namespace Casino
         internal const double ShowdownSeconds = 2.0;
         private readonly Random random;
         private readonly List<HouseBet> playerTickets = new List<HouseBet>();
+        private readonly List<HouseBet> playerChipPlacements = new List<HouseBet>();
         private HouseBet[] openingBets = Array.Empty<HouseBet>();
         private readonly List<string> history = new List<string>();
         private CasinoHouseRound house;
@@ -41,6 +42,7 @@ namespace Casino
         internal decimal PlayerReserved => playerTickets.Sum(ticket => (decimal)ticket.Amount);
         internal int PlayerBetRoom => WagerLimits.AvailableChips(int.MaxValue - PlayerReserved);
         internal IReadOnlyList<HouseBet> PlayerTickets => playerTickets;
+        internal HouseBet LastPlayerPlacement => playerChipPlacements.Count == 0 ? null : playerChipPlacements[^1];
         internal IReadOnlyList<HouseBet> LastPlayerTickets { get; private set; } = Array.Empty<HouseBet>();
         internal Action<CasinoTable, RoundResult, string> SettleSharedPlayer { get; set; }
         internal int Revision { get; private set; }
@@ -110,6 +112,7 @@ namespace Casino
             {
                 playerTickets.Add(ticket);
             }
+            playerChipPlacements.Add(ticket);
             AddLine($"你押 {ticket.Choice} {ticket.Amount:N0}");
             return true;
         }
@@ -127,13 +130,30 @@ namespace Casino
             if (remaining >= Minimum)
             {
                 playerTickets[index] = existing.WithAmount(remaining);
+                RemovePlayerPlacements(betKey, chipAmount);
                 AddLine($"你退码 {existing.Choice} {chipAmount:N0}");
                 return chipAmount;
             }
 
             playerTickets.RemoveAt(index);
+            RemovePlayerPlacements(betKey, existing.Amount);
             AddLine($"你撤注 {existing.Choice} {existing.Amount:N0}");
             return existing.Amount;
+        }
+
+        private void RemovePlayerPlacements(string key, int amount)
+        {
+            for (int index = playerChipPlacements.Count - 1; index >= 0 && amount > 0; index--)
+            {
+                HouseBet chip = playerChipPlacements[index];
+                if (!string.Equals(chip.Key, key, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (chip.Amount > amount)
+                    playerChipPlacements[index] = chip.WithAmount(chip.Amount - amount);
+                else
+                    playerChipPlacements.RemoveAt(index);
+                amount -= chip.Amount;
+            }
         }
 
         internal int ClearPlayerBets(double now)
@@ -142,6 +162,7 @@ namespace Casino
                 return 0;
             int refunded = playerTickets.Sum(t => t.Amount);
             playerTickets.Clear();
+            playerChipPlacements.Clear();
             AddLine("你清空本局押注");
             return refunded;
         }
@@ -307,6 +328,7 @@ namespace Casino
             var round = new RoundResult(Game, PlayerReserved, playerNet);
             string choices = string.Join(" ／ ", playerTickets.Select(ticket => $"{ticket.Choice} {ticket.Amount:N0}"));
             playerTickets.Clear();
+            playerChipPlacements.Clear();
             playerNet = 0;
             AddLine($"你 · {Signed(round.Profit)} QM 币");
             SettleSharedPlayer?.Invoke(this, round, choices);

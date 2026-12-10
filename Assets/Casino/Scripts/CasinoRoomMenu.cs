@@ -608,7 +608,7 @@ namespace Casino
             if (seat?.Profile == null)
                 return;
             playerDetails.Clear();
-            var card = Box("party-name-card");
+            var card = Box("party-name-card phase-room-profile");
             var header = Box("party-row party-card-heading");
             header.Add(Label("雅客名片卡", "party-section-title"));
             header.Add(Button("关闭", () => CloseDetails(), "party-card-close"));
@@ -616,15 +616,14 @@ namespace Casino
             var identity = Box("party-row party-name-card-identity");
             identity.Add(Avatar(seat.Profile));
             var copy = Box("party-name-card-copy");
-            copy.Add(Label(seat.Profile.Nickname, "party-name party-wrap"));
+            copy.Add(Label(seat.Profile.Nickname, "party-name shell-truncate"));
             string title = TitleFor(seat.Profile);
             if (title != null)
-                copy.Add(Label(title, "party-changed party-wrap"));
+                copy.Add(Label(title, "party-changed shell-truncate"));
             identity.Add(copy);
             card.Add(identity);
-            PartyCareer career = seat.Seat == displayed.Me ? profile.Career : seat.Profile.Career;
-            card.Add(Label(career == null ? "此玩家隐藏了战绩。" : CareerLine(career), "party-wrap party-card-stats"));
-            if (career != null && seat.Profile.Title != null)
+            BuildRoomCareerTabs(card, seat);
+            if ((seat.Seat == displayed.Me || seat.Profile.PublicStats) && seat.Profile.Title != null)
             {
                 AchievementDefinition honor = AchievementTracker.Catalog.FirstOrDefault(definition => definition.Id == seat.Profile.Title);
                 if (honor != null)

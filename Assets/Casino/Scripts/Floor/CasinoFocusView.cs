@@ -19,6 +19,13 @@ namespace Casino
         private Label focusCount;
         private Label focusEmpty;
         private VisualElement focusRoster;
+        private VisualElement focusPatronCard;
+        private CasinoPatron inspectedPatron;
+        private Label patronCardStatus;
+        private Button patronJump;
+        private VisualElement patronFocusReturn;
+        private readonly CasinoPatron[] wealthPatrons = new CasinoPatron[5];
+        private readonly Button[] wealthButtons = new Button[5];
         private int focusSort;
         private bool focusAscending;
         private readonly Dictionary<GameKind, (VisualElement Card, Label Seats, Label Queue)> focusQueueCards =
@@ -28,6 +35,9 @@ namespace Casino
 
         private void ResetFocusReferences()
         {
+            ClosePatronCard(restoreFocus: false);
+            Array.Clear(wealthPatrons, 0, wealthPatrons.Length);
+            Array.Clear(wealthButtons, 0, wealthButtons.Length);
             focusWealthCard = null;
             focusWealthRankBadge = null;
             focusWealthTitle = null;
@@ -63,6 +73,17 @@ namespace Casino
             wealthBody.Add(focusWealthDetail);
             focusWealthCard.Add(focusWealthRankBadge);
             focusWealthCard.Add(wealthBody);
+            var leaders = Box("focus-wealth-leaders");
+            for (int i = 0; i < wealthButtons.Length; i++)
+            {
+                int index = i;
+                Button entry = null;
+                entry = Btn(string.Empty, () => OpenPatronCard(wealthPatrons[index], entry),
+                    "button-secondary shell-truncate", "focus-wealth-patron-" + index);
+                wealthButtons[i] = entry;
+                leaders.Add(entry);
+            }
+            wealthBody.Add(leaders);
             topCards.Add(focusWealthCard);
 
             var summary = Box("focus-summary focus-house-card");
@@ -74,6 +95,7 @@ namespace Casino
             topCards.Add(summary);
 
             page.Add(topCards);
+            page.Add(new CasinoNetWorthChart(controller));
 
             var queueSection = Box("focus-queues");
             focusQueueHeader = Txt(string.Empty, "play-title");
@@ -145,6 +167,7 @@ namespace Casino
             sorts.Add(ascending);
             page.Add(sorts);
 
+            page.Add(Txt("赌客名录", "play-title"));
             focusEmpty = Txt("当前场内无常驻赌客，可在上方调高在场人数。", "floor-muted");
             focusEmpty.name = "focus-empty";
             page.Add(focusEmpty);
@@ -182,6 +205,16 @@ namespace Casino
                 return;
             CasinoFloor floor = controller.Floor;
             WealthStanding standing = floor.ComputeWealthStanding(controller.Balance);
+            var leaders = SortPatrons(floor.Patrons, 2, false).Take(wealthPatrons.Length).ToArray();
+            for (int i = 0; i < wealthPatrons.Length; i++)
+            {
+                CasinoPatron patron = i < leaders.Length ? leaders[i] : null;
+                wealthPatrons[i] = patron;
+                wealthButtons[i].style.display = patron == null ? DisplayStyle.None : DisplayStyle.Flex;
+                if (patron != null)
+                    wealthButtons[i].text = $"{patron.Name} · {CoinAmount(patron.Funds)}";
+            }
+            RefreshPatronCard();
 
             if (focusWealthCard != null)
             {
@@ -264,9 +297,10 @@ namespace Casino
             }
         }
 
-        private static (VisualElement Row, Label Status, Label Funds, Label Performance, Label Activity) FocusRow(CasinoPatron patron)
+        private (VisualElement Row, Label Status, Label Funds, Label Performance, Label Activity) FocusRow(CasinoPatron patron)
         {
-            var row = Box("focus-row");
+            Button row = null;
+            row = Btn(string.Empty, () => OpenPatronCard(patron, row), "focus-row focus-patron-action", "focus-patron-" + patron.Number);
             var identity = Box("focus-cell");
             var nameLine = Box("patron-name-row");
             nameLine.Add(Txt(patron.Name, "floor-guest-name"));
@@ -285,6 +319,79 @@ namespace Casino
             row.Add(performance);
             row.Add(activity);
             return (row, status, funds, performance, activity);
+        }
+
+        private void OpenPatronCard(CasinoPatron patron, VisualElement source)
+        {
+            if (patron == null || !controller.Floor.Patrons.Contains(patron))
+                return;
+            ClosePatronCard(restoreFocus: false);
+            inspectedPatron = patron;
+            patronFocusReturn = source;
+            focusPatronCard = Box("casino global-overlay shell-confirmation");
+            focusPatronCard.name = "focus-patron-status";
+            var card = Box("shell-confirmation-panel");
+            card.Add(Txt(patron.Name + " · " + patron.PersonaLabel, "play-title shell-truncate"));
+            card.Add(Txt(patron.PersonaSummary, "party-wrap"));
+            patronCardStatus = Txt(string.Empty, "party-wrap phase-modal-copy");
+            card.Add(patronCardStatus);
+            var actions = Box("shell-confirmation-actions phase-actions");
+            var close = Btn("关闭", () => ClosePatronCard(), "button-secondary", "focus-patron-close");
+            actions.Add(close);
+            patronJump = Btn(string.Empty, JumpToPatron, "button-primary", "focus-patron-jump");
+            actions.Add(patronJump);
+            card.Add(actions);
+            focusPatronCard.Add(card);
+            focusPatronCard.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.target == focusPatronCard)
+                    ClosePatronCard();
+            });
+            root.Add(focusPatronCard);
+            RefreshPatronCard();
+            close.Focus();
+        }
+
+        private void RefreshPatronCard()
+        {
+            if (inspectedPatron == null)
+                return;
+            bool present = controller.Floor.Patrons.Contains(inspectedPatron);
+            CasinoTable table = present ? inspectedPatron.Table : null;
+            patronCardStatus.text = present
+                ? $"{PatronPlace(inspectedPatron)}\n净盈亏 {Signed(inspectedPatron.Profit)} · 利润率 {inspectedPatron.Return:+0.0%;-0.0%;0.0%}"
+                : "这位赌客已离场。";
+            patronJump.text = table == null ? "暂未入座" : CanJoinPatron(table) ? "一键前往同桌" : "一键前往围观";
+            patronJump.SetEnabled(table != null);
+        }
+
+        private bool CanJoinPatron(CasinoTable table) => table.CanSeatPlayer && table.Guests.Count < table.Capacity &&
+            (table.Stakes == null || table.Stakes.Admits(controller.Balance + table.UnclaimedProfit));
+
+        private void JumpToPatron()
+        {
+            if (inspectedPatron?.Table is not CasinoTable table || !controller.Floor.Patrons.Contains(inspectedPatron))
+                return;
+            ClosePatronCard(restoreFocus: false);
+            if (CanJoinPatron(table))
+                controller.QuickSeatTable(table);
+            else
+                controller.ObserveTable(table, inspectBlueprint: true);
+        }
+
+        private bool ClosePatronCard(bool restoreFocus = true)
+        {
+            if (focusPatronCard == null)
+                return false;
+            focusPatronCard.RemoveFromHierarchy();
+            focusPatronCard = null;
+            inspectedPatron = null;
+            patronCardStatus = null;
+            patronJump = null;
+            if (restoreFocus && patronFocusReturn?.panel != null)
+                patronFocusReturn.Focus();
+            patronFocusReturn = null;
+            return true;
         }
     }
 }

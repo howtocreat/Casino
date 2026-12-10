@@ -45,6 +45,7 @@ namespace Casino
         // An overlay checkout may run while ActivePage still belongs to the solo table.
         internal bool StoreOverlayVisible { get; set; }
         private bool IsStorePresented => StoreOverlayVisible || ActivePage == CasinoPage.Store;
+        internal bool CanDrawTreasure => IsStorePresented && ActiveStoreTab == StoreTab.Treasure;
         private bool AwaitingCheckout => IsStorePresented && ActiveStoreTab == StoreTab.Recharge &&
             CheckoutPack != null && ReceiptId.Length == 0;
 
@@ -187,7 +188,7 @@ namespace Casino
                 Notify();
         }
 
-        public void SelectPack(string id)
+        public void SelectPack(string id, bool quickRecharge = false)
         {
             if (!IsStorePresented || ActiveStoreTab != StoreTab.Recharge || CheckoutPack != null)
                 return;
@@ -199,7 +200,10 @@ namespace Casino
             CheckoutPack = pack;
             PaymentMethod = CheckoutMethod.TestCard;
             StoreFeedback = string.Empty;
-            Notify();
+            if (quickRecharge && Account != null)
+                ConfirmCheckout();
+            else
+                Notify();
         }
 
         public void SelectPayment(CheckoutMethod method)
@@ -324,7 +328,7 @@ namespace Casino
 
             if (code == AccountResultCode.InsufficientJincan)
             {
-                OpenStoreTab(StoreTab.Recharge,
+                OpenRechargeForShortfall(
                     $"购入「{item.Name}」需要 {item.JincanPrice:N0} 金灿，当前余额不足，已为您跳转金灿充值。");
                 return code;
             }
@@ -390,9 +394,8 @@ namespace Casino
 
             if (result.Code == AccountResultCode.InsufficientJincan)
             {
-                int cost = count == 5 ? TreasureEngine.FiveDrawCost : TreasureEngine.SingleDrawCost;
-                OpenStoreTab(StoreTab.Recharge,
-                    $"藏宝阁{(count == 5 ? "五连" : "单次")}祈愿需要 {cost} 金灿，当前余额不足，已为您跳转金灿充值。");
+                OpenRechargeForShortfall(
+                    $"藏宝阁 {count} 次祈愿需要 {TreasureEngine.DrawCost(count)} 金灿，当前余额不足，已为您跳转金灿充值。");
                 return result;
             }
 
@@ -411,11 +414,49 @@ namespace Casino
             bool hitEpic = result.Prizes.Any(p => p.Kind == TreasurePrizeKind.EpicTableTheme);
             Audio?.Play(hitLegendary ? CasinoSoundCue.HonorUnlock : hitEpic ? CasinoSoundCue.WinChord : CasinoSoundCue.ChipClink, 0.85f);
 
-            StoreFeedback = result.JincanReturned > 0
-                ? $"本次祈愿消耗 {result.JincanSpent} 金灿，返还/折算 +{result.JincanReturned} 金灿。"
-                : $"本次祈愿消耗 {result.JincanSpent} 金灿，恭喜获得珍稀牌局背景！";
+            StoreFeedback = $"已完成 {result.Prizes.Count} 次祈愿 · 获得 {result.StarlightGranted:N0} 星辉";
             Notify();
             return result;
+        }
+
+        private void OpenRechargeForShortfall(string feedback)
+        {
+            if (StoreOverlayVisible)
+                SelectStoreTab(StoreTab.Recharge, feedback);
+            else
+                OpenStoreTab(StoreTab.Recharge, feedback);
+        }
+
+        internal void SetTreasureWish(string cosmeticId)
+        {
+            UpdateTreasureLedger(account => account.SetWishTarget(cosmeticId),
+                cosmeticId == null ? "心愿目标已清除。" : "心愿目标已更新。");
+        }
+
+        internal void RedeemTreasureCosmetic(CosmeticItem item)
+        {
+            UpdateTreasureLedger(account => account.RedeemStarlight(item.Id), $"已兑换「{item.Name}」。");
+        }
+
+        private void UpdateTreasureLedger(Func<AccountLedger, AccountResultCode> apply, string success)
+        {
+            if (!CanDrawTreasure || Account == null)
+                return;
+            try
+            {
+                AccountResultCode code = apply(Account);
+                if (code == AccountResultCode.Success)
+                {
+                    TreasureDrawRevision++;
+                    RefreshAccountAssets();
+                }
+                StoreFeedback = code == AccountResultCode.Success ? success : DescribeAccountError(code);
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is NotSupportedException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                StoreFeedback = "藏宝阁账本写入失败：" + ex.Message;
+            }
+            Notify();
         }
 
         public void PreviewBgmTrack(string trackId)
@@ -459,7 +500,7 @@ namespace Casino
 
         public void ExportRecords()
         {
-            if (ActivePage != CasinoPage.Records || session.Rounds.Count == 0)
+            if (session.Rounds.Count == 0)
                 return;
 
             try
@@ -476,7 +517,7 @@ namespace Casino
 
         public void ClearRecords()
         {
-            if (ActivePage != CasinoPage.Records || session.Rounds.Count == 0)
+            if (session.Rounds.Count == 0)
                 return;
 
             session.ClearRecords();
@@ -494,6 +535,7 @@ namespace Casino
         private static string DescribeAccountError(AccountResultCode code) => code switch
         {
             AccountResultCode.InsufficientJincan => "金灿余额不足。",
+            AccountResultCode.InsufficientStarlight => "藏宝星辉余额不足。",
             AccountResultCode.InvalidAmount => "请输入大于 0 的有效数量。",
             AccountResultCode.BalanceOverflow => "余额已达上限，无法继续增加。",
             AccountResultCode.AlreadyOwned => "您已拥有该外观。",

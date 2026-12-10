@@ -173,6 +173,8 @@ namespace Casino
                 session.Credit(GiftCodeAmount);
                 RefreshBalance();
                 GiftFeedback = $"已到账 {GiftCodeAmount} QM 币。";
+                if (SeatedTable != null)
+                    TableFeedback = GiftFeedback;
                 Achievements.RecordGiftOrStore();
                 Achievements.ObserveBalanceAndFloor(Balance, Floor);
                 PumpHonorToast(FloorTime);
@@ -422,13 +424,13 @@ namespace Casino
             Audio.PlayChip(Math.Max(SelectedChip, amount >= WagerLimits.PlaqueThreshold ? amount : SelectedChip));
         }
 
-        private void TryRefundCommunalFeltChip(string key)
+        private bool TryRefundCommunalFeltChip(string key, int? amount = null)
         {
             if (SeatedTable == null || !SeatedTable.CanBet(FloorTime))
-                return;
-            int refunded = SeatedTable.RefundPlayerBet(key, SelectedChip, FloorTime);
+                return false;
+            int refunded = SeatedTable.RefundPlayerBet(key, amount ?? SelectedChip, FloorTime);
             if (refunded <= 0)
-                return;
+                return false;
 
             if (SeatedTable.PlayerReserved == 0)
             {
@@ -442,6 +444,46 @@ namespace Casino
             }
             Audio.Play(CasinoSoundCue.ChipRefund);
             Notify();
+            return true;
+        }
+
+        internal bool UndoCurrentChip()
+        {
+            if (SeatedTable == null || ActivePage == CasinoPage.Holdem || IsRevealing || HasPendingRound)
+                return false;
+            if (SeatedTable.IsCommunal)
+                return SeatedTable.LastPlayerPlacement is HouseBet last && TryRefundCommunalFeltChip(last.Key, last.Amount);
+            if (soloTable != null || SelectedWager <= MinimumWager)
+                return false;
+
+            wagers[ActivePage] = Math.Max(MinimumWager, SelectedWager - SelectedChip);
+            TableFeedback = $"已撤下一枚筹码 · 当前注额 {SelectedWager:N0} QM 币";
+            Audio.Play(CasinoSoundCue.ChipRefund);
+            Notify();
+            return true;
+        }
+
+        internal void QuickPlay()
+        {
+            if (SeatedTable == null)
+                return;
+            if (ActivePage == CasinoPage.Holdem)
+            {
+                StartNextHoldemHand();
+                return;
+            }
+            if (SeatedTable.IsCommunal)
+            {
+                if (SeatedTable.PlayerTickets.Count == 0)
+                {
+                    if (CanRepeatLastBet)
+                        RepeatLastBet();
+                    else
+                        Play();
+                }
+                return;
+            }
+            Play();
         }
 
         public void SelectBet(string choice)

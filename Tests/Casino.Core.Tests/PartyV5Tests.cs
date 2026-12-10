@@ -79,6 +79,23 @@ internal static partial class RuleTests
                 return (profile.PublicStats || !json.Contains(profile.Career.Hands.ToString())) &&
                     (profile.PublicSoloStats || !json.Contains(profile.SoloCareer.TotalHands.ToString()));
             }), "A private career value appeared in a serialized reply.");
+
+            card.PublicStats = !profile.PublicStats;
+            card.PublicSoloStats = !profile.PublicSoloStats;
+            room.Wire.Frames.Clear();
+            sender.Send(connected.Peer, new PartyMessage { Kind = PartyMessageKind.ProfilePrivacy, Card = card });
+            room.Pump();
+            PartyCard changed = viewer.Snapshot.Seats[1].Profile;
+            Require(changed.PublicStats == card.PublicStats && changed.PublicSoloStats == card.PublicSoloStats &&
+                changed.Career?.Hands == (card.PublicStats ? profile.Career.Hands : (long?)null) &&
+                changed.SoloCareer?.TotalHands == (card.PublicSoloStats ? profile.SoloCareer.TotalHands : (long?)null),
+                "A room privacy change did not update or redact the two careers independently.");
+            Require(room.Wire.Frames.All(frame =>
+            {
+                string json = Encoding.UTF8.GetString(frame.Payload);
+                return (card.PublicStats || !json.Contains(profile.Career.Hands.ToString())) &&
+                    (card.PublicSoloStats || !json.Contains(profile.SoloCareer.TotalHands.ToString()));
+            }), "A room privacy change broadcast a career that just became private.");
             sender.Close(connected.Peer);
             room.Pump();
         }

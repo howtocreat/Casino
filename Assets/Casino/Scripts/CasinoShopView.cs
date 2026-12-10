@@ -29,12 +29,23 @@ namespace Casino
         private int mountedTreasureRev = -1;
         private long mountedStoreJincan = -1;
         private CosmeticCategory? directSaleCategoryFilter;
-        private string treasurePreviewThemeId = "table-golden-banquet";
+        private string directSaleSelection;
+        private string treasurePreviewId = "table-golden-banquet";
+        private VisualElement directSalePreview;
+        private VisualElement treasurePreview;
+        private VisualElement storeDialog;
+        private VisualElement storeDialogReturnFocus;
+        private bool quickRecharge;
+        private TreasureDrawResult displayedTreasureResult;
         private readonly List<IVisualElementScheduledItem> treasureRevealTimers = new List<IVisualElementScheduledItem>();
+        private readonly List<VisualElement> treasureHiddenCards = new List<VisualElement>();
 
         private void ResetStoreReferences()
         {
-            CancelTreasureRevealTimers();
+            CompleteTreasureReveal();
+            CloseStoreDialog(restoreFocus: false);
+            directSalePreview = null;
+            treasurePreview = null;
             storeContentHost = null;
             storeTabRechargeBtn = null;
             storeTabDirectSaleBtn = null;
@@ -52,11 +63,14 @@ namespace Casino
             mountedStoreJincan = -1;
         }
 
-        private void CancelTreasureRevealTimers()
+        private void CompleteTreasureReveal()
         {
             foreach (IVisualElementScheduledItem item in treasureRevealTimers)
                 item?.Pause();
             treasureRevealTimers.Clear();
+            foreach (VisualElement card in treasureHiddenCards)
+                card.style.visibility = Visibility.Visible;
+            treasureHiddenCards.Clear();
         }
 
         private void BuildStore(VisualElement body)
@@ -90,6 +104,8 @@ namespace Casino
         {
             if (storeTabBodyHost == null)
                 return;
+            if (controller.CompactAnimations)
+                CompleteTreasureReveal();
 
             StoreTab activeTab = controller.ActiveStoreTab;
             storeTabRechargeBtn?.EnableInClassList("choice-selected", activeTab == StoreTab.Recharge);
@@ -134,7 +150,12 @@ namespace Casino
             if (!needRebuild)
                 return;
 
-            CancelTreasureRevealTimers();
+            CompleteTreasureReveal();
+            if (mountedStoreTab != activeTab)
+            {
+                CloseStoreDialog(restoreFocus: false);
+                controller.StopBgmPreview(notify: false);
+            }
             mountedStoreTab = activeTab;
             mountedStoreStep = step;
             mountedPackId = packId;
@@ -171,6 +192,11 @@ namespace Casino
         {
             host.Add(BuildStoreNotice("模拟金灿充值",
                 $"标价为模拟美元金额，实际扣款为 {NoCharge}。金灿永久保存于 account.json；如需单机 QM 币，可点击右上角 QM 币「+」按 1:10 实时兑换。"));
+            var quick = new Toggle("一键快捷到账") { value = quickRecharge, name = "shop-quick-recharge" };
+            quick.AddToClassList("phase-shop-field");
+            quick.tooltip = $"开启后，选择礼包即到账并显示凭条。实际扣款 {NoCharge}。";
+            quick.RegisterValueChangedCallback(evt => quickRecharge = evt.newValue);
+            host.Add(quick);
 
             var grid = Box("shop-grid");
             for (int index = 0; index < CasinoController.Packs.Count; index++)
@@ -180,7 +206,7 @@ namespace Casino
 
         private Button BuildJincanPackCard(JincanPack pack, int index)
         {
-            var card = Btn(string.Empty, () => ChangeStoreStep(() => controller.SelectPack(pack.Id)),
+            var card = Btn(string.Empty, () => ChangeStoreStep(() => controller.SelectPack(pack.Id, quickRecharge)),
                 "shop-pack shop-pack-jincan", "shop-pack-" + pack.Id);
             card.EnableInClassList("shop-pack-edge", index % 4 == 3);
             card.EnableInClassList("shop-pack-edge-narrow", index % 2 == 1);
@@ -338,6 +364,11 @@ namespace Casino
                                (!directSaleCategoryFilter.HasValue || item.Category == directSaleCategoryFilter.Value))
                 .ToArray();
 
+            directSalePreview = Box("phase-cosmetic-showcase");
+            directSalePreview.name = "shop-direct-preview";
+            host.Add(directSalePreview);
+            ShowDirectSalePreview(directItems.FirstOrDefault(item => item.Id == directSaleSelection), reveal: false);
+
             var grid = Box("cosmetic-grid");
             grid.name = "store-directsale-grid";
             foreach (CosmeticItem item in directItems)
@@ -360,156 +391,287 @@ namespace Casino
             topBar.Add(Txt(CosmeticRarityName(item.Rarity), "cosmetic-rarity-badge " + CosmeticRarityClass(item.Rarity)));
             card.Add(topBar);
 
-            var thumbHost = Box("cosmetic-thumb-host");
+            var thumbHost = Btn(string.Empty, () => ShowDirectSalePreview(item), "cosmetic-thumb-host cosmetic-thumb-btn",
+                "shop-preview-" + item.Id);
+            thumbHost.tooltip = "预览 " + item.Name;
             thumbHost.Add(BuildCosmeticThumbnail(item));
             card.Add(thumbHost);
 
-            card.Add(Txt(item.Name, "cosmetic-card-title"));
+            card.Add(Txt(item.Name, "cosmetic-card-title shell-truncate"));
             card.Add(Txt(item.Description, "cosmetic-card-desc"));
+            card.RegisterCallback<ClickEvent>(evt =>
+            {
+                for (var target = evt.target as VisualElement; target != card; target = target?.parent)
+                    if (target == null || target is Button)
+                        return;
+                ShowDirectSalePreview(item);
+            });
 
             var footer = Box("cosmetic-card-footer");
-            if (owned)
-            {
-                footer.Add(Txt(equipped ? "使用中" : "已拥有", equipped ? "cosmetic-status-equipped" : "cosmetic-status-owned"));
-                if (equipped)
-                {
-                    var btn = Btn("使用中", null, "button-secondary cosmetic-action-btn", "shop-equip-" + item.Id);
-                    btn.SetEnabled(false);
-                    footer.Add(btn);
-                }
-                else
-                {
-                    footer.Add(Btn("立即穿戴", () => controller.EquipCosmetic(item.Id),
-                        "button-primary cosmetic-action-btn", "shop-equip-" + item.Id));
-                }
-            }
-            else
-            {
-                long price = item.JincanPrice ?? 0;
-                footer.Add(Txt($"✦ {price:N0} 金灿", "cosmetic-price-tag"));
-                footer.Add(Btn("立即购买", () => controller.BuyCosmetic(item.Id),
-                    "button-primary cosmetic-action-btn", "shop-buy-" + item.Id));
-            }
+            footer.Add(Txt(owned ? "已拥有" : $"✦ {item.JincanPrice:N0} 金灿",
+                (owned ? "cosmetic-status-owned" : "cosmetic-price-tag") + " shell-truncate"));
+            footer.Add(DirectSaleAction(item, string.Empty));
             card.Add(footer);
             return card;
         }
+
+        private Button DirectSaleAction(CosmeticItem item, string suffix)
+        {
+            bool owned = controller.OwnsCosmetic(item.Id);
+            bool equipped = controller.IsCosmeticEquipped(item.Id);
+            var action = Btn(equipped ? "使用中" : owned ? "立即穿戴" : "立即购买", () =>
+            {
+                if (owned)
+                    controller.EquipCosmetic(item.Id);
+                else
+                    controller.BuyCosmetic(item.Id);
+            }, "button-primary cosmetic-action-btn", (owned ? "shop-equip-" : "shop-buy-") + item.Id + suffix);
+            action.SetEnabled(!equipped);
+            return action;
+        }
+
+        private void ShowDirectSalePreview(CosmeticItem item, bool reveal = true)
+        {
+            directSalePreview.Clear();
+            directSalePreview.style.display = item == null ? DisplayStyle.None : DisplayStyle.Flex;
+            if (item == null)
+                return;
+            directSaleSelection = item.Id;
+            var details = BuildShopPreview(directSalePreview, item);
+            details.Add(DirectSaleAction(item, "-stage"));
+            if (reveal)
+            {
+                ScrollStoreToTop();
+                details.Q<Button>()?.Focus();
+            }
+        }
+
+        private VisualElement BuildShopPreview(VisualElement host, CosmeticItem item)
+        {
+            var stage = Box("collection-preview-stage");
+            PopulateLargeCosmeticPreview(stage, item);
+            host.Add(stage);
+            var details = Box("collection-preview-info");
+            details.Add(RarityBadge(item.Rarity));
+            details.Add(Txt(item.Name, "collection-preview-title shell-truncate"));
+            details.Add(Txt(item.Description, "collection-preview-desc"));
+            if (item.Category == CosmeticCategory.BgmTrack)
+            {
+                bool equipped = controller.IsCosmeticEquipped(item.Id);
+                Button audition = null;
+                string AuditionText() => equipped ? "当前播放中" :
+                    controller.PreviewingBgmTrackId == item.Id ? "停止试听" : "试听此乐章";
+                audition = Btn(AuditionText(), () =>
+                {
+                    if (controller.PreviewingBgmTrackId == item.Id)
+                        controller.StopBgmPreview();
+                    else
+                        controller.PreviewBgmTrack(item.Id);
+                    stage.Q<CasinoBgmDiscGraphic>()?.SetSpinning(controller.PreviewingBgmTrackId == item.Id);
+                    audition.text = AuditionText();
+                }, "button-secondary", "shop-stage-audition");
+                audition.SetEnabled(!equipped);
+                details.Add(audition);
+            }
+            host.Add(details);
+            return details;
+        }
+
+        private static Label RarityBadge(CosmeticRarity rarity) =>
+            Txt(CosmeticRarityName(rarity), "cosmetic-rarity-badge " + CosmeticRarityClass(rarity));
 
         // === Tab 3: 藏宝阁祈愿 ===
 
         private void BuildTreasureTab(VisualElement host)
         {
-            var featuredThemes = CosmeticCatalog.Items
-                .Where(item => item.Category == CosmeticCategory.TableTheme &&
-                               item.Acquisition.HasFlag(CosmeticAcquisition.TreasureDraw))
-                .ToArray();
+            AccountAssets assets = controller.AccountAssets;
+            int legendary = assets?.LegendaryPityCounter ?? 0;
+            int epic = assets?.EpicPityCounter ?? 0;
+            long starlight = assets?.Starlight ?? 0;
+            var panel = Box("treasure-control-panel");
+            var funds = Box("phase-actions");
+            funds.Add(Txt($"✦ 金灿 {controller.JincanBalance:N0}", "treasure-jincan-inline shell-truncate"));
+            funds.Add(Txt($"❖ 藏宝星辉 {starlight:N0}", "treasure-pity-text shell-truncate"));
+            panel.Add(funds);
 
-            if (!featuredThemes.Any(t => t.Id == treasurePreviewThemeId) && featuredThemes.Length > 0)
-                treasurePreviewThemeId = featuredThemes[0].Id;
+            var meters = Box("phase-treasure-meters");
+            bool softPity = legendary + 1 >= TreasureEngine.FirstSoftPity;
+            meters.Add(PityMeter($"传说保底 {legendary} / {TreasureEngine.LegendaryPityLimit} · 距必得传说还差 {TreasureEngine.LegendaryPityLimit - legendary} 抽",
+                legendary, TreasureEngine.LegendaryPityLimit, "treasure-pity", softPity));
+            meters.Add(PityMeter($"史诗保底 {epic} / {TreasureEngine.EpicPityLimit}",
+                epic, TreasureEngine.EpicPityLimit, "treasure-epic-pity", false));
+            panel.Add(meters);
+            if (softPity)
+                panel.Add(Txt($"软保底递升 · 第 {legendary + 1} 抽出传说概率 {TreasureEngine.LegendaryProbability(legendary):0.0%}",
+                    "treasure-soft-copy party-wrap"));
 
-            CosmeticItem previewItem = featuredThemes.FirstOrDefault(t => t.Id == treasurePreviewThemeId) ?? featuredThemes[0];
-
-            // Top showcase banner: big live vector table felt preview + selector pills
-            var showcase = Box("treasure-showcase");
-            var previewStage = Box("treasure-preview-stage");
-            previewStage.name = "treasure-preview-stage";
-            var feltArt = new CasinoTableFeltArt(ovalMode: true, overrideThemeId: previewItem.Id);
-            feltArt.AddToClassList("treasure-preview-felt");
-            previewStage.Add(feltArt);
-
-            var previewOverlay = Box("treasure-preview-caption");
-            previewOverlay.Add(Txt(CosmeticRarityName(previewItem.Rarity) + " · 牌局背景",
-                "cosmetic-rarity-badge " + CosmeticRarityClass(previewItem.Rarity)));
-            previewOverlay.Add(Txt(previewItem.Name, "treasure-preview-title"));
-            previewOverlay.Add(Txt(previewItem.Description, "treasure-preview-desc"));
-            if (controller.OwnsCosmetic(previewItem.Id))
-                previewOverlay.Add(Txt(controller.IsCosmeticEquipped(previewItem.Id) ? "✓ 已拥有 · 使用中" : "✓ 已拥有", "cosmetic-status-owned"));
-            previewStage.Add(previewOverlay);
-            showcase.Add(previewStage);
-
-            var themeStrip = Box("treasure-theme-strip");
-            foreach (CosmeticItem theme in featuredThemes)
+            panel.Add(BuildTreasureWish(assets));
+            var drawRow = Box("treasure-draw-actions phase-actions");
+            AddDraw("单次祈愿", 1);
+            AddDraw("五连祈愿", 5);
+            AddDraw("十连祈愿", 10);
+            panel.Add(drawRow);
+            void AddDraw(string title, int count)
             {
-                CosmeticItem captured = theme;
-                bool owned = controller.OwnsCosmetic(captured.Id);
-                var tile = Btn(string.Empty, () =>
-                {
-                    treasurePreviewThemeId = captured.Id;
-                    mountedStoreCosmeticsRev = -1;
-                    RefreshStore();
-                }, "treasure-theme-card " + CosmeticRarityClass(captured.Rarity), "treasure-theme-" + captured.Id);
-                tile.EnableInClassList("choice-selected", captured.Id == previewItem.Id);
-
-                var miniFelt = new CasinoTableFeltArt(ovalMode: true, overrideThemeId: captured.Id);
-                miniFelt.AddToClassList("treasure-theme-thumb");
-                tile.Add(miniFelt);
-
-                var info = Box("treasure-theme-info");
-                info.pickingMode = PickingMode.Ignore;
-                info.Add(Txt(captured.Name, "treasure-theme-name"));
-                info.Add(Txt(CosmeticRarityName(captured.Rarity) + (owned ? " · 已拥有" : " · 未拥有"), "treasure-theme-meta"));
-                tile.Add(info);
-                themeStrip.Add(tile);
+                drawRow.Add(Btn($"{title} · ✦ {TreasureEngine.DrawCost(count)} 金灿", () => RequestTreasureDraw(count),
+                    (count == 10 ? "button-primary" : "button-secondary") + " treasure-draw-btn", "treasure-draw-" + count));
             }
-            showcase.Add(themeStrip);
-            host.Add(showcase);
 
-            // Pity bar + Draw Controls
-            var controlPanel = Box("treasure-control-panel");
-            int pity = controller.TreasurePityCounter;
-            int remaining = controller.DrawsUntilLegendaryPity;
+            var links = Box("phase-actions");
+            Button odds = null;
+            odds = Btn("概率与保底规则", () => OpenStoreDialog("概率与保底规则", BuildTreasureOdds(), odds),
+                "button-secondary", "treasure-open-odds");
+            links.Add(odds);
+            Button history = null;
+            history = Btn($"最近 {TreasureEngine.HistoryLimit} 条抽卡历史",
+                () => OpenStoreDialog("抽卡历史 · 最新在前", BuildTreasureHistory(), history),
+                "button-secondary", "treasure-open-history");
+            links.Add(history);
+            panel.Add(links);
+            host.Add(panel);
 
-            var pityHeader = Box("treasure-pity-header");
-            var pityLabel = Txt($"十连保底进度：{pity} / {TreasureEngine.LegendaryPityLimit} · 距必得传说还差 {remaining} 抽", "treasure-pity-text");
-            pityLabel.name = "treasure-pity-label";
-            pityHeader.Add(pityLabel);
-            pityHeader.Add(Txt($"当前金灿：✦ {Amount(controller.JincanBalance)}", "treasure-jincan-inline"));
-            controlPanel.Add(pityHeader);
+            if (controller.LastTreasureResult is TreasureDrawResult result && result.Code == AccountResultCode.Success)
+                host.Add(BuildTreasureResultsPanel(result));
 
-            var pityTrack = Box("treasure-pity-track");
-            var pityFill = Box("treasure-pity-fill");
-            pityFill.name = "treasure-pity-fill";
-            pityFill.style.width = Length.Percent(Mathf.Clamp01(pity / (float)TreasureEngine.LegendaryPityLimit) * 100f);
-            pityTrack.Add(pityFill);
-            controlPanel.Add(pityTrack);
+            CosmeticItem[] pool = CosmeticCatalog.Items
+                .Where(item => item.Acquisition.HasFlag(CosmeticAcquisition.TreasureDraw)).ToArray();
+            int previewIndex = Math.Max(0, Array.FindIndex(pool, item => item.Id == treasurePreviewId));
+            var previewSelect = new DropdownField("奖池外观预览", pool.Select(item => item.Name).ToList(), previewIndex);
+            previewSelect.AddToClassList("phase-shop-field");
+            previewSelect.name = "treasure-preview-select";
+            host.Add(previewSelect);
+            treasurePreview = Box("phase-cosmetic-showcase");
+            treasurePreview.name = "treasure-preview-stage";
+            host.Add(treasurePreview);
+            void ShowPreview(CosmeticItem item, bool scrollToPreview)
+            {
+                treasurePreviewId = item.Id;
+                previewSelect.SetValueWithoutNotify(item.Name);
+                treasurePreview.Clear();
+                BuildShopPreview(treasurePreview, item);
+                ScrollView scroller = treasurePreview.GetFirstAncestorOfType<ScrollView>();
+                if (scrollToPreview && scroller?.panel != null)
+                    scroller.ScrollTo(previewSelect);
+            }
+            previewSelect.RegisterValueChangedCallback(_ => ShowPreview(pool[previewSelect.index], false));
+            ShowPreview(pool[previewIndex], false);
 
-            var drawRow = Box("treasure-draw-actions");
-            var singleBtn = Btn($"单次祈愿  ·  ✦ {TreasureEngine.SingleDrawCost} 金灿",
-                () => RequestTreasureDraw(1), "button-secondary treasure-draw-btn", "treasure-draw-1");
-            var fiveBtn = Btn($"五连祈愿（9折）  ·  ✦ {TreasureEngine.FiveDrawCost} 金灿",
-                () => RequestTreasureDraw(5), "button-primary treasure-draw-btn", "treasure-draw-5");
-            drawRow.Add(singleBtn);
-            drawRow.Add(fiveBtn);
-            controlPanel.Add(drawRow);
-            host.Add(controlPanel);
+            var redemption = Box("treasure-control-panel");
+            redemption.name = "treasure-redemption";
+            redemption.Add(Txt("星辉定向兑换", "play-title"));
+            foreach (CosmeticItem item in pool.Where(item => item.StarlightPrice.HasValue))
+            {
+                var row = Box("phase-redemption-row");
+                row.Add(RarityBadge(item.Rarity));
+                row.Add(Btn(item.Name, () => ShowPreview(item, true), "button-secondary shell-truncate phase-redemption-name", "treasure-preview-" + item.Id));
+                bool owned = controller.OwnsCosmetic(item.Id);
+                Button redeem = Btn(owned ? "已拥有" : $"兑换 · {item.StarlightPrice:N0} 星辉",
+                    () => controller.RedeemTreasureCosmetic(item), "button-primary", "treasure-redeem-" + item.Id);
+                redeem.SetEnabled(!owned && starlight >= item.StarlightPrice.Value);
+                row.Add(redeem);
+                redemption.Add(row);
+            }
+            host.Add(redemption);
+        }
 
-            // Draw results reveal section (if drawn in this session)
-            if (controller.LastTreasureResult != null && controller.LastTreasureResult.Code == AccountResultCode.Success)
-                host.Add(BuildTreasureResultsPanel(controller.LastTreasureResult));
+        private VisualElement BuildTreasureWish(AccountAssets assets)
+        {
+            var wish = Box("phase-wish-slot");
+            IReadOnlyList<CosmeticItem> targets = TreasureEngine.LegendaryPool;
+            int current = targets.ToList().FindIndex(item => item.Id == assets?.WishTargetId);
+            var choices = new[] { "未选择心愿" }.Concat(targets.Select(item => item.Name)).ToList();
+            var wishTarget = new DropdownField("心愿定轨", choices, current + 1) { name = "treasure-wish-target" };
+            wishTarget.AddToClassList("phase-shop-field");
+            Label status = Txt(assets?.WishFatePoints == 1 ? "已满轨·下次必中" : "0/1", "treasure-pity-text shell-truncate");
+            status.name = "treasure-wish-status";
+            status.tooltip = "选定目标后，获得非目标传说会累积一点定轨；满轨后下一次传说必为目标。";
+            wish.Add(wishTarget);
+            wish.Add(status);
+            wishTarget.RegisterValueChangedCallback(evt =>
+            {
+                int index = wishTarget.index;
+                string target = index <= 0 ? null : targets[index - 1].Id;
+                if (assets?.WishFatePoints != 1)
+                {
+                    controller.SetTreasureWish(target);
+                    wishTarget.SetValueWithoutNotify(choices[targets.ToList().FindIndex(item => item.Id == controller.AccountAssets?.WishTargetId) + 1]);
+                    return;
+                }
+                wishTarget.SetValueWithoutNotify(evt.previousValue);
+                var confirm = Box("phase-modal-copy");
+                confirm.Add(Txt("更改心愿会清空当前定轨。请选择是否继续。", "party-wrap"));
+                var actions = Box("phase-actions");
+                actions.Add(Btn("保留当前心愿", () => CloseStoreDialog(), "button-secondary", "treasure-wish-keep"));
+                actions.Add(Btn("确认更改", () =>
+                {
+                    CloseStoreDialog();
+                    controller.SetTreasureWish(target);
+                }, "button-primary", "treasure-wish-confirm"));
+                confirm.Add(actions);
+                OpenStoreDialog("更改心愿", confirm, wishTarget);
+            });
+            return wish;
+        }
 
-            // Transparent odds disclosure
-            var oddsBox = Box("treasure-odds-panel");
-            oddsBox.name = "treasure-odds-panel";
-            oddsBox.Add(Txt("概率公示与保底规则", "play-title"));
-            var oddsRow = Box("treasure-odds-grid");
+        private static VisualElement PityMeter(string caption, int value, int max, string name, bool soft)
+        {
+            var meter = Box("phase-treasure-meter");
+            meter.EnableInClassList("treasure-soft-pity", soft);
+            meter.EnableInClassList("phase-epic-meter", max == TreasureEngine.EpicPityLimit);
+            var label = Txt(caption, "treasure-pity-text shell-truncate");
+            label.name = name + "-label";
+            meter.Add(label);
+            var track = Box("treasure-pity-track");
+            var fill = Box("treasure-pity-fill");
+            fill.name = name + "-fill";
+            fill.style.width = Length.Percent(value * 100f / max);
+            fill.EnableInClassList("phase-epic-fill", max == TreasureEngine.EpicPityLimit);
+            track.Add(fill);
+            meter.Add(track);
+            return meter;
+        }
+
+        private static VisualElement BuildTreasureOdds()
+        {
+            var content = Box("phase-treasure-disclosure");
+            content.name = "treasure-odds-panel";
             foreach (TreasureOdds odds in TreasureEngine.BaseOdds)
             {
                 string label = odds.Kind switch
                 {
-                    TreasurePrizeKind.LegendaryTableTheme => "传说牌局背景",
-                    TreasurePrizeKind.EpicTableTheme => "史诗牌局背景",
-                    _ => $"返还 {odds.RebateJincan} 金灿"
+                    TreasurePrizeKind.LegendaryCosmetic => "传说外观",
+                    TreasurePrizeKind.EpicCosmetic => "史诗外观",
+                    TreasurePrizeKind.RareCosmetic => "稀有外观",
+                    _ => "返还 5、10 或 20 金灿"
                 };
-                var pill = Box("treasure-odds-pill");
-                pill.Add(Txt(label, "treasure-odds-name"));
-                pill.Add(Txt(odds.Percent + "%", "treasure-odds-pct"));
-                oddsRow.Add(pill);
+                content.Add(ShopSummaryRow(label, $"{odds.Percent:0.##}%"));
             }
-            oddsBox.Add(oddsRow);
-            oddsBox.Add(Txt(
-                $"每抽必有奖。连续 {TreasureEngine.LegendaryPityLimit - 1} 抽未获得传说背景时，第 {TreasureEngine.LegendaryPityLimit} 抽必出传说背景（未拥有优先）。" +
-                $"重复获得传说背景自动折算 +{TreasureEngine.LegendaryDuplicateJincan} 金灿，重复史诗背景自动折算 +{TreasureEngine.EpicDuplicateJincan} 金灿。",
-                "rule-paragraph"));
-            host.Add(oddsBox);
+            decimal increase = TreasureEngine.LegendaryProbability(TreasureEngine.FirstSoftPity - 1) -
+                TreasureEngine.LegendaryProbability(TreasureEngine.FirstSoftPity - 2);
+            content.Add(Txt($"以上为基础概率。同品质的外观等概率出现，定轨生效时按心愿发放。返还档内 5、10、20 金灿的概率依次为 31.25%、37.5%、31.25%。", "phase-modal-copy party-wrap"));
+            content.Add(Txt($"从第 {TreasureEngine.FirstSoftPity} 抽起，传说概率逐抽增加 {(increase * 100):0.##} 个百分点，其他基础概率按原比例压缩。第 {TreasureEngine.LegendaryPityLimit} 抽必出传说。连续 {TreasureEngine.EpicPityLimit - 1} 抽未出史诗或传说，第 {TreasureEngine.EpicPityLimit} 抽至少史诗。抽到传说时，两条保底均重新计数。", "phase-modal-copy party-wrap"));
+            content.Add(Txt("选定心愿后，抽到其他传说会积 1 点定轨。满轨后，下次获得传说时必为心愿外观。更改或清除心愿会清空定轨。", "phase-modal-copy party-wrap"));
+            content.Add(Txt($"每抽获得 {TreasureEngine.StarlightPerDraw} 星辉。重复外观额外获得星辉，稀有 +{TreasureEngine.DuplicateStarlightFor(CosmeticRarity.Rare)}、史诗 +{TreasureEngine.DuplicateStarlightFor(CosmeticRarity.Epic)}、传说 +{TreasureEngine.DuplicateStarlightFor(CosmeticRarity.Legendary)}。", "phase-modal-copy party-wrap"));
+            return content;
+        }
+
+        private VisualElement BuildTreasureHistory()
+        {
+            var content = Box("phase-treasure-history");
+            IReadOnlyList<TreasurePrize> history = controller.AccountAssets?.TreasureHistory ?? Array.Empty<TreasurePrize>();
+            if (history.Count == 0)
+                content.Add(Txt("完成祈愿后，这里会显示抽卡结果。", "floor-muted party-wrap"));
+            for (int i = history.Count - 1; i >= 0; i--)
+            {
+                TreasurePrize prize = history[i];
+                CosmeticCatalog.TryGet(prize.CosmeticId, out CosmeticItem item);
+                var row = Box("phase-history-entry");
+                row.Add(RarityBadge(item?.Rarity ?? CosmeticRarity.Common));
+                row.Add(Txt(item?.Name ?? $"+{prize.JincanReturned} 金灿", "shell-truncate phase-history-name"));
+                row.Add(Txt(PrizeDetails(prize), "shell-truncate"));
+                content.Add(row);
+            }
+            return content;
         }
 
         private double nextTreasureDrawAt;
@@ -517,11 +679,10 @@ namespace Casino
         internal void RequestTreasureDraw(int count)
         {
             double time = Time.realtimeSinceStartupAsDouble;
-            if (controller.ActivePage != CasinoPage.Store || controller.ActiveStoreTab != StoreTab.Treasure ||
-                time < nextTreasureDrawAt)
+            if (!controller.CanDrawTreasure || time < nextTreasureDrawAt || treasureHiddenCards.Count > 0)
                 return;
 
-            nextTreasureDrawAt = time + 0.5;
+            nextTreasureDrawAt = time + .5;
             controller.DrawTreasure(count);
         }
 
@@ -530,73 +691,132 @@ namespace Casino
             var panel = Box("treasure-results-panel");
             panel.name = "treasure-results-panel";
             var heading = Box("treasure-results-header");
-            heading.Add(Txt(result.Prizes.Count == 5 ? "五连祈愿揭晓" : "单次祈愿揭晓", "play-title"));
-            heading.Add(Txt($"消耗 ✦ {result.JincanSpent} · 返还/折算 ✦ +{result.JincanReturned}", "treasure-results-summary"));
+            string title = result.Prizes.Count == 10 ? "十连祈愿揭晓" : result.Prizes.Count == 5 ? "五连祈愿揭晓" : "单次祈愿揭晓";
+            heading.Add(Txt(title, "play-title shell-truncate"));
+            heading.Add(Txt($"✦ 消耗 {result.JincanSpent} · 返还 {result.JincanReturned}　❖ 星辉 +{result.StarlightGranted}",
+                "treasure-results-summary shell-truncate"));
             panel.Add(heading);
 
             var row = Box("treasure-results-row");
-            bool stagger = !controller.CompactAnimations && !Application.isBatchMode && result.Prizes.Count > 1;
+            bool stagger = !controller.CompactAnimations && !Application.isBatchMode &&
+                !ReferenceEquals(displayedTreasureResult, result) && result.Prizes.Count > 1;
+            displayedTreasureResult = result;
             for (int i = 0; i < result.Prizes.Count; i++)
             {
-                TreasurePrize prize = result.Prizes[i];
-                VisualElement card = BuildTreasurePrizeCard(prize, i);
+                VisualElement card = BuildTreasurePrizeCard(result.Prizes[i], i);
+                row.Add(card);
                 if (stagger)
                 {
-                    card.style.opacity = 0f;
-                    VisualElement capturedCard = card;
-                    var timer = card.schedule.Execute(() => capturedCard.style.opacity = 1f).StartingIn(i * 150L + 40L);
-                    treasureRevealTimers.Add(timer);
+                    card.style.visibility = Visibility.Hidden;
+                    treasureHiddenCards.Add(card);
+                    treasureRevealTimers.Add(card.schedule.Execute(() =>
+                    {
+                        card.style.visibility = Visibility.Visible;
+                        treasureHiddenCards.Remove(card);
+                        if (treasureHiddenCards.Count == 0)
+                            treasureRevealTimers.Clear();
+                    }).StartingIn(i * 150L + 40L));
                 }
-                row.Add(card);
             }
             panel.Add(row);
+            panel.RegisterCallback<DetachFromPanelEvent>(_ => CompleteTreasureReveal());
             return panel;
         }
 
         private VisualElement BuildTreasurePrizeCard(TreasurePrize prize, int index)
         {
-            string rarityClass = prize.Kind switch
-            {
-                TreasurePrizeKind.LegendaryTableTheme => "rarity-legendary",
-                TreasurePrizeKind.EpicTableTheme => "rarity-epic",
-                _ => "rarity-common"
-            };
-            var card = Box("treasure-prize-card " + rarityClass);
-            card.name = "treasure-prize-" + index;
-
-            if (prize.Kind == TreasurePrizeKind.JincanRebate)
-            {
-                card.Add(Txt("金灿返还", "cosmetic-rarity-badge rarity-common"));
-                card.Add(Txt("✦", "treasure-rebate-icon"));
-                card.Add(Txt($"+{prize.JincanReturned} 金灿", "treasure-prize-title"));
-                card.Add(Txt("已自动入账", "treasure-prize-sub"));
-                return card;
-            }
-
             CosmeticCatalog.TryGet(prize.CosmeticId, out CosmeticItem item);
-            string badge = prize.IsHardPity ? "保底 · 传说" :
-                prize.Kind == TreasurePrizeKind.LegendaryTableTheme ? "传说背景" : "史诗背景";
-            card.Add(Txt(badge, "cosmetic-rarity-badge " + rarityClass));
-
-            var felt = new CasinoTableFeltArt(ovalMode: true, overrideThemeId: prize.CosmeticId);
-            felt.AddToClassList("treasure-prize-thumb");
-            card.Add(felt);
-
-            card.Add(Txt(item?.Name ?? prize.CosmeticId, "treasure-prize-title"));
-            if (prize.IsDuplicate)
-            {
-                card.Add(Txt($"已拥有 · 折算 ✦ +{prize.JincanReturned} 金灿", "treasure-prize-duplicate"));
-            }
+            CosmeticRarity rarity = item?.Rarity ?? CosmeticRarity.Common;
+            var card = Box("treasure-prize-card " + CosmeticRarityClass(rarity));
+            card.name = "treasure-prize-" + index;
+            card.Add(RarityBadge(rarity));
+            if (item == null)
+                card.Add(Txt("✦", "treasure-rebate-icon"));
             else
             {
-                card.Add(Txt("新解锁外观", "treasure-prize-new"));
-                if (item != null && !controller.IsCosmeticEquipped(item.Id))
+                var thumb = Btn(string.Empty, () =>
                 {
-                    card.Add(Btn("立即穿戴", () => controller.EquipCosmetic(item.Id),
-                        "button-primary cosmetic-action-btn", "treasure-equip-" + item.Id));
-                }
+                    var showcase = Box("phase-cosmetic-showcase");
+                    BuildShopPreview(showcase, item);
+                    OpenStoreDialog("外观预览", showcase, card.Q<Button>());
+                }, "treasure-prize-thumb cosmetic-thumb-btn", "treasure-prize-preview-" + index);
+                thumb.tooltip = "预览 " + item.Name;
+                thumb.Add(BuildCosmeticThumbnail(item));
+                card.Add(thumb);
             }
+            card.Add(Txt(item?.Name ?? $"+{prize.JincanReturned} 金灿", "treasure-prize-title shell-truncate"));
+            card.Add(Txt(PrizeDetails(prize), "treasure-prize-sub party-wrap"));
+            if (item != null && !controller.IsCosmeticEquipped(item.Id))
+                card.Add(Btn("立即穿戴", () => controller.EquipCosmetic(item.Id),
+                    "button-secondary cosmetic-action-btn", "treasure-equip-" + index));
             return card;
+        }
+
+        private static string PrizeDetails(TreasurePrize prize)
+        {
+            string reward = prize.Kind == TreasurePrizeKind.JincanRebate ? "返还" : prize.IsDuplicate ? "重复" : "新外观";
+            string pity = prize.IsWishGuarantee ? " · 定轨" : prize.IsHardPity || prize.IsEpicPity ? " · 保底" : string.Empty;
+            return $"{reward}{pity} · +{prize.StarlightGranted} 星辉";
+        }
+
+        private void OpenStoreDialog(string title, VisualElement content, VisualElement trigger)
+        {
+            CloseStoreDialog(restoreFocus: false);
+            storeDialogReturnFocus = trigger;
+            storeDialog = Box("casino global-overlay shell-confirmation");
+            var panel = Box("shell-confirmation-panel phase-store-dialog");
+            var header = Box("phase-actions phase-dialog-header");
+            header.Add(Txt(title, "play-title shell-truncate"));
+            var close = Btn("关闭", () => CloseStoreDialog(), "button-secondary", "store-dialog-close");
+            header.Add(close);
+            panel.Add(header);
+            var scroller = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+            scroller.AddToClassList("phase-dialog-scroll");
+            scroller.Add(content);
+            panel.Add(scroller);
+            storeDialog.Add(panel);
+            storeDialog.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.target == storeDialog)
+                    CloseStoreDialog();
+            });
+            VisualElement host = root;
+            for (var parent = root.parent; parent != null; parent = parent.parent)
+                if (parent.name == "GlobalOverlayRoot")
+                {
+                    host = parent;
+                    break;
+                }
+            host.Add(storeDialog);
+            close.Focus();
+        }
+
+        private bool CloseStoreDialog(bool restoreFocus = true)
+        {
+            if (storeDialog == null)
+                return false;
+            storeDialog.RemoveFromHierarchy();
+            storeDialog = null;
+            if (restoreFocus && storeDialogReturnFocus?.panel != null)
+                storeDialogReturnFocus.Focus();
+            storeDialogReturnFocus = null;
+            return true;
+        }
+
+        internal bool KeepStoreDialogFocus(VisualElement focused)
+        {
+            if (storeDialog == null)
+                return false;
+            if (!storeDialog.Contains(focused))
+                storeDialog.Q<Button>("store-dialog-close")?.Focus();
+            return true;
+        }
+
+        private void ScrollStoreToTop()
+        {
+            ScrollView scroller = scroll ?? root.GetFirstAncestorOfType<ScrollView>();
+            if (scroller != null)
+                scroller.scrollOffset = Vector2.zero;
         }
 
         private static VisualElement BuildStoreNotice(string title, string description)
@@ -624,8 +844,7 @@ namespace Casino
 
         private void ChangeStoreStep(Action apply)
         {
-            if (scroll != null)
-                scroll.scrollOffset = Vector2.zero;
+            ScrollStoreToTop();
             apply();
         }
 

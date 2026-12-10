@@ -235,6 +235,9 @@ namespace Casino
                     game.Play();
                     game.Play();
                     Require(game.Balance == before - 100 && game.RoundsPlayed == records, "Bet closed the table early or failed to reserve funds.");
+                    Require(game.UndoCurrentChip() && game.Balance == before - 50 && dice.PlayerReserved == 50,
+                        "Undo did not refund exactly the latest unsettled chip.");
+                    game.Play();
                     game.Navigate(CasinoPage.Lobby);
                     Require(game.SeatedTable == null && !dice.Held, "Leaving did not release the seat.");
                     while (game.RoundsPlayed == records && time < limit)
@@ -441,8 +444,10 @@ namespace Casino
                 // Population clamp [0, 1.5x seat capacity], per-game queue overview, and most-played count text.
                 game.Navigate(CasinoPage.Focus);
                 Require(root.Q("focus-queue-slots") != null && root.Q("focus-queue-baccarat") != null &&
+                        root.Q<CasinoNetWorthChart>("solo-net-worth-chart") != null &&
+                        root.Q<Button>("focus-wealth-patron-0") != null && root.Q<Button>("focus-patron-" + p0.Number) != null &&
                         root.Query<Label>(className: "focus-cell").ToList().Any(label => label.text.Contains("（2 局）", StringComparison.Ordinal)),
-                    "Focus is missing per-game queue cards or most-played round counts.");
+                    "Focus is missing its chart, clickable patron entries, queue cards, or most-played round counts.");
                 int maxPatrons = game.Floor.MaximumPatrons;
                 Require(maxPatrons == 519 && maxPatrons == game.Floor.SeatCapacity * 3 / 2, "Max patrons must equal 1.5x seat capacity (519).");
                 Require(game.SetPatronCount(-3) == 0 && root.Query<VisualElement>(className: "focus-row").ToList().Count == 0,
@@ -934,8 +939,8 @@ namespace Casino
                         root.Q("nav-collection") != null &&
                         root.Q("nav-achievements") != null &&
                         root.Q("nav-avatar-capsule") != null &&
-                        root.Q("resume-session") == null,
-                    "Solo top bar must show 5 primary entries + avatar capsule, and lobby resume button must stay hidden.");
+                        root.Q("resume-session") == null && root.Q("nav-records") == null,
+                    "Solo navigation still shows a separate session record or resume entry.");
 
                 restarted.Navigate(CasinoPage.Collection);
                 Require(root.Q("collection-view") != null && root.Q("collection-preview-panel") != null,
@@ -1141,17 +1146,20 @@ namespace Casino
                     "Buying a Direct Sale cosmetic with insufficient JinCan did not auto-jump to Recharge.");
 
                 game.SelectStoreTab(StoreTab.Treasure);
-                Require(root.Q("treasure-odds-panel") != null &&
+                Require(root.Q("treasure-open-odds") != null && root.Q("treasure-open-history") != null &&
+                        root.Q("treasure-wish-target") != null && root.Q("treasure-redemption") != null &&
+                        root.Q("treasure-draw-10") != null &&
+                        root.Q<Label>("treasure-epic-pity-label")?.text.Contains("0 / 10", StringComparison.Ordinal) == true &&
                         root.Q<Label>("treasure-pity-label")?.text.Contains("距必得传说还差 60 抽", StringComparison.Ordinal) == true,
-                    "Treasure tab is missing disclosed odds or pity counter text.");
+                    "Treasure tab is missing disclosure, history, wish, redemption, ten-pull, or pity controls.");
                 TreasureDrawResult lowDraw = game.DrawTreasure(1, new Random(241));
                 Require(lowDraw.Code == AccountResultCode.InsufficientJincan &&
                         game.ActiveStoreTab == StoreTab.Recharge,
                     "Treasure draw with insufficient JinCan did not auto-jump to Recharge.");
 
                 // Simulate USD 0.00 JinCan recharge (jincan-1280) + verify honor unlock toast displays +XX 金灿
-                game.SelectPack("jincan-1280");
-                game.ConfirmCheckout();
+                Require(root.Q<Toggle>("shop-quick-recharge") != null, "Store is missing the quick recharge toggle.");
+                game.SelectPack("jincan-1280", quickRecharge: true);
                 Require(game.ReceiptId.StartsWith("JC-SIM-", StringComparison.Ordinal) &&
                         game.JincanBalance >= 1280 &&
                         root.Q<Label>("jincan-balance")?.text == game.JincanBalance.ToString("#,0", System.Globalization.CultureInfo.InvariantCulture),

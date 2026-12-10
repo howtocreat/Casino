@@ -18,6 +18,7 @@ namespace Casino
         private Button overlayClose;
         private Button turnReminder;
         private VisualElement leaveConfirmation;
+        private VisualElement profileDraftConfirmation;
         private VisualElement overlayReturnFocus;
         private VisualElement keyboardRoot;
         private GlobalPage? overlayPage;
@@ -97,12 +98,19 @@ namespace Casino
         {
             if (!(evt.target is VisualElement focused))
                 return;
+            if (profileDraftConfirmation != null && !profileDraftConfirmation.Contains(focused))
+            {
+                profileDraftConfirmation.Q<Button>("profile-draft-cancel")?.Focus();
+                return;
+            }
             if (leaveConfirmation != null)
             {
                 if (focused != leaveConfirmation && !leaveConfirmation.Contains(focused))
                     leaveConfirmation.Q<Button>("party-cancel-leave")?.Focus();
                 return;
             }
+            if (overlayPage.HasValue && overlayView.KeepStoreDialogFocus(focused))
+                return;
             if (overlayPage.HasValue && focused != overlayRoot && !overlayRoot.Contains(focused))
                 overlayClose.Focus();
         }
@@ -118,6 +126,13 @@ namespace Casino
         {
             if (overlayPage == page)
                 return;
+            if (ConfirmProfileDraft(() => ShowGlobalPage(page)))
+                return;
+            ShowGlobalPage(page);
+        }
+
+        private void ShowGlobalPage(GlobalPage page)
+        {
             if (!overlayPage.HasValue)
             {
                 menuTopBar.DismissDropdown();
@@ -152,13 +167,18 @@ namespace Casino
                 controller.StoreOverlayVisible = false;
             }
             overlayView.SetEmbeddedPage(null);
-            profileContent?.RemoveFromHierarchy();
-            profileContent = null;
-            profileStatus = null;
+            ReleaseProfilePage();
         }
 
         private void CloseGlobalOverlay()
         {
+            if (!ConfirmProfileDraft(HideGlobalOverlay))
+                HideGlobalOverlay();
+        }
+
+        private void HideGlobalOverlay()
+        {
+            DismissProfileDraftConfirmation();
             if (!overlayPage.HasValue)
                 return;
             overlayPage = null;
@@ -168,6 +188,51 @@ namespace Casino
             if (overlayReturnFocus?.panel != null && overlayReturnFocus.panel == root.panel)
                 overlayReturnFocus.Focus();
             overlayReturnFocus = null;
+        }
+
+        private bool ConfirmProfileDraft(Action proceed)
+        {
+            if (profileHasDraft?.Invoke() != true)
+                return false;
+            if (profileDraftConfirmation != null)
+                return true;
+            profileDraftConfirmation = Box("casino global-overlay shell-confirmation");
+            var panel = Box("shell-confirmation-panel");
+            panel.Add(Label("昵称或称号还没保存，想先保存这次修改吗？", "shell-confirmation-message"));
+            var actions = Box("shell-confirmation-actions phase-actions");
+            var cancel = Button("继续编辑", () =>
+            {
+                DismissProfileDraftConfirmation();
+                profileContent?.Q<TextField>("profile-nickname")?.Focus();
+            }, "profile-draft-cancel");
+            actions.Add(cancel);
+            actions.Add(Button("放弃修改", () =>
+            {
+                DismissProfileDraftConfirmation();
+                proceed();
+            }, "profile-draft-discard"));
+            actions.Add(Button("保存并继续", () =>
+            {
+                DismissProfileDraftConfirmation();
+                if (saveProfileDraft?.Invoke() == true)
+                    proceed();
+                else
+                    profileContent?.Q<TextField>("profile-nickname")?.Focus();
+            }, "profile-draft-save", primary: true));
+            panel.Add(actions);
+            profileDraftConfirmation.Add(panel);
+            root.Add(profileDraftConfirmation);
+            cancel.Focus();
+            return true;
+        }
+
+        private bool DismissProfileDraftConfirmation()
+        {
+            if (profileDraftConfirmation == null)
+                return false;
+            profileDraftConfirmation.RemoveFromHierarchy();
+            profileDraftConfirmation = null;
+            return true;
         }
 
         private void UpdateOverlayTurn()
@@ -210,16 +275,28 @@ namespace Casino
             if (IsTextInputFocused(root))
                 return;
 
+            if (evt.altKey && !evt.ctrlKey && !evt.commandKey && !evt.shiftKey &&
+                (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter))
+            {
+                controller.SetFullscreen(!controller.Fullscreen);
+                evt.StopImmediatePropagation();
+                return;
+            }
             if (evt.keyCode == KeyCode.Escape && DismissTopLayer())
             {
                 evt.StopImmediatePropagation();
                 return;
             }
 
-            if (overlayPage.HasValue || leaveConfirmation != null || soloRoot.style.display.value == DisplayStyle.Flex)
+            if (overlayPage.HasValue || leaveConfirmation != null || evt.ctrlKey || evt.altKey || evt.commandKey || evt.shiftKey)
                 return;
-            if (evt.keyCode == KeyCode.T && !evt.ctrlKey && !evt.altKey && !evt.commandKey && !evt.shiftKey &&
-                client != null && displayed != null && chatDrawerWrap != null)
+            if (soloRoot.style.display.value == DisplayStyle.Flex)
+            {
+                if (solo.TryTableShortcut(evt.keyCode))
+                    evt.StopImmediatePropagation();
+                return;
+            }
+            if (evt.keyCode == KeyCode.T && client != null && displayed != null && chatDrawerWrap != null)
             {
                 SetChatDrawerOpen(!chatDrawerOpen);
                 evt.StopImmediatePropagation();
@@ -228,22 +305,25 @@ namespace Casino
 
         private bool DismissTopLayer()
         {
+            if (DismissProfileDraftConfirmation())
+            {
+                profileContent?.Q<TextField>("profile-nickname")?.Focus();
+                return true;
+            }
             if (leaveConfirmation != null)
             {
                 CloseLeaveConfirmation();
                 return true;
             }
             bool inSolo = soloRoot.style.display.value == DisplayStyle.Flex;
-            if (inSolo && solo.DismissConfirmation())
-                return true;
             if (overlayPage.HasValue)
             {
-                if (!overlayView.DismissConfirmation())
+                if (profileRecordsView?.DismissConfirmation() != true && !overlayView.DismissConfirmation())
                     CloseGlobalOverlay();
                 return true;
             }
             if (inSolo)
-                return solo.DismissAvatarDropdown();
+                return solo.DismissConfirmation() || solo.DismissAvatarDropdown();
             if (CloseDetails())
                 return true;
             if (chatDrawerOpen)
