@@ -199,14 +199,6 @@ namespace Casino
 
         private void BuildSettings(VisualElement body)
         {
-            if (!publicMode)
-            {
-                var links = Box("floor-table-links");
-                CasinoPage target = soloReturnPage == CasinoPage.Settings ? CasinoPage.Lobby : soloReturnPage;
-                links.Add(Btn("‹  返回" + SoloPageLabel(target), () => controller.Navigate(target), "back-button", "settings-return-solo"));
-                body.Add(links);
-            }
-
             body.Add(Heading("设置", "管理通用音画、单机桌台辅助与联机档案偏好（自动保存至 preferences.json）。", "PREFERENCES"));
 
             // Top Player Name Card Banner
@@ -234,7 +226,7 @@ namespace Casino
             bannerLeft.Add(bannerCopy);
             banner.Add(bannerLeft);
             banner.Add(Txt("编辑名片与头像  ›", "settings-banner-cta"));
-            if (identity?.OpenProfileEditor == null)
+            if (showGlobalPage == null)
                 banner.SetEnabled(false);
             body.Add(banner);
 
