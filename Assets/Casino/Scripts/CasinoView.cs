@@ -521,7 +521,6 @@ namespace Casino
             CasinoPage.Achievements => "成就馆",
             CasinoPage.Focus => "专注",
             CasinoPage.Records => "对局记录",
-            CasinoPage.Rules => "玩法百科",
             CasinoPage.Settings => "设置",
             _ => "单人模式"
         };
@@ -547,9 +546,6 @@ namespace Casino
                     break;
                 case CasinoPage.Achievements:
                     BuildAchievements(pageHost);
-                    break;
-                case CasinoPage.Rules:
-                    BuildRules(pageHost);
                     break;
                 case CasinoPage.Records:
                     BuildRecords(pageHost);
@@ -585,8 +581,6 @@ namespace Casino
                     break;
                 case CasinoPage.Achievements:
                     RefreshAchievements();
-                    break;
-                case CasinoPage.Rules:
                     break;
                 case CasinoPage.Records:
                     RefreshRecords();
@@ -1052,7 +1046,6 @@ namespace Casino
                 menu.Add(Btn("个人名片", OpenProfileFromCurrentContext, "avatar-dropdown-item", "nav-profile"));
             menu.Add(Btn("专注", () => OpenSoloSubpage(CasinoPage.Focus), "avatar-dropdown-item", "nav-focus"));
             menu.Add(Btn("对局记录", () => OpenSoloSubpage(CasinoPage.Records), "avatar-dropdown-item", "nav-records"));
-            menu.Add(Btn("玩法百科", () => OpenSoloSubpage(CasinoPage.Rules), "avatar-dropdown-item", "nav-rules"));
             menu.Add(Btn("设置", () => OpenSoloSubpage(CasinoPage.Settings), "avatar-dropdown-item", "nav-settings"));
 
             if (returnToMenu != null)
@@ -1413,7 +1406,6 @@ namespace Casino
 
             tableTipBox = Box("table-tip");
             tableTipBox.Add(Txt(info.Tip, "table-tip-text"));
-            tableTipBox.Add(Btn("完整玩法  ›", () => controller.Navigate(CasinoPage.Rules), "table-tip-link"));
             stage.Add(tableTipBox);
 
             MountChipFlightOverlay(stage);

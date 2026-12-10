@@ -227,6 +227,8 @@ namespace Casino
             var footer = Box("party-chat-footer");
             var inputRow = Box("party-row party-chat-input-row");
             chatInput = new TextField { name = "party-chat-input", maxLength = PartyChatEvent.MaxCharacters * 2 };
+            chatInput.textEdition.placeholder = "输入消息，Enter 发送…";
+            chatInput.textEdition.hidePlaceholderOnFocus = false;
             chatInput.AddToClassList("party-field");
             chatInput.AddToClassList("party-chat-input");
             chatInput.RegisterValueChangedCallback(_ => UpdateChatHint());

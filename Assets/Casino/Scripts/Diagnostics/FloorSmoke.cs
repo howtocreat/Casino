@@ -504,10 +504,14 @@ namespace Casino
                 Directory.CreateDirectory(directory);
                 string preferencesPath = Path.Combine(directory, "preferences.json");
                 File.WriteAllText(preferencesPath,
-                    "{\"fullscreen\":true,\"ambienceVolume\":0.33,\"blockPranks\":true,\"resolutionWidth\":1920,\"resolutionHeight\":1080}");
+                    "{\"fullscreen\":true,\"ambienceVolume\":0.33,\"fourColorDeck\":true,\"blockPranks\":true,\"resolutionWidth\":1920,\"resolutionHeight\":1080}");
                 using var game = new CasinoController(null, directory, 170);
                 Require(game.Fullscreen && Math.Abs(game.BgmVolume - 0.33f) < 0.001f,
                     "Legacy preferences.json with ambienceVolume/blockPranks/resolution keys must migrate cleanly.");
+                var legacyDiamond = new VectorPlayingCard();
+                legacyDiamond.SetFace(new Card(1, Suit.Diamonds));
+                Require(legacyDiamond.ClassListContains("card-red") && !legacyDiamond.ClassListContains("card-blue"),
+                    "The legacy fourColorDeck setting overrode the default card face.");
                 game.SetAnimations(true);
                 using var view = new CasinoView(root, game);
                 view.Render();
@@ -644,7 +648,7 @@ namespace Casino
                 Require(root.Q<FanTanSilverCup>() != null && root.Q("fantan-felt") != null && root.Q("roadmap-big-road") != null,
                     "Fan-Tan table is missing Silver Cup, interactive felt, or Big Road.");
 
-                // 6. Audio (Master/BGM/SFX), 3-tab settings, 4-color deck, and native fullscreen toggle persist cleanly.
+                // 6. Audio (Master/BGM/SFX), 3-tab settings, and native fullscreen preferences.
                 game.Navigate(CasinoPage.Settings);
                 Require(root.Q<Slider>("slider-master-volume") != null &&
                         root.Q<Slider>("slider-bgm-volume") != null &&
@@ -657,18 +661,16 @@ namespace Casino
                         root.Q("dropdown-resolution") == null &&
                         root.Q("dropdown-ui-scale") == null &&
                         root.Q<Button>("toggle-fullscreen") != null &&
-                        root.Q<Button>("toggle-four-color") != null,
-                    "Settings page must expose 3-tab architecture, profile banner, Master/BGM/SFX sliders, 4-color deck, and fullscreen without prank toggle or resolution selector.");
+                        root.Q<Button>("toggle-four-color") == null,
+                    "Settings must expose audio and fullscreen controls and omit the obsolete toggles and selectors.");
 
                 game.SetMasterVolume(0.62f);
                 game.SetSfxVolume(0.74f);
                 game.SetBgmVolume(0.28f);
-                game.SetFourColorDeck(true);
                 game.SetDefaultProfileSlot(3);
                 game.SetFullscreen(false);
-                Require(root.Q<Button>("toggle-fullscreen").text == "已关闭" &&
-                        root.Q<Button>("toggle-four-color").text == "已开启",
-                    "Settings toggles did not update.");
+                Require(root.Q<Button>("toggle-fullscreen").text == "已关闭",
+                    "Settings fullscreen toggle did not update to off.");
                 game.SetFullscreen(true);
                 Require(root.Q<Button>("toggle-fullscreen").text == "已开启",
                     "Settings fullscreen toggle did not update to on.");
@@ -677,17 +679,17 @@ namespace Casino
                 Require(!savedPrefsJson.Contains("resolutionWidth", StringComparison.Ordinal) &&
                         !savedPrefsJson.Contains("resolutionHeight", StringComparison.Ordinal) &&
                         !savedPrefsJson.Contains("blockPranks", StringComparison.Ordinal) &&
+                        savedPrefsJson.Contains("\"fourColorDeck\":true", StringComparison.Ordinal) &&
                         savedPrefsJson.Contains("\"bgmVolume\"", StringComparison.Ordinal),
-                    "Saved preferences.json must persist bgmVolume and drop obsolete resolution/blockPranks fields.");
+                    "Saved preferences.json must preserve bgmVolume and the legacy fourColorDeck value and drop obsolete resolution/blockPranks fields.");
 
                 using var reloaded = new CasinoController(null, directory, 171);
                 Require(Math.Abs(reloaded.MasterVolume - 0.62f) < 0.001f &&
                         Math.Abs(reloaded.SfxVolume - 0.74f) < 0.001f &&
                         Math.Abs(reloaded.BgmVolume - 0.28f) < 0.001f &&
-                        reloaded.FourColorDeck &&
                         reloaded.DefaultProfileSlot == 3 &&
                         reloaded.Fullscreen,
-                    "Audio volumes, four-color deck, default profile slot, and fullscreen preference were not persisted to preferences.json.");
+                    "Audio volumes, default profile slot, and fullscreen preference were not persisted to preferences.json.");
             }
             finally
             {
@@ -939,23 +941,34 @@ namespace Casino
                 Require(root.Q("collection-view") != null && root.Q("collection-preview-panel") != null,
                     "Collection Hall did not mount.");
 
-                // 3. Four-color deck styling on VectorPlayingCard
+                // 3. Only the equipped card face activates four-color styling on table cards.
                 var diamondCard = new VectorPlayingCard();
                 var clubCard = new VectorPlayingCard();
                 root.Add(diamondCard);
                 root.Add(clubCard);
-                restarted.SetFourColorDeck(false);
                 diamondCard.SetFace(new Card(1, Suit.Diamonds));
                 clubCard.SetFace(new Card(13, Suit.Clubs));
                 Require(diamondCard.ClassListContains("card-red") && !diamondCard.ClassListContains("card-blue") &&
                         !clubCard.ClassListContains("card-green"),
                     "Classic two-color deck classes failed.");
-                restarted.SetFourColorDeck(true);
+                Require(restarted.EquipCosmetic("faces-four-color") == AccountResultCode.NotOwned &&
+                        restarted.Account.SimulateRecharge("jincan-1280") == AccountResultCode.Success &&
+                        restarted.BuyCosmetic("faces-four-color") == AccountResultCode.Success &&
+                        VectorPlayingCard.ActiveFaceSkin == "faces-ivory" &&
+                        restarted.EquipCosmetic("faces-four-color") == AccountResultCode.Success,
+                    "The four-color skin must be owned and equipped before it takes effect.");
                 diamondCard.RefreshPalette();
                 clubCard.RefreshPalette();
                 Require(!diamondCard.ClassListContains("card-red") && diamondCard.ClassListContains("card-blue") &&
                         clubCard.ClassListContains("card-green"),
                     "Four-color deck did not apply blue diamonds and green clubs.");
+                Require(restarted.EquipCosmetic("faces-ivory") == AccountResultCode.Success,
+                    "Switching back to the ivory skin failed.");
+                diamondCard.RefreshPalette();
+                clubCard.RefreshPalette();
+                Require(diamondCard.ClassListContains("card-red") && !diamondCard.ClassListContains("card-blue") &&
+                        !clubCard.ClassListContains("card-green"),
+                    "The ivory skin did not restore two-color styling.");
                 diamondCard.RemoveFromHierarchy();
                 clubCard.RemoveFromHierarchy();
 
@@ -1210,6 +1223,22 @@ namespace Casino
                         game.Audio.CurrentBgmStyle == CasinoBgmStyle.MidnightVelvet,
                     "Equipped cosmetics did not propagate to VectorPlayingCard, CasinoChipGraphic, and CasinoAudio.");
 
+                view.SelectCollectionItem("bgm-cotai");
+                var audition = root.Q<Button>("collection-preview-audition");
+                Require(audition != null && !audition.enabledSelf && audition.text == "当前播放中" &&
+                        game.PreviewingBgmTrackId == null && game.Audio.CurrentBgmStyle == CasinoBgmStyle.MidnightVelvet,
+                    "Selecting the equipped BGM should leave it playing with audition disabled.");
+                view.SelectCollectionItem("bgm-nam-van");
+                audition = root.Q<Button>("collection-preview-audition");
+                Require(audition != null && audition.enabledSelf && audition.text == "停止试听" &&
+                        game.PreviewingBgmTrackId == "bgm-nam-van" && game.Audio.CurrentBgmStyle == CasinoBgmStyle.JadePavilion,
+                    "Selecting a different BGM did not start its preview.");
+                view.SelectCollectionItem("bgm-cotai");
+                audition = root.Q<Button>("collection-preview-audition");
+                Require(audition != null && !audition.enabledSelf && audition.text == "当前播放中" &&
+                        game.PreviewingBgmTrackId == null && game.Audio.CurrentBgmStyle == CasinoBgmStyle.MidnightVelvet,
+                    "Selecting the equipped BGM did not stop the other preview and restore playback.");
+
                 var blackGoldCard = new VectorPlayingCard();
                 root.Add(blackGoldCard);
                 blackGoldCard.SetFace(new Card(1, Suit.Spades));
@@ -1238,7 +1267,6 @@ namespace Casino
             {
                 // Restore default static visual states for subsequent smoke suites
                 VectorPlayingCard.SetSkins("card-back-crimson", "faces-ivory");
-                VectorPlayingCard.SetFourColorMode(false);
                 CasinoChipGraphic.SetChipStyle("chips-ceramic");
                 CasinoTableThemeStyle.SetTheme("table-green-felt", false);
                 CasinoAvatar.SetCosmeticFrame("frame-classic");

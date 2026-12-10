@@ -56,7 +56,7 @@ namespace Casino
             public float sfxVolume = 0.85f;
             public float bgmVolume = 0.45f;
             public bool fullscreen;
-            public bool fourColorDeck;
+            public bool fourColorDeck = false; // Legacy preferences field. The equipped cosmetic controls card faces.
             public int defaultProfileSlot = 1;
             public int bgmStyle;
             public bool showLanChatBubbles = true;
@@ -106,7 +106,6 @@ namespace Casino
         internal float SfxVolume => Mathf.Clamp01(preferences.sfxVolume);
         internal float BgmVolume => Mathf.Clamp01(preferences.bgmVolume);
         internal bool Fullscreen => preferences.fullscreen;
-        internal bool FourColorDeck => preferences.fourColorDeck;
         internal int DefaultProfileSlot => Mathf.Clamp(preferences.defaultProfileSlot, 1, 4);
         internal int BgmStyle => preferences.bgmStyle;
         internal bool ShowLanChatBubbles => preferences.showLanChatBubbles;
@@ -156,12 +155,6 @@ namespace Casino
         internal void SetAnimations(bool compact)
         {
             preferences.compactAnimations = compact;
-            SavePreferences();
-        }
-
-        internal void SetFourColorDeck(bool enabled)
-        {
-            preferences.fourColorDeck = enabled;
             SavePreferences();
         }
 

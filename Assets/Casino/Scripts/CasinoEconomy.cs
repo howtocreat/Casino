@@ -11,7 +11,7 @@ namespace Casino
 
     public sealed partial class CasinoController
     {
-        public const string Version = "3.0.0";
+        public const string Version = "3.1.0";
 
         public static IReadOnlyList<JincanPack> Packs => JincanShop.Packs;
 
@@ -359,20 +359,6 @@ namespace Casino
             if (item.Category == CosmeticCategory.BgmTrack)
                 bgmPreviewTrackId = null;
 
-            if (item.Category == CosmeticCategory.CardFace)
-            {
-                if (item.Id == "faces-four-color")
-                {
-                    session.SetFourColorDeck(true);
-                    VectorPlayingCard.SetFourColorMode(true);
-                }
-                else if (item.Id == "faces-ivory")
-                {
-                    session.SetFourColorDeck(false);
-                    VectorPlayingCard.SetFourColorMode(false);
-                }
-            }
-
             RefreshAccountAssets(applyCosmetics: true);
             CollectionFeedback = $"已穿戴「{item.Name}」。";
             StoreFeedback = CollectionFeedback;
@@ -430,8 +416,14 @@ namespace Casino
 
         public void PreviewBgmTrack(string trackId)
         {
-            if (string.IsNullOrEmpty(trackId))
+            if (string.IsNullOrEmpty(trackId) || trackId == bgmPreviewTrackId)
                 return;
+            if (trackId == EquippedCosmetic(CosmeticCategory.BgmTrack))
+            {
+                StopBgmPreview();
+                return;
+            }
+
             bgmPreviewTrackId = trackId;
             Audio?.SetBgmStyle(BgmStyleForTrackId(trackId));
             Notify();

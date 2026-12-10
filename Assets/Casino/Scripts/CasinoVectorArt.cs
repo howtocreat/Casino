@@ -34,22 +34,12 @@ namespace Casino
         private static readonly Color32 BackGold = new Color32(214, 177, 112, 210);
         private static readonly Color32 BackLattice = new Color32(196, 157, 94, 92);
 
-        private static bool fourColorMode;
         private static string activeBackSkin = "card-back-crimson";
         private static string activeFaceSkin = "faces-ivory";
         private static event Action PaletteChanged;
 
-        public static bool FourColorMode => fourColorMode;
         public static string ActiveBackSkin => activeBackSkin;
         public static string ActiveFaceSkin => activeFaceSkin;
-
-        public static void SetFourColorMode(bool enabled)
-        {
-            if (fourColorMode == enabled)
-                return;
-            fourColorMode = enabled;
-            PaletteChanged?.Invoke();
-        }
 
         public static void SetSkins(string backSkinId, string faceSkinId)
         {
@@ -82,7 +72,6 @@ namespace Casino
         private readonly Label backMonogram;
         private bool isEmptySlot;
         private bool isBack = true;
-        private bool renderedFourColor;
         private string renderedBackSkin;
         private string renderedFaceSkin;
         private string overrideBackSkin;
@@ -92,7 +81,7 @@ namespace Casino
 
         private string EffectiveBackSkin => string.IsNullOrEmpty(overrideBackSkin) ? activeBackSkin : overrideBackSkin;
         private string EffectiveFaceSkin => string.IsNullOrEmpty(overrideFaceSkin) ? activeFaceSkin : overrideFaceSkin;
-        private bool EffectiveFourColor => EffectiveFaceSkin == "faces-four-color" || (string.IsNullOrEmpty(overrideFaceSkin) && fourColorMode);
+        private bool EffectiveFourColor => EffectiveFaceSkin == "faces-four-color";
         private bool EffectiveBlackGold => EffectiveFaceSkin == "faces-black-gold";
 
         public VectorPlayingCard(string overrideBackId = null, string overrideFaceId = null)
@@ -147,7 +136,6 @@ namespace Casino
         {
             if (isEmptySlot)
                 return;
-            renderedFourColor = EffectiveFourColor;
             renderedBackSkin = EffectiveBackSkin;
             renderedFaceSkin = EffectiveFaceSkin;
             ApplySuitClasses();
@@ -168,7 +156,7 @@ namespace Casino
         {
             bool front = !isEmptySlot && !isBack;
             bool blackGold = front && EffectiveBlackGold;
-            bool useFour = front && !blackGold && EffectiveFourColor;
+            bool useFour = front && EffectiveFourColor;
             bool isRed = front && (card.Suit == Suit.Hearts || (!useFour && card.Suit == Suit.Diamonds));
             bool isBlue = front && useFour && card.Suit == Suit.Diamonds;
             bool isGreen = front && useFour && card.Suit == Suit.Clubs;
@@ -236,13 +224,11 @@ namespace Casino
         public void SetFace(Card next)
         {
             string faceSkin = EffectiveFaceSkin;
-            bool useFour = EffectiveFourColor;
             if (!isEmptySlot && !isBack && card.Rank == next.Rank && card.Suit == next.Suit &&
-                renderedFourColor == useFour && renderedFaceSkin == faceSkin && ClassListContains("card-front"))
+                renderedFaceSkin == faceSkin && ClassListContains("card-front"))
                 return;
             isEmptySlot = false;
             isBack = false;
-            renderedFourColor = useFour;
             renderedFaceSkin = faceSkin;
             card = next;
             EnableInClassList("poker-empty-card", false);
@@ -610,7 +596,7 @@ namespace Casino
         private void DrawCardFront(Painter2D p, float w, float h, bool compact)
         {
             bool blackGold = EffectiveBlackGold;
-            bool fourColorFace = EffectiveFaceSkin == "faces-four-color";
+            bool fourColorFace = EffectiveFourColor;
 
             p.fillColor = blackGold ? ObsidianPaper : fourColorFace ? TournamentPaper : IvoryPaper;
             DrawRoundedRect(p, 0.5f, 0.5f, w - 1f, h - 1f, 4.5f);

@@ -206,13 +206,16 @@ namespace Casino
             if (item.Category == CosmeticCategory.BgmTrack)
             {
                 bool previewing = controller.PreviewingBgmTrackId == item.Id;
-                actions.Add(Btn(previewing ? "停止试听" : "试听此乐章", () =>
+                string auditionLabel = equipped ? "当前播放中" : previewing ? "停止试听" : "试听此乐章";
+                var auditionBtn = Btn(auditionLabel, () =>
                 {
                     if (previewing)
                         controller.StopBgmPreview();
                     else
                         controller.PreviewBgmTrack(item.Id);
-                }, "button-secondary", "collection-preview-audition"));
+                }, "button-secondary", "collection-preview-audition");
+                auditionBtn.SetEnabled(!equipped);
+                actions.Add(auditionBtn);
             }
 
             info.Add(actions);

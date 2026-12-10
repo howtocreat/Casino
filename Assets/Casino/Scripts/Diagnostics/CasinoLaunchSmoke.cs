@@ -70,15 +70,14 @@ namespace Casino
                     yield return Until(() => !Screen.fullScreen, "The standalone layout check did not leave fullscreen.");
                 }
                 Click("nav-avatar-capsule");
+                RequireSmoke(root.Q("nav-rules") == null, "The avatar menu still links to the retired rules guide.");
                 Click("nav-main-menu");
                 RequireSmoke(menuRoot.name == "main-menu", "The floor could not return to the main menu.");
                 Click("main-settings");
                 RequireSmoke(soloRoot.name == "public-settings" && controller.ActivePage == CasinoPage.Settings &&
-                    root.Q("toggle-pranks") == null && root.Q("settings-profile-banner") != null,
+                    root.Q("toggle-pranks") == null && root.Q("toggle-four-color") == null &&
+                    root.Q("settings-profile-banner") != null,
                     "Settings failed to open as a unified public page from the main menu.");
-                bool fourColor = controller.FourColorDeck;
-                Click("toggle-four-color");
-                RequireSmoke(controller.FourColorDeck != fourColor, "The four-color deck preference did not toggle.");
                 Click("settings-tab-solo");
                 Click("settings-tab-lan");
                 bool chatBubbles = controller.ShowLanChatBubbles;
@@ -266,7 +265,11 @@ namespace Casino
             {
                 Click("party-phrase-2");
                 Click("party-chat-handle");
-                root.Q<TextField>("party-chat-input").value = "你好牌桌";
+                var chatField = root.Q<TextField>("party-chat-input");
+                RequireSmoke(chatField != null && string.IsNullOrEmpty(chatField.value) &&
+                    chatField.textEdition.placeholder == "输入消息，Enter 发送…" && !chatField.textEdition.hidePlaceholderOnFocus,
+                    "The empty chat field did not keep its send hint on focus.");
+                chatField.value = "你好牌桌";
                 Click("party-chat-send");
                 Click("party-chat-close");
             }

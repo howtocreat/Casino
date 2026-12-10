@@ -64,7 +64,6 @@ namespace Casino
         public string GiftFeedback { get; private set; } = string.Empty;
         public string TableFeedback { get; private set; } = string.Empty;
         public bool CompactAnimations => session.CompactAnimations;
-        public bool FourColorDeck => session.FourColorDeck;
         public int DefaultProfileSlot => session.DefaultProfileSlot;
         public bool ShowLanChatBubbles => session.ShowLanChatBubbles;
         public CasinoBgmStyle BgmStyle => Enum.IsDefined(typeof(CasinoBgmStyle), session.BgmStyle)
@@ -119,7 +118,6 @@ namespace Casino
             Floor = new CasinoFloor(floorSeed);
             session = new Session(saveDirectory);
             Achievements = new AchievementTracker(saveDirectory);
-            VectorPlayingCard.SetFourColorMode(session.FourColorDeck);
             InitializeAccount(saveDirectory);
             CasinoBgmStyle initialBgm = BgmStyleForTrackId(EquippedCosmetic(CosmeticCategory.BgmTrack));
             session.SetBgmStyle((int)initialBgm);
@@ -603,13 +601,6 @@ namespace Casino
                 return;
             session.SetBgmStyle((int)style);
             Audio.SetBgmStyle(style);
-            Notify();
-        }
-
-        public void SetFourColorDeck(bool enabled)
-        {
-            session.SetFourColorDeck(enabled);
-            VectorPlayingCard.SetFourColorMode(enabled);
             Notify();
         }
 

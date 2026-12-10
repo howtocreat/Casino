@@ -1049,15 +1049,6 @@
     white-space: normal;
 }
 
-.casino .table-tip-link {
-    font-size: 12px;
-    flex-shrink: 0;
-    margin-left: 8px;
-    color: var(--gold);
-}
-
-.casino .table-tip-link:hover { color: #fff3c9; }
-
 .play-panel {
     width: 338px;
     flex-shrink: 0;
@@ -1376,31 +1367,17 @@
 .casino .number-red { background-color: #6a3337; }
 .casino .number-zero { background-color: #315643; }
 
-.rules-grid, .record-summary {
+.record-summary {
     flex-direction: row;
     flex-wrap: wrap;
     justify-content: space-between;
 }
 
-.rule-card, .stat, .history, .settings-panel, .about-panel {
+.stat, .history, .settings-panel, .about-panel {
     background-color: var(--panel);
     border-width: 1px;
     border-radius: 8px;
     border-color: var(--line);
-}
-
-.rule-card {
-    width: 49%;
-    padding: 18px 18px 17px;
-    margin-bottom: 13px;
-    align-items: stretch;
-}
-
-.rule-title {
-    font-size: 23px;
-    color: var(--ink);
-    -unity-font-style: bold;
-    margin-top: 3px;
 }
 
 .rule-paragraph {
@@ -1409,11 +1386,6 @@
 
     margin-top: 8px;
     white-space: normal;
-}
-
-.casino .rule-link {
-    margin-top: 13px;
-    align-self: flex-start;
 }
 
 .stat {
@@ -1585,7 +1557,6 @@
 .small .table-layout { flex-direction: column; align-items: stretch; }
 .small .table-stage { flex-basis: auto; margin-right: 0; padding: 10px; }
 .small .play-panel { width: 100%; margin-top: 10px; }
-.small .rule-card { width: 100%; }
 .small .stat { width: 49%; margin-bottom: 6px; }
 .small .record-time { width: 18%; }
 .small .record-game { width: 18%; }
@@ -3918,9 +3889,22 @@
     background-color: #0b1714; color: #f3e5cc; border-width: 1px;
     border-color: #526758; border-radius: 4px; padding: 4px 8px;
 }
+.casino .party-field .unity-base-field__input,
+.casino .party-bet-amount .unity-base-field__input,
+.casino .party-chat-input,
+.casino .party-chat-input .unity-text-field__input {
+    --unity-cursor-color: #F5D78A;
+    --unity-selection-color: rgba(216, 178, 92, 0.35);
+}
+.casino .party-field:focus .unity-base-field__input,
 .casino .party-field .unity-base-field__input:focus,
-.casino .party-bet-amount .unity-base-field__input:focus {
-    border-color: #d6ae6e;
+.casino .party-bet-amount:focus .unity-base-field__input,
+.casino .party-bet-amount .unity-base-field__input:focus,
+.casino .party-chat-input:focus .unity-text-field__input,
+.casino .party-chat-input .unity-text-field__input:focus {
+    border-color: #F5D78A;
+    border-width: 1.5px;
+    background-color: rgba(245, 215, 138, 0.08);
 }
 .casino .party-field .unity-text-element,
 .casino .party-bet-amount .unity-text-element { color: #f3e5cc; }
