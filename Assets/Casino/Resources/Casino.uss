@@ -1,17 +1,24 @@
 .casino {
-    --base: #0a1512;
-    --header: #0d1a16;
-    --panel: #11251e;
-    --panel-light: #172e25;
-    --line: #354438;
-    --line-brass: #665333;
-    --gold: #e8c689;
-    --gold-light: #f2d69e;
-    --ink: #f4e9d4;
-    --muted: #a7b7a9;
-    --weak: #859889;
-    --positive: #9dd6b0;
-    --negative: #eaa59b;
+    --base: #0A0D12;
+    --header: #0A0D12;
+    --panel: #131822;
+    --panel-light: #1A202D;
+    --raised: #212938;
+    --overlay: rgba(6, 8, 12, 0.80);
+    --line: rgba(216, 178, 92, 0.28);
+    --line-brass: rgba(216, 178, 92, 0.28);
+    --overlay-line: rgba(216, 178, 92, 0.35);
+    --gold: #D8B25C;
+    --gold-light: #F5D78A;
+    --ink: #F2EFE9;
+    --muted: #9AA4B4;
+    --weak: #9AA4B4;
+    --disabled: #5D6675;
+    --positive: #2FBF83;
+    --negative: #D94B4B;
+    --rarity-epic: #9B6BFF;
+    --rarity-legendary: #F5A623;
+    --rarity-rare: #4AA3FF;
     flex-grow: 1;
     background-color: var(--base);
     color: var(--ink);
@@ -39,72 +46,6 @@
 
 .casino .unity-button:focus {
     border-color: var(--gold-light);
-}
-
-.header {
-    flex-shrink: 0;
-    height: 74px;
-    background-color: var(--header);
-    border-bottom-width: 1px;
-    border-bottom-color: var(--line);
-}
-
-.header-inner {
-    flex-grow: 1;
-    flex-direction: row;
-    justify-content: space-between;
-    align-items: center;
-    width: 100%;
-    max-width: 1496px;
-    margin-left: auto;
-    margin-right: auto;
-    padding: 0 38px;
-}
-
-.casino .brand {
-    flex-direction: row;
-    align-items: center;
-    flex-shrink: 0;
-    -unity-text-align: middle-left;
-    border-width: 1px;
-    border-color: transparent;
-    border-radius: 6px;
-}
-
-.brand-seal {
-    width: 38px;
-    height: 38px;
-    align-items: center;
-    justify-content: center;
-    border-width: 1px;
-    border-color: #ab8952;
-    border-radius: 5px;
-    background-color: #263024;
-}
-
-.brand-mark {
-    font-size: 22px;
-    -unity-font-style: bold;
-    color: var(--gold);
-}
-
-.brand-wordmark {
-    margin-left: 11px;
-    justify-content: center;
-}
-
-.brand-name {
-    color: var(--ink);
-    font-size: 18px;
-    -unity-font-style: bold;
-    letter-spacing: 1px;
-}
-
-.brand-caption {
-    color: var(--weak);
-    letter-spacing: 1.2px;
-    font-size: 9px;
-    margin-top: 2px;
 }
 
 .main-nav {
@@ -357,36 +298,6 @@
     margin-bottom: 8px;
     color: var(--gold-light);
 }
-.wallet {
-    flex-direction: row;
-    flex-shrink: 0;
-    min-width: 128px;
-    height: 48px;
-    align-items: center;
-    border-width: 1px;
-    border-radius: 7px;
-    border-color: #4d4934;
-    background-color: #1e271d;
-    padding: 0 12px;
-}
-
-.wallet-icon {
-    color: var(--gold);
-    font-size: 20px;
-    margin-right: 9px;
-}
-
-.wallet-caption {
-    color: #b6aa88;
-    font-size: 10px;
-}
-
-.wallet-amount {
-    color: var(--gold-light);
-    font-size: 18px;
-    -unity-font-style: bold;
-}
-
 .main-scroll {
     flex-grow: 1;
     flex-basis: 0;
@@ -1539,12 +1450,8 @@
 .narrow .table-stage { padding: 14px; }
 .casino.narrow .nav-button { padding: 0 10px; }
 
-.small .header { height: 61px; }
-.small .header-inner, .small .page { padding-left: 12px; padding-right: 12px; }
-.small .brand-wordmark { display: none; }
+.small .page { padding-left: 12px; padding-right: 12px; }
 .casino.small .nav-button { padding: 0 5px; font-size: 12px; }
-.small .wallet { min-width: 66px; padding: 0 7px; height: 40px; }
-.small .wallet-icon { display: none; }
 .small .hero { height: 224px; }
 .small .hero-content { margin-left: 23px; margin-right: 20px; }
 .small .hero-title { font-size: 32px; }
@@ -3816,8 +3723,6 @@
 .small .roadmap-subbox-grow { flex-basis: auto; width: 100%; }
 .small .felt-cell-rate { white-space: normal; }
 
-.phone-width .header { height: 88px; }
-.phone-width .header-inner { align-items: flex-start; padding-top: 5px; }
 .phone-width .main-nav { position: absolute; left: 8px; right: 8px; bottom: 0; height: 38px; }
 .phone-width .honor-toast-desc { display: none; }
 .phone-width .roadmap-roads { flex-direction: column; align-items: flex-start; }
@@ -3827,32 +3732,12 @@
 .phone-width .felt-sicbo-total, .phone-width .felt-sicbo-face { padding-left: 1px; padding-right: 1px; }
 
 .party-shell {
-    background-color: #0b1613;
-    --party-brass: #bd985a;
-    --party-ink: #f2e5cd;
-    --party-dim: #a9b8ae;
-    --party-line: #3e5144;
+    background-color: var(--base);
+    --party-brass: #D8B25C;
+    --party-ink: #F2EFE9;
+    --party-dim: #9AA4B4;
+    --party-line: rgba(216, 178, 92, 0.28);
 }
-.party-menu { flex-grow: 1; justify-content: center; padding: 36px 60px; }
-.party-menu-photo {
-    position: absolute; top: 0; bottom: 0; right: 0; width: 76%;
-    -unity-background-image-tint-color: #68776b;
-    background-size: cover; background-position: center;
-}
-.party-menu-face {
-    width: 610px; max-width: 100%; padding: 48px 58px; align-self: flex-start;
-    margin-left: 5%; background-color: rgba(11, 22, 19, 0.96);
-    border-width: 1px; border-color: var(--party-brass); border-radius: 10px;
-}
-.party-kicker { color: #c7aa75; font-size: 14px; letter-spacing: 3px; }
-.party-brand { color: var(--party-ink); font-size: 60px; -unity-font-style: bold; letter-spacing: 4px; margin: 6px 0 28px; }
-.casino .party-menu-play .party-button {
-    height: 64px; margin-bottom: 11px; margin-right: 0; -unity-text-align: middle-left;
-    font-size: 22px; padding-left: 24px;
-}
-.party-menu-utilities { margin-top: 12px; }
-.casino .party-menu-utilities .party-button { flex-grow: 1; margin-right: 6px; }
-.party-menu-version { margin-top: 24px; }
 .party-scroll { flex-grow: 1; }
 .party-page { width: 100%; max-width: 1256px; margin-left: auto; margin-right: auto; padding: 30px 34px 46px; }
 .party-page-header {
@@ -3860,14 +3745,14 @@
     padding-bottom: 14px; margin-bottom: 14px; border-bottom-width: 1px; border-bottom-color: var(--party-brass);
 }
 .party-page-title { font-size: 30px; color: var(--party-ink); -unity-font-style: bold; }
-.party-section-title { font-size: 17px; color: #ead2a4; -unity-font-style: bold; margin: 5px 0 9px; }
+.party-section-title { font-size: 17px; color: var(--gold-light); -unity-font-style: bold; margin: 5px 0 9px; }
 .party-name { color: var(--party-ink); -unity-font-style: bold; }
 .party-muted { color: var(--party-dim); font-size: 13px; }
 .party-wrap { white-space: normal; }
 .party-row { flex-direction: row; flex-wrap: wrap; align-items: center; }
 .party-panel {
-    background-color: #11241d; border-width: 1px; border-color: var(--party-line);
-    border-radius: 7px; padding: 15px 18px; margin: 8px 0;
+    background-color: var(--panel); border-width: 1px; border-color: var(--line);
+    border-radius: 12px; padding: 16px; margin: 8px 0;
 }
 .party-empty { color: var(--party-dim); padding: 24px 4px; white-space: normal; }
 .party-message {
@@ -3876,25 +3761,25 @@
 }
 .casino .party-button {
     min-height: 34px; padding: 4px 13px; margin: 3px 7px 3px 0; color: var(--party-ink);
-    background-color: #1a3027; border-color: #5e674e; border-width: 1px; border-radius: 5px;
+    background-color: var(--panel-light); border-color: var(--line); border-width: 1px; border-radius: 8px;
 }
-.casino .party-button:hover { background-color: #294538; border-color: #c4a56d; }
-.casino .party-button:focus { border-color: #ffe2a6; }
-.casino .party-primary { background-color: #bd985a; color: #17221a; border-color: #e3c48c; -unity-font-style: bold; }
-.casino .party-primary:hover { background-color: #d5b275; border-color: #ffe1a1; }
+.casino .party-button:hover { background-color: var(--raised); border-color: var(--gold); }
+.casino .party-button:focus { border-color: var(--gold-light); }
+.casino .party-primary { background-color: var(--gold); color: var(--base); border-color: var(--gold); -unity-font-style: bold; }
+.casino .party-primary:hover { background-color: var(--gold-light); border-color: var(--gold-light); }
 .party-field { margin: 3px 7px 3px 0; min-height: 33px; }
 .party-field > .unity-base-field__label { min-width: 0; margin-right: 7px; color: var(--party-ink); }
 .casino .party-field .unity-base-field__input,
 .casino .party-bet-amount .unity-base-field__input {
-    background-color: #0b1714; color: #f3e5cc; border-width: 1px;
-    border-color: #526758; border-radius: 4px; padding: 4px 8px;
+    background-color: var(--base); color: var(--ink); border-width: 1px;
+    border-color: var(--line); border-radius: 8px; padding: 4px 8px;
 }
 .casino .party-field .unity-base-field__input,
 .casino .party-bet-amount .unity-base-field__input,
 .casino .party-chat-input,
 .casino .party-chat-input .unity-text-field__input {
-    --unity-cursor-color: #F5D78A;
-    --unity-selection-color: rgba(216, 178, 92, 0.35);
+    --unity-cursor-color: var(--gold-light);
+    --unity-selection-color: var(--overlay-line);
 }
 .casino .party-field:focus .unity-base-field__input,
 .casino .party-field .unity-base-field__input:focus,
@@ -3902,12 +3787,12 @@
 .casino .party-bet-amount .unity-base-field__input:focus,
 .casino .party-chat-input:focus .unity-text-field__input,
 .casino .party-chat-input .unity-text-field__input:focus {
-    border-color: #F5D78A;
-    border-width: 1.5px;
-    background-color: rgba(245, 215, 138, 0.08);
+    border-color: var(--gold-light);
+    border-width: 1px;
+    background-color: var(--panel-light);
 }
 .casino .party-field .unity-text-element,
-.casino .party-bet-amount .unity-text-element { color: #f3e5cc; }
+.casino .party-bet-amount .unity-text-element { color: var(--ink); }
 .casino .party-field .unity-popup-field__arrow { -unity-background-image-tint-color: #dab37a; }
 .casino .party-field .unity-toggle__input { border-width: 0; padding: 0; background-color: transparent; }
 .party-endpoint { flex-grow: 1; }
@@ -3927,8 +3812,6 @@
 .party-avatar-name { font-size: 12px; margin-top: 4px; }
 .casino .party-picked { border-color: #dabe83; background-color: #2a3b29; }
 .party-record { margin-top: 7px; padding-top: 7px; border-top-width: 1px; border-color: var(--party-line); }
-.party-leave-confirm { margin-bottom: 8px; padding: 5px 9px; background-color: #463226; }
-.party-leave-confirm .party-wrap { flex-grow: 1; margin-right: 9px; }
 .party-option-fields { align-items: stretch; }
 .party-option-group { flex-grow: 1; flex-basis: 0; min-width: 240px; margin-right: 10px; }
 .party-blind-inputs .party-field { flex-grow: 1; flex-basis: 0; min-width: 112px; }
@@ -3978,14 +3861,10 @@
 .party-bet-amount { width: 100px; margin-right: 6px; }
 .party-details { min-height: 45px; }
 .party-compact .party-page { padding: 20px; }
-.party-compact .party-menu { padding: 24px; }
-.party-compact .party-menu-face { margin-left: 0; padding: 34px; }
 .party-compact .party-seat { width: 22%; }
 .casino.party-compact .party-avatar-option { width: 23%; }
 .party-phone .party-page { padding: 12px; }
 .party-phone .party-page-title { font-size: 22px; }
-.party-phone .party-brand { font-size: 43px; }
-.party-phone .party-menu-face { padding: 20px; }
 .party-phone .party-seat { width: 44%; }
 .casino.party-phone .party-avatar-option { width: 30%; }
 .party-phone .party-board-cards .party-card { width: 38px; height: 54px; font-size: 16px; }
@@ -4042,7 +3921,7 @@
 .party-phrases .party-name { margin-right: 8px; }
 .party-pot-ledger .party-muted { margin-right: 14px; }
 
-.party-card-scrim { background-color: rgba(4, 13, 9, 0.76); align-items: center; justify-content: center; }
+.party-card-scrim { background-color: var(--overlay); align-items: center; justify-content: center; }
 .party-name-card {
     width: 570px; max-width: 92%; background-color: #132e24; border-radius: 14px;
     border-width: 2px; border-color: #b89960; padding: 18px 22px 22px;
@@ -4092,161 +3971,6 @@
 .party-vote-choices { margin-top: 9px; }
 
 /* === v2.3.0 Unified Top-Level Shell, Slim Top Bar & Avatar Capsule === */
-.header-right {
-    flex-direction: row;
-    align-items: center;
-    flex-shrink: 0;
-}
-
-.casino .avatar-capsule {
-    flex-direction: row;
-    align-items: center;
-    height: 46px;
-    padding: 0 11px 0 6px;
-    margin-left: 10px;
-    background-color: #142821;
-    border-width: 1px;
-    border-color: #546958;
-    border-radius: 23px;
-    flex-shrink: 0;
-}
-
-.casino .avatar-capsule:hover,
-.casino .avatar-capsule.avatar-capsule-open {
-    background-color: #1c362c;
-    border-color: #c9a66b;
-}
-
-.avatar-capsule-emblem {
-    width: 34px;
-    height: 34px;
-    margin-right: 7px;
-    flex-shrink: 0;
-}
-
-.avatar-capsule-name {
-    color: var(--ink);
-    font-size: 13px;
-    -unity-font-style: bold;
-    max-width: 108px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.avatar-capsule-caret {
-    color: var(--gold);
-    font-size: 11px;
-    margin-left: 5px;
-}
-
-.avatar-dropdown-overlay {
-    position: absolute;
-    left: 0;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    background-color: transparent;
-}
-
-.avatar-dropdown-menu {
-    position: absolute;
-    top: 72px;
-    right: 32px;
-    width: 224px;
-    padding: 10px 8px;
-    background-color: #11241d;
-    border-width: 1px;
-    border-color: #b79458;
-    border-radius: 10px;
-}
-
-.avatar-dropdown-header {
-    flex-direction: row;
-    align-items: center;
-    padding: 4px 8px 8px;
-}
-
-.avatar-dropdown-emblem {
-    width: 42px;
-    height: 42px;
-    margin-right: 10px;
-    flex-shrink: 0;
-}
-
-.avatar-dropdown-copy {
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 0;
-}
-
-.avatar-dropdown-name {
-    color: var(--gold-light);
-    font-size: 14px;
-    -unity-font-style: bold;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.avatar-dropdown-meta {
-    color: var(--muted);
-    font-size: 11px;
-    margin-top: 2px;
-    white-space: normal;
-}
-
-.avatar-dropdown-divider {
-    height: 1px;
-    background-color: #2f4438;
-    margin: 5px 6px;
-}
-
-.casino .avatar-dropdown-item {
-    height: 36px;
-    padding: 0 12px;
-    border-radius: 6px;
-    -unity-text-align: middle-left;
-    color: var(--ink);
-    font-size: 14px;
-}
-
-.casino .avatar-dropdown-item:hover {
-    background-color: #1e392e;
-    color: var(--gold-light);
-}
-
-.casino .avatar-dropdown-exit {
-    color: #e9b7a4;
-}
-
-.casino .avatar-dropdown-exit:hover {
-    background-color: #3a2322;
-    color: #ffd0bf;
-}
-
-.public-header-inner {
-    justify-content: space-between;
-}
-
-.public-header-left {
-    flex-direction: row;
-    align-items: center;
-}
-
-.public-header-title {
-    color: var(--ink);
-    font-size: 19px;
-    -unity-font-style: bold;
-    letter-spacing: 1px;
-}
-
-.casino .public-back-btn {
-    min-height: 36px;
-    padding: 0 16px;
-}
-
-/* === v2.3.0 Settings Top Profile Banner & 3-Tab Layout === */
 .casino .settings-profile-banner {
     flex-direction: row;
     align-items: center;
@@ -4396,88 +4120,6 @@
 }
 
 /* === Responsive Header Tweaks for Narrow / Small / Phone === */
-.narrow .avatar-capsule-name { max-width: 78px; }
-.narrow .avatar-dropdown-menu { right: 18px; }
-
-.small .avatar-capsule { height: 40px; padding: 0 7px 0 4px; margin-left: 6px; }
-.small .avatar-capsule-emblem { width: 30px; height: 30px; margin-right: 3px; }
-.small .avatar-capsule-name { display: none; }
-.small .avatar-dropdown-menu { top: 62px; right: 10px; }
-.small .settings-banner-cta { display: none; }
-.casino.small .honors-tier-pill { width: 48%; min-width: 0; }
-
-.phone-width .avatar-dropdown-menu { top: 52px; right: 8px; width: 204px; }
-
-/* === v2.4.1 Dual-Currency Header Capsules, Exchange Modal, 3-Tab Store, Collection & Vector Skins === */
-.currency-capsule {
-    min-width: 120px;
-    height: 46px;
-    padding: 0 7px 0 11px;
-    margin-left: 8px;
-    border-radius: 23px;
-}
-
-.currency-jincan {
-    background-color: #292114;
-    border-color: #b78d43;
-}
-
-.currency-jincan-icon {
-    color: #ffd574;
-    font-size: 18px;
-    margin-right: 7px;
-}
-
-.currency-jincan-amount {
-    color: #ffe294;
-}
-
-.currency-qm {
-    background-color: #162620;
-    border-color: #536958;
-}
-
-.casino .currency-plus-btn {
-    width: 26px;
-    height: 26px;
-    margin-left: 8px;
-    border-radius: 13px;
-    border-width: 1px;
-    font-size: 17px;
-    -unity-font-style: bold;
-    -unity-text-align: middle-center;
-    flex-shrink: 0;
-}
-
-.casino .currency-plus-jincan {
-    background-color: #bd9242;
-    border-color: #f6d58b;
-    color: #1c160c;
-}
-
-.casino .currency-plus-jincan:hover {
-    background-color: #d8ab54;
-}
-
-.casino .currency-plus-qm {
-    background-color: #234235;
-    border-color: #82a890;
-    color: #eaf6ee;
-}
-
-.casino .currency-plus-qm:hover {
-    background-color: #2e5947;
-    border-color: #e2c282;
-}
-
-.party-menu-topbar {
-    position: absolute;
-    top: 22px;
-    right: 28px;
-    flex-direction: row;
-    align-items: center;
-}
-
 /* Quick Exchange Modal */
 .exchange-modal-overlay {
     position: absolute;
@@ -4485,7 +4127,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    background-color: rgba(4, 11, 9, 0.78);
+    background-color: var(--overlay);
     align-items: center;
     justify-content: center;
 }
@@ -4493,11 +4135,11 @@
 .exchange-modal-dialog {
     width: 520px;
     max-width: 92%;
-    padding: 20px 24px 22px;
-    background-color: #11241d;
+    padding: 24px;
+    background-color: var(--panel);
     border-width: 1px;
-    border-color: #c29b58;
-    border-radius: 12px;
+    border-color: var(--overlay-line);
+    border-radius: 14px;
 }
 
 .exchange-modal-header {
@@ -4524,14 +4166,14 @@
 .exchange-rate-pill {
     padding: 7px 12px;
     margin-bottom: 12px;
-    background-color: #222619;
+    background-color: var(--panel-light);
     border-width: 1px;
-    border-color: #7d673b;
-    border-radius: 6px;
+    border-color: var(--line);
+    border-radius: 999px;
 }
 
 .exchange-rate-text {
-    color: #f4d694;
+    color: var(--gold-light);
     font-size: 13px;
     -unity-font-style: bold;
 }
@@ -4546,10 +4188,10 @@
     flex-basis: 0;
     padding: 9px 12px;
     margin-right: 8px;
-    background-color: #0d1c17;
+    background-color: var(--panel-light);
     border-width: 1px;
-    border-color: #364e42;
-    border-radius: 7px;
+    border-color: var(--line);
+    border-radius: 8px;
 }
 
 .exchange-balance-label {
@@ -4584,24 +4226,24 @@
 .exchange-preview-box {
     padding: 10px 12px;
     margin-bottom: 10px;
-    background-color: #162f25;
+    background-color: var(--panel-light);
     border-width: 1px;
-    border-color: #4f725d;
-    border-radius: 7px;
+    border-color: var(--line);
+    border-radius: 8px;
 }
 
 .exchange-preview-text {
-    color: #d7f0df;
+    color: var(--ink);
     font-size: 13px;
     white-space: normal;
 }
 
 .exchange-preview-warn {
-    color: #f8c19e;
+    color: var(--negative);
 }
 
 .exchange-feedback {
-    color: #f5b999;
+    color: var(--negative);
     font-size: 12px;
     margin-bottom: 10px;
     white-space: normal;
@@ -5279,7 +4921,6 @@
 .narrow .treasure-preview-caption { margin-left: 0; margin-top: 10px; }
 
 .small .cosmetic-card { width: 48%; }
-.small .currency-capsule { min-width: 82px; padding: 0 5px 0 8px; height: 40px; margin-left: 4px; }
 .small .currency-plus-btn { width: 22px; height: 22px; margin-left: 5px; font-size: 14px; }
 .small .treasure-prize-card { width: 48%; }
 .small .collection-large-felt { width: 280px; height: 146px; }
@@ -6881,4 +6522,369 @@
     margin-top: 4px;
     color: #9cb0a3;
     font-size: 11px;
+}
+
+/* Shared navigation and player menu */
+.shell-topbar {
+    height: 56px;
+    flex-shrink: 0;
+    background-color: var(--base);
+    border-bottom-width: 1px;
+    border-bottom-color: var(--line);
+}
+.shell-topbar-inner {
+    height: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 24px;
+}
+.shell-topbar .main-nav { flex-grow: 0; margin-right: auto; position: relative; left: auto; right: auto; bottom: auto; height: 100%; }
+.casino .shell-topbar .nav-button { min-width: 64px; padding: 0 16px; font-size: 14px; border-bottom-color: transparent; }
+.casino .shell-topbar .nav-button:hover { background-color: var(--panel-light); }
+.casino .shell-topbar .nav-button.selected { color: var(--gold-light); border-bottom-color: var(--gold); }
+.shell-wallet { flex-direction: row; flex-shrink: 1; min-width: 0; align-items: center; justify-content: flex-end; }
+.shell-currency, .casino .shell-avatar-button {
+    height: 40px;
+    min-width: 0;
+    flex-direction: row;
+    flex-shrink: 1;
+    align-items: center;
+    border-width: 1px;
+    border-color: var(--line);
+    border-radius: 999px;
+    background-color: var(--panel);
+    margin-left: 8px;
+    padding: 0 8px;
+}
+.shell-currency { min-width: 88px; max-width: 200px; }
+.shell-currency-icon { color: var(--gold); font-size: 16px; flex-shrink: 0; }
+.shell-currency-copy { flex-shrink: 1; min-width: 0; margin: 0 8px; }
+.shell-currency-caption { color: var(--muted); font-size: 10px; }
+.shell-currency-amount { color: var(--gold-light); font-size: 13px; -unity-font-style: bold; }
+.casino .shell-currency-plus {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    border-width: 1px;
+    border-color: var(--line);
+    border-radius: 8px;
+    color: var(--gold-light);
+}
+.casino .shell-currency-plus:hover, .casino .shell-avatar-button:hover, .casino .shell-avatar-button.shell-avatar-open {
+    border-color: var(--gold);
+    background-color: var(--raised);
+}
+.casino .shell-avatar-button { max-width: 216px; padding-left: 4px; }
+.shell-avatar { width: 28px; height: 28px; margin-right: 8px; }
+.shell-avatar-caret { flex-shrink: 0; color: var(--gold); margin-left: 8px; }
+.shell-truncate { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.shell-dropdown-overlay, .global-overlay, .lounge-atmosphere {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+}
+.shell-dropdown {
+    position: absolute;
+    top: 56px;
+    right: 24px;
+    width: 248px;
+    max-width: 92%;
+    padding: 8px;
+    border-width: 1px;
+    border-color: var(--overlay-line);
+    border-radius: 12px;
+    background-color: var(--panel);
+}
+.casino .shell-avatar-preview {
+    flex-direction: row;
+    align-items: center;
+    height: 72px;
+    flex-shrink: 0;
+    padding: 8px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: var(--line);
+    background-color: var(--panel-light);
+}
+.shell-preview-avatar { width: 48px; height: 48px; margin-right: 8px; }
+.shell-avatar-copy { flex-grow: 1; flex-shrink: 1; min-width: 0; align-items: flex-start; }
+.shell-preview-name { max-width: 100%; color: var(--gold-light); -unity-font-style: bold; }
+.shell-preview-details { max-width: 100%; color: var(--muted); font-size: 12px; margin-top: 8px; }
+.shell-dropdown-line { height: 1px; flex-shrink: 0; margin: 8px 0; background-color: var(--line); }
+.casino .shell-dropdown-item {
+    height: 40px;
+    flex-shrink: 0;
+    min-width: 0;
+    padding: 0 8px;
+    border-radius: 8px;
+    -unity-text-align: middle-left;
+}
+.casino .shell-avatar-preview:hover, .casino .shell-dropdown-item:hover { background-color: var(--raised); color: var(--gold-light); }
+.casino .shell-dropdown-exit, .casino .shell-dropdown-exit:hover { color: var(--negative); }
+.casino .shell-avatar-button:focus, .casino .shell-avatar-preview:focus, .casino .shell-dropdown-item:focus,
+.casino .shell-currency-plus:focus, .casino .global-overlay-tab:focus, .casino .global-overlay-close:focus,
+.casino .global-overlay-turn:focus, .casino .shell-gold-button:focus, .casino .shell-outline-button:focus,
+.casino .lounge-quit:focus { border-width: 1px; border-color: var(--gold-light); }
+.casino .shell-avatar-preview:disabled, .casino .shell-dropdown-item:disabled,
+.global-overlay .unity-button:disabled { color: var(--disabled); opacity: 1; }
+
+/* Global pages share their own scrolling panel above the two scene roots. */
+.casino.global-overlay { justify-content: center; align-items: center; background-color: var(--overlay); }
+.global-overlay-panel {
+    width: 92%;
+    max-width: 1180px;
+    height: 88%;
+    max-height: 780px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: var(--overlay-line);
+    background-color: var(--panel);
+    overflow: hidden;
+}
+.global-overlay-header {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 8px 16px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--line);
+}
+.global-overlay-tabs {
+    flex-direction: row;
+    flex-wrap: wrap;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    align-items: center;
+}
+.casino .global-overlay-tab, .casino .global-overlay-close {
+    height: 40px;
+    flex-shrink: 0;
+    padding: 0 8px;
+    border-width: 1px;
+    border-color: transparent;
+    border-radius: 8px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+.casino .global-overlay-tab { margin-right: 8px; }
+.casino .global-overlay-close { border-color: var(--line); color: var(--gold-light); }
+.casino .global-overlay-tab:hover, .casino .global-overlay-close:hover { color: var(--gold-light); background-color: var(--raised); }
+.casino .global-overlay-tab.global-overlay-selected { color: var(--gold-light); background-color: var(--panel-light); border-color: var(--gold); }
+.casino .global-overlay-turn {
+    height: 36px;
+    flex-shrink: 0;
+    margin: 8px 16px 0;
+    padding: 0 8px;
+    border-width: 1px;
+    border-color: var(--gold);
+    border-radius: 8px;
+    color: var(--base);
+    background-color: var(--gold);
+    -unity-font-style: bold;
+}
+.casino .global-overlay-turn:hover { background-color: var(--gold-light); }
+.global-overlay-scroll { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.global-overlay-page { padding: 16px 24px 24px; flex-shrink: 0; min-width: 0; }
+.casino .global-overlay-page { background-color: var(--panel); }
+.global-overlay .unity-scroll-view__content-container { min-width: 0; }
+.global-overlay .party-profile-fields { flex-basis: 0; }
+.shell-confirmation-panel {
+    width: 88%;
+    max-width: 480px;
+    padding: 24px;
+    border-width: 1px;
+    border-color: var(--overlay-line);
+    border-radius: 14px;
+    background-color: var(--panel);
+}
+.shell-confirmation-message { white-space: normal; color: var(--ink); margin-bottom: 16px; }
+.shell-confirmation-actions { flex-direction: row; justify-content: flex-end; flex-wrap: wrap; }
+.shell-confirmation-actions > .unity-button { min-height: 40px; padding: 0 16px; margin-left: 8px; }
+
+/* Main menu */
+.lounge { flex-grow: 1; align-items: center; justify-content: center; background-color: var(--base); overflow: hidden; }
+.lounge-atmosphere { color: var(--gold); }
+.lounge-layout { width: 88%; max-width: 1120px; flex-direction: row; align-items: stretch; }
+.lounge-brand {
+    flex-basis: 0;
+    flex-grow: 38;
+    min-width: 0;
+    margin-right: 28px;
+    align-items: flex-start;
+    justify-content: center;
+}
+.lounge-rule { width: 72px; height: 1px; background-color: var(--gold); margin-bottom: 16px; }
+.lounge-kicker { max-width: 100%; color: var(--gold); font-size: 14px; letter-spacing: 4px; }
+.lounge-title { max-width: 100%; color: var(--ink); font-size: 64px; -unity-font-style: bold; margin: 8px 0; }
+.lounge-version, .lounge-career {
+    max-width: 100%;
+    padding: 4px 8px;
+    border-width: 1px;
+    border-color: var(--line);
+    border-radius: 999px;
+    background-color: var(--panel);
+    color: var(--gold-light);
+    font-size: 12px;
+}
+.lounge-subtitle { margin: 16px 0 24px; font-size: 16px; color: var(--muted); white-space: normal; }
+.lounge-career { color: var(--muted); padding: 8px 16px; }
+.lounge-entrances { flex-direction: row; align-items: stretch; flex-grow: 62; flex-basis: 0; min-width: 0; }
+.lounge-entry {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    min-height: 360px;
+    padding: 24px;
+    border-width: 1px;
+    border-color: var(--line);
+    border-radius: 12px;
+    background-color: var(--panel);
+    transition-property: translate, background-color, border-color;
+    transition-duration: 160ms;
+}
+.lounge-entry-solo { margin-right: 20px; }
+.lounge-entry:hover { border-color: var(--gold); background-color: var(--panel-light); translate: 0 -4px; }
+.shell-compact-motion .lounge-entry { transition-duration: 0ms; }
+.shell-compact-motion .lounge-entry:hover { translate: 0 0; }
+.lounge-badge {
+    width: 88px;
+    height: 88px;
+    flex-shrink: 0;
+    color: var(--gold);
+    --lounge-badge-base: var(--panel-light);
+    --lounge-badge-highlight: var(--gold-light);
+}
+.lounge-entry-title { margin: 16px 0; color: var(--ink); font-size: 28px; -unity-font-style: bold; }
+.lounge-entry-fact {
+    align-self: flex-start;
+    max-width: 100%;
+    margin-bottom: 8px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    border-width: 1px;
+    border-color: var(--line);
+    color: var(--muted);
+    background-color: var(--base);
+    font-size: 13px;
+}
+.lounge-resume { color: var(--positive); border-color: var(--positive); }
+.casino .shell-gold-button, .casino .shell-outline-button {
+    border-width: 1px;
+    border-color: var(--gold);
+    border-radius: 8px;
+    -unity-font-style: bold;
+}
+.casino .shell-gold-button { color: var(--base); background-color: var(--gold); }
+.casino .shell-gold-button:hover { background-color: var(--gold-light); }
+.casino .shell-outline-button { color: var(--gold-light); background-color: var(--panel); }
+.casino .shell-outline-button:hover { background-color: var(--raised); }
+.casino .lounge-enter { height: 48px; flex-shrink: 0; margin-top: auto; align-self: stretch; }
+.casino .lounge-quit {
+    position: absolute;
+    right: 24px;
+    bottom: 20px;
+    height: 40px;
+    padding: 0 16px;
+    border-width: 1px;
+    border-color: transparent;
+    border-radius: 8px;
+    color: var(--muted);
+}
+.casino .lounge-quit:hover { color: var(--gold-light); border-color: var(--line); background-color: var(--panel); }
+.party-compact .lounge-title { font-size: 48px; }
+.party-compact .lounge-entry { padding: 16px; }
+.party-compact .lounge-brand { margin-right: 16px; }
+.party-compact .lounge-entry-solo { margin-right: 16px; }
+.party-phone .lounge-layout { flex-direction: column; }
+.party-phone .lounge-brand { margin: 0 0 16px; flex-basis: auto; flex-grow: 0; }
+.party-phone .lounge-rule, .party-phone .lounge-subtitle, .party-phone .lounge-career { display: none; }
+.party-phone .lounge-entrances { flex-basis: auto; }
+.party-phone .lounge-entry { min-height: 256px; }
+.party-phone .lounge-entry-title { font-size: 22px; }
+
+/* Reused page controls in the dark-gold shell */
+.global-overlay .party-panel, .global-overlay .settings-panel, .global-overlay .collection-preview-panel,
+.global-overlay .shop-panel, .global-overlay .honor-card, .global-overlay .treasure-showcase,
+.global-overlay .treasure-control-panel, .global-overlay .treasure-results-panel, .global-overlay .treasure-odds-panel {
+    background-color: var(--panel-light);
+    border-color: var(--line);
+    border-radius: 12px;
+}
+.global-overlay .party-section-title, .global-overlay .party-message { color: var(--gold-light); }
+.global-overlay .party-message { background-color: var(--panel-light); border-radius: 8px; }
+.global-overlay .party-button, .global-overlay .button-secondary, .global-overlay .floor-tab,
+.global-overlay .settings-profile-banner, .global-overlay .shop-method, .global-overlay .treasure-theme-card {
+    background-color: var(--panel-light);
+    border-color: var(--line);
+    border-radius: 8px;
+    color: var(--ink);
+}
+.global-overlay .party-button:hover, .global-overlay .button-secondary:hover, .global-overlay .floor-tab:hover,
+.global-overlay .settings-profile-banner:hover, .global-overlay .shop-method:hover, .global-overlay .treasure-theme-card:hover {
+    background-color: var(--raised);
+    border-color: var(--gold);
+}
+.global-overlay .party-primary, .global-overlay .button-primary {
+    background-color: var(--gold);
+    border-color: var(--gold);
+    border-radius: 8px;
+    color: var(--base);
+}
+.global-overlay .party-primary:hover, .global-overlay .button-primary:hover { background-color: var(--gold-light); }
+.global-overlay .choice-selected, .global-overlay .party-picked { border-color: var(--gold); color: var(--gold-light); }
+.global-overlay .party-field .unity-base-field__input {
+    background-color: var(--base);
+    border-color: var(--line);
+    border-radius: 8px;
+    color: var(--ink);
+    --unity-cursor-color: var(--gold-light);
+    --unity-selection-color: var(--overlay-line);
+}
+.global-overlay .party-field .unity-text-element { color: var(--ink); }
+.global-overlay .party-field .unity-base-field__input:focus { border-color: var(--gold-light); }
+.global-overlay .party-field .unity-toggle__input { background-color: transparent; border-width: 0; }
+.global-overlay .cosmetic-card, .global-overlay .cosmetic-rarity-badge, .global-overlay .treasure-prize-card {
+    background-color: var(--panel-light);
+    border-color: var(--line);
+}
+.global-overlay .cosmetic-card { border-radius: 12px; }
+.global-overlay .cosmetic-rarity-badge { color: var(--muted); border-radius: 999px; }
+.global-overlay .rarity-rare { border-color: var(--rarity-rare); }
+.global-overlay .rarity-epic { border-color: var(--rarity-epic); }
+.global-overlay .rarity-legendary { border-color: var(--rarity-legendary); }
+.global-overlay .cosmetic-rarity-badge.rarity-rare { color: var(--rarity-rare); }
+.global-overlay .cosmetic-rarity-badge.rarity-epic { color: var(--rarity-epic); }
+.global-overlay .cosmetic-rarity-badge.rarity-legendary { color: var(--rarity-legendary); }
+.global-overlay .cosmetic-status-equipped, .global-overlay .treasure-prize-new { color: var(--positive); }
+.global-overlay .cosmetic-status-locked { color: var(--disabled); }
+
+.global-overlay .party-row > .unity-label,
+.global-overlay .collection-summary-bar > .unity-label,
+.global-overlay .treasure-pity-header > .unity-label,
+.global-overlay .treasure-results-header > .unity-label,
+.global-overlay .honor-card-badges > .unity-label,
+.party-lan-actions > .unity-label,
+.party-list-item > .unity-label,
+.exchange-balances-row .unity-label {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.global-overlay .collection-preview-stage,
+.global-overlay .collection-summary-bar,
+.global-overlay .cosmetic-thumb-host,
+.global-overlay .treasure-preview-stage,
+.global-overlay .shop-checkout,
+.global-overlay .shop-receipt,
+.global-overlay .shop-pack,
+.global-overlay .about-panel {
+    background-color: var(--panel-light);
+    border-color: var(--line);
 }

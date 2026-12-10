@@ -85,6 +85,15 @@ namespace Casino
         private readonly VisualElement root;
         private readonly CasinoController controller;
         private readonly Action returnToMenu;
+        private readonly Action<GlobalPage> showGlobalPage;
+        private readonly Action<StoreTab, string> showStore;
+        private readonly bool embedded;
+        private CasinoTopBar topBar;
+        private CasinoView browseView;
+        private ScrollView browseRoot;
+        private Action returnFromBrowse;
+        private CasinoPage? browseOrigin;
+        private CasinoTable browseTable;
         private readonly Texture2D heroArt;
         private readonly Texture2D covers;
         private readonly Texture2D heroShade;
@@ -92,28 +101,9 @@ namespace Casino
 
         // Persistent root shell (never cleared via root.Clear())
         private bool shellMounted;
-        private VisualElement soloHeaderInner;
-        private VisualElement publicHeaderInner;
-        private Label publicHeaderTitle;
-        private Button publicHeaderBackBtn;
-        private bool publicMode;
-        private string publicTitle = string.Empty;
-        private string publicBackLabel = "返回主菜单";
-        private Action publicBackAction;
-        private CasinoPage soloReturnPage = CasinoPage.Lobby;
+        private bool subscribed;
         private ScrollView scroll;
         private VisualElement pageHost;
-        private Label walletBalanceLabel;
-        private Label jincanBalanceLabel;
-        private Label publicJincanBalanceLabel;
-        private CasinoAvatar topBarAvatar;
-        private Label topBarNickname;
-        private Button avatarCapsuleBtn;
-        private VisualElement avatarDropdownOverlay;
-        private CasinoAvatar dropdownAvatar;
-        private Label dropdownNickname;
-        private Label dropdownMeta;
-        private bool avatarDropdownOpen;
         private VisualElement exchangeModalOverlay;
         private Label exchangeJincanBalanceLabel;
         private Label exchangeQmBalanceLabel;
@@ -213,44 +203,134 @@ namespace Casino
         }
 
         internal CasinoView(VisualElement root, CasinoController controller, Action returnToMenu,
-            Func<AchievementTracker> partyHonors, CasinoIdentityBridge identity)
+            Func<AchievementTracker> partyHonors, CasinoIdentityBridge identity,
+            Action<GlobalPage> showGlobalPage = null, Action<StoreTab, string> showStore = null, bool embedded = false, bool renderLobbyArt = true)
         {
             this.root = root;
             this.controller = controller;
             this.returnToMenu = returnToMenu;
             this.partyHonors = partyHonors;
             this.identity = identity;
-            heroArt = Resources.Load<Texture2D>("Art/Lobby");
-            covers = Resources.Load<Texture2D>("Art/TableCovers");
-            if (heroArt != null)
-                heroShade = MakeHeroShade();
+            this.showGlobalPage = showGlobalPage;
+            this.showStore = showStore;
+            this.embedded = embedded;
+            if (renderLobbyArt)
+            {
+                heroArt = Resources.Load<Texture2D>("Art/Lobby");
+                covers = Resources.Load<Texture2D>("Art/TableCovers");
+                if (heroArt != null)
+                    heroShade = MakeHeroShade();
+            }
+            if (embedded)
+                pageHost = root;
 
             var styles = Resources.Load<StyleSheet>("Casino");
             if (styles != null)
                 root.styleSheets.Add(styles);
             root.AddToClassList("casino");
-            controller.Changed += Render;
-            controller.FloorChanged += UpdateLive;
-            controller.AnnouncementChanged += ShowAnnouncement;
-            controller.HonorToastChanged += RefreshHonorToast;
-            controller.AnimationFrame += RefreshAnimationFrame;
-            controller.AccountChanged += RefreshCurrencyDisplays;
-            controller.CosmeticsChanged += OnCosmeticsChanged;
-            if (this.identity != null)
-                this.identity.Changed += RefreshIdentityPresentation;
+            SubscribeToViewUpdates();
             root.RegisterCallback<GeometryChangedEvent>(ResizeLayout);
+            root.RegisterCallback<AttachToPanelEvent>(OnViewAttached);
+            root.RegisterCallback<DetachFromPanelEvent>(OnViewDetached);
         }
 
-        internal void SetPublicMode(bool standalone, string title, string backLabel, Action onBack)
+        private void SubscribeToViewUpdates()
         {
-            publicMode = standalone;
-            publicTitle = title ?? string.Empty;
-            publicBackLabel = string.IsNullOrWhiteSpace(backLabel) ? "返回主菜单" : backLabel;
-            publicBackAction = onBack ?? returnToMenu;
-            SetAvatarDropdownOpen(false);
-            if (shellMounted)
-                RefreshShellPresentation();
+            if (subscribed)
+                return;
+            subscribed = true;
+            controller.Changed += Render;
+            controller.FloorChanged += UpdateLive;
+            if (!embedded)
+            {
+                controller.AnnouncementChanged += ShowAnnouncement;
+                controller.HonorToastChanged += RefreshHonorToast;
+                controller.AnimationFrame += RefreshAnimationFrame;
+                controller.AccountChanged += RefreshCurrencyDisplays;
+            }
+            controller.CosmeticsChanged += OnCosmeticsChanged;
+            if (identity != null)
+                identity.Changed += RefreshIdentityPresentation;
         }
+
+        private void UnsubscribeFromViewUpdates()
+        {
+            if (!subscribed)
+                return;
+            subscribed = false;
+            controller.Changed -= Render;
+            controller.FloorChanged -= UpdateLive;
+            if (!embedded)
+            {
+                controller.AnnouncementChanged -= ShowAnnouncement;
+                controller.HonorToastChanged -= RefreshHonorToast;
+                controller.AnimationFrame -= RefreshAnimationFrame;
+                controller.AccountChanged -= RefreshCurrencyDisplays;
+            }
+            controller.CosmeticsChanged -= OnCosmeticsChanged;
+            if (identity != null)
+                identity.Changed -= RefreshIdentityPresentation;
+        }
+
+        private void OnViewAttached(AttachToPanelEvent evt)
+        {
+            if (evt.target == root)
+                SubscribeToViewUpdates();
+        }
+
+        private void OnViewDetached(DetachFromPanelEvent evt)
+        {
+            if (evt.target != root)
+                return;
+            UnsubscribeFromViewUpdates();
+            CancelTreasureRevealTimers();
+        }
+
+        internal void SetEmbeddedPage(CasinoPage? page)
+        {
+            if (page == mountedPage)
+                return;
+
+            if (mountedPage == CasinoPage.Collection)
+                controller.StopBgmPreview(notify: false);
+
+            if (page.HasValue)
+            {
+                lastPage = page.Value;
+                MountPage(page.Value);
+            }
+            else
+            {
+                ResetMountedReferences();
+                mountedPage = null;
+                pageHost.Clear();
+            }
+        }
+
+        internal bool DismissConfirmation()
+        {
+            if (exchangeModalOpen)
+            {
+                CloseExchangeModal();
+                return true;
+            }
+            if (confirmResetHonors)
+            {
+                confirmResetHonors = false;
+                RebuildHonorsResetControls();
+                return true;
+            }
+            if (confirmClearRecords)
+            {
+                confirmClearRecords = false;
+                RefreshRecords();
+                return true;
+            }
+            return false;
+        }
+
+        internal bool DismissAvatarDropdown() => topBar?.DismissDropdown() == true;
+
 
         private void ResizeLayout(GeometryChangedEvent evt)
         {
@@ -261,16 +341,12 @@ namespace Casino
 
         public void Dispose()
         {
-            controller.Changed -= Render;
-            controller.FloorChanged -= UpdateLive;
-            controller.AnnouncementChanged -= ShowAnnouncement;
-            controller.HonorToastChanged -= RefreshHonorToast;
-            controller.AnimationFrame -= RefreshAnimationFrame;
-            controller.AccountChanged -= RefreshCurrencyDisplays;
-            controller.CosmeticsChanged -= OnCosmeticsChanged;
-            if (identity != null)
-                identity.Changed -= RefreshIdentityPresentation;
+            UnsubscribeFromViewUpdates();
             root.UnregisterCallback<GeometryChangedEvent>(ResizeLayout);
+            root.UnregisterCallback<AttachToPanelEvent>(OnViewAttached);
+            root.UnregisterCallback<DetachFromPanelEvent>(OnViewDetached);
+            CancelTreasureRevealTimers();
+            browseView?.Dispose();
             root.Clear();
             ReleaseTexture(heroShade);
             ReleaseTexture(wheelArt);
@@ -298,9 +374,17 @@ namespace Casino
 
         public void Render()
         {
-            EnsureShellMounted();
+            if (embedded)
+            {
+                if (mountedPage.HasValue)
+                    RefreshCurrentPage();
+                return;
+            }
 
+            EnsureShellMounted();
             CasinoPage current = controller.ActivePage;
+            if (browseOrigin.HasValue && (browseOrigin != current || browseTable != controller.SeatedTable))
+                CloseSoloBrowse();
             if (IsTablePage(current) && controller.SeatedTable == null)
                 return;
             bool pageChanged = mountedPage != current;
@@ -352,52 +436,25 @@ namespace Casino
             scroll.Add(shellBody);
             root.Add(scroll);
             root.Add(BuildHonorToastOverlay());
-            root.Add(BuildAvatarDropdownOverlay());
+            root.Add(topBar.Dropdown);
             root.Add(BuildExchangeModalOverlay());
-            RefreshShellPresentation();
             RefreshIdentityPresentation();
             RefreshCurrencyDisplays();
         }
 
-        private void RefreshShellPresentation()
-        {
-            if (soloHeaderInner != null)
-                soloHeaderInner.style.display = publicMode ? DisplayStyle.None : DisplayStyle.Flex;
-            if (publicHeaderInner != null)
-                publicHeaderInner.style.display = publicMode ? DisplayStyle.Flex : DisplayStyle.None;
-            if (publicHeaderTitle != null)
-                publicHeaderTitle.text = publicTitle;
-            if (publicHeaderBackBtn != null)
-                publicHeaderBackBtn.text = publicBackLabel;
-            if (announcement != null)
-                announcement.style.display = publicMode ? DisplayStyle.None : DisplayStyle.Flex;
-            if (publicMode)
-                SetAvatarDropdownOpen(false);
-        }
-
         private void RefreshHeader()
         {
-            RefreshShellPresentation();
             RefreshCurrencyDisplays();
-
-            bool onTable = IsTablePage(lastPage);
+            CasinoPage selected = browseOrigin.HasValue ? browseView.lastPage : lastPage;
+            bool onTable = IsTablePage(selected);
             foreach (var kv in navButtons)
-            {
-                bool active = kv.Key == lastPage || (kv.Key == CasinoPage.Floor && onTable);
-                kv.Value.EnableInClassList("selected", active);
-            }
-            RefreshIdentityHeader();
+                kv.Value.EnableInClassList("selected", kv.Key == selected || (kv.Key == CasinoPage.Floor && onTable));
+            topBar?.RefreshIdentity();
         }
 
         private void RefreshCurrencyDisplays()
         {
-            if (walletBalanceLabel != null)
-                walletBalanceLabel.text = Amount(controller.Balance);
-            string jincanText = Amount(controller.JincanBalance);
-            if (jincanBalanceLabel != null)
-                jincanBalanceLabel.text = jincanText;
-            if (publicJincanBalanceLabel != null)
-                publicJincanBalanceLabel.text = jincanText;
+            topBar?.RefreshBalances();
             if (exchangeModalOpen)
                 RefreshExchangeModalPreview();
         }
@@ -405,125 +462,108 @@ namespace Casino
         private void OnCosmeticsChanged()
         {
             ApplyStageThemeClass(tableStageElement);
-            RefreshIdentityHeader();
+            topBar?.RefreshIdentity();
             if (mountedPage == CasinoPage.Collection)
                 RefreshCollection();
             else if (mountedPage == CasinoPage.Store)
                 RefreshStore();
             else if (mountedPage == CasinoPage.Settings)
                 RefreshSettings();
+            else if (mountedPage == CasinoPage.Holdem)
+                RefreshHoldemStage();
         }
 
         private void NavigateToStoreTabFromView(StoreTab tab, string feedback = null)
         {
-            SetAvatarDropdownOpen(false);
+            DismissAvatarDropdown();
             CloseExchangeModal();
-            if (publicMode)
-            {
-                publicTitle = "雅局商店";
-                RefreshShellPresentation();
-            }
-            controller.OpenStoreTab(tab, feedback);
+            if (showStore != null)
+                showStore(tab, feedback);
+            else
+                controller.OpenStoreTab(tab, feedback);
         }
 
         private void RefreshIdentityPresentation()
         {
-            RefreshIdentityHeader();
+            topBar?.RefreshIdentity();
             if (mountedPage == CasinoPage.Settings)
                 RefreshSettings();
             else if (mountedPage == CasinoPage.Holdem)
                 RefreshHoldemStage();
         }
 
-        private void RefreshIdentityHeader()
+        private (string Nickname, int Emblem, int Frame, Texture2D CustomTex, int Slot, string Title) GetActiveIdentity() =>
+            CasinoTopBar.ReadIdentity(controller, identity);
+
+        private void OpenProfileFromCurrentContext() => showGlobalPage?.Invoke(GlobalPage.Profile);
+
+        private void OpenUtilityPage(GlobalPage page)
         {
-            (string nickname, int emblem, int frame, Texture2D customTex, int slotNum, string title) = GetActiveIdentity();
-            topBarAvatar?.SetArt(emblem, frame, customTex);
-            if (topBarNickname != null)
-                topBarNickname.text = nickname;
-            dropdownAvatar?.SetArt(emblem, frame, customTex);
-            if (dropdownNickname != null)
-                dropdownNickname.text = nickname;
-            if (dropdownMeta != null)
-                dropdownMeta.text = string.IsNullOrEmpty(title) ? $"档案 {slotNum}" : $"档案 {slotNum} · {title}";
+            if (showGlobalPage != null)
+                showGlobalPage(page);
+            else if (page != GlobalPage.Profile)
+                controller.Navigate(ToCasinoPage(page));
         }
 
-        private (string Nickname, int Emblem, int Frame, Texture2D CustomTex, int Slot, string Title) GetActiveIdentity()
+        internal static CasinoPage ToCasinoPage(GlobalPage page) => page switch
         {
-            PartyProfile active = identity?.GetActiveProfile?.Invoke();
-            int slotNum = identity?.GetActiveSlot?.Invoke() ?? controller.DefaultProfileSlot;
-            if (active == null)
-                return ("雅局玩家 " + slotNum, (slotNum - 1) % CasinoAvatar.Names.Length, 0, null, slotNum, null);
-            Texture2D tex = active.CustomAvatar ? identity?.GetActiveAvatarTexture?.Invoke() : null;
-            string title = identity?.GetActiveTitle?.Invoke();
-            return (string.IsNullOrWhiteSpace(active.Nickname) ? "雅局玩家 " + slotNum : active.Nickname,
-                active.Avatar, active.Frame, tex, slotNum, title);
-        }
+            GlobalPage.Shop => CasinoPage.Store,
+            GlobalPage.Collection => CasinoPage.Collection,
+            GlobalPage.Honors => CasinoPage.Achievements,
+            GlobalPage.Settings => CasinoPage.Settings,
+            _ => throw new ArgumentOutOfRangeException(nameof(page))
+        };
 
-        private void SetAvatarDropdownOpen(bool open)
+        private void ShowSoloPage(CasinoPage page)
         {
-            avatarDropdownOpen = open && !publicMode;
-            if (avatarDropdownOverlay != null)
-                avatarDropdownOverlay.style.display = avatarDropdownOpen ? DisplayStyle.Flex : DisplayStyle.None;
-            avatarCapsuleBtn?.EnableInClassList("avatar-capsule-open", avatarDropdownOpen);
-        }
-
-        private void OpenSoloSubpage(CasinoPage page)
-        {
-            SetAvatarDropdownOpen(false);
-            if (page == CasinoPage.Settings && controller.ActivePage != CasinoPage.Settings)
-                soloReturnPage = IsTablePage(controller.ActivePage) ? CasinoPage.Floor : controller.ActivePage;
-            controller.Navigate(page);
-        }
-
-        private void OpenProfileFromCurrentContext()
-        {
-            SetAvatarDropdownOpen(false);
-            if (identity?.OpenProfileEditor == null)
-                return;
-            if (publicMode)
+            DismissAvatarDropdown();
+            CloseExchangeModal();
+            if (controller.SeatedTable == null && controller.RequestedTable == null)
             {
-                CasinoPage originPage = controller.ActivePage;
-                string originTitle = publicTitle;
-                string originBackLabel = publicBackLabel;
-                Action originBackAction = publicBackAction;
-                identity.OpenProfileEditor(() =>
-                {
-                    SetPublicMode(true, originTitle, originBackLabel, originBackAction);
-                    root.style.display = DisplayStyle.Flex;
-                    if (root.parent != null && root.parent.childCount >= 2)
-                        root.parent[1].style.display = DisplayStyle.None;
-                    controller.Navigate(originPage);
-                    Render();
-                }, "返回" + (string.IsNullOrWhiteSpace(originTitle) ? "上一页" : originTitle));
+                CloseSoloBrowse();
+                controller.Navigate(page);
                 return;
             }
 
-            CasinoPage returnTarget = IsTablePage(controller.ActivePage) ? CasinoPage.Floor : controller.ActivePage;
-            identity.OpenProfileEditor(() =>
+            if (page == CasinoPage.Floor)
             {
-                controller.SetSoloPresentation(true);
-                SetPublicMode(false, null, null, null);
-                root.style.display = DisplayStyle.Flex;
-                if (root.parent != null && root.parent.childCount >= 2)
-                    root.parent[1].style.display = DisplayStyle.None;
-                controller.Navigate(returnTarget);
-                Render();
-            }, "返回" + SoloPageLabel(returnTarget));
+                CloseSoloBrowse();
+                return;
+            }
+
+            // Keep the seated table and its visual tree mounted while browsing.
+            if (browseView == null)
+            {
+                browseRoot = new ScrollView(ScrollViewMode.Vertical);
+                browseRoot.AddToClassList("main-scroll");
+                var browseBody = Box("page");
+                browseRoot.Add(browseBody);
+                browseView = new CasinoView(browseBody, controller, null, partyHonors, identity, showGlobalPage, showStore, embedded: true)
+                {
+                    returnFromBrowse = CloseSoloBrowse
+                };
+                root.Insert(root.IndexOf(scroll) + 1, browseRoot);
+            }
+            browseOrigin = controller.ActivePage;
+            browseTable = controller.SeatedTable;
+            browseView.SetEmbeddedPage(page);
+            browseRoot.style.display = DisplayStyle.Flex;
+            scroll.style.display = DisplayStyle.None;
+            browseRoot.scrollOffset = Vector2.zero;
+            RefreshHeader();
         }
 
-        private static string SoloPageLabel(CasinoPage page) => page switch
+        internal void CloseSoloBrowse()
         {
-            CasinoPage.Lobby => "大厅",
-            CasinoPage.Floor => "赌场",
-            CasinoPage.Store => "商店",
-            CasinoPage.Collection => "收藏室",
-            CasinoPage.Achievements => "成就馆",
-            CasinoPage.Focus => "专注",
-            CasinoPage.Records => "对局记录",
-            CasinoPage.Settings => "设置",
-            _ => "单人模式"
-        };
+            if (!browseOrigin.HasValue)
+                return;
+            browseOrigin = null;
+            browseTable = null;
+            browseView.SetEmbeddedPage(null);
+            browseRoot.style.display = DisplayStyle.None;
+            scroll.style.display = DisplayStyle.Flex;
+            RefreshHeader();
+        }
 
         private void MountPage(CasinoPage page)
         {
@@ -531,6 +571,12 @@ namespace Casino
             mountedPage = page;
             mountedTable = IsTablePage(page) ? controller.SeatedTable : null;
             pageHost.Clear();
+            if (returnFromBrowse != null)
+            {
+                var heading = Box("floor-table-links");
+                heading.Add(Btn("‹ 返回赌场", returnFromBrowse, "back-button", "solo-browse-return"));
+                pageHost.Add(heading);
+            }
 
             switch (page)
             {
@@ -677,121 +723,13 @@ namespace Casino
 
         private VisualElement BuildHeader()
         {
-            var header = Box("header");
-
-            // 1. Solo mode top bar (slimmed to 5 primary nav items + wallet + avatar capsule dropdown)
-            soloHeaderInner = Box("header-inner");
-            header.Add(soloHeaderInner);
-
-            var brand = Btn(string.Empty, () =>
-            {
-                SetAvatarDropdownOpen(false);
-                controller.Navigate(CasinoPage.Lobby);
-            }, "brand");
-            brand.tooltip = "返回大厅";
-            var seal = Box("brand-seal");
-            seal.Add(Txt("M", "brand-mark"));
-            var wordmark = Box("brand-wordmark");
-            wordmark.Add(Txt("澳门雅局", "brand-name"));
-            wordmark.Add(Txt("MACAU TABLE CLUB", "brand-caption"));
-            brand.Add(seal);
-            brand.Add(wordmark);
-            soloHeaderInner.Add(brand);
-
             var nav = Box("main-nav");
-            navButtons.Clear();
             AddNav(nav, "大厅", CasinoPage.Lobby, "nav-lobby");
             AddNav(nav, "赌场", CasinoPage.Floor, "nav-floor");
-            AddNav(nav, "商店", CasinoPage.Store, "nav-store");
-            AddNav(nav, "收藏室", CasinoPage.Collection, "nav-collection");
-            AddNav(nav, "成就", CasinoPage.Achievements, "nav-achievements");
-            soloHeaderInner.Add(nav);
-
-            var rightGroup = Box("header-right");
-
-            // 1) JinCan permanent currency capsule
-            var jincanCapsule = Box("wallet currency-capsule currency-jincan");
-            jincanCapsule.name = "jincan-capsule";
-            jincanCapsule.Add(Txt("✦", "wallet-icon currency-jincan-icon"));
-            var jincanBody = Box("wallet-body");
-            jincanBody.Add(Txt("金灿", "wallet-caption"));
-            jincanBalanceLabel = Txt(Amount(controller.JincanBalance), "wallet-amount currency-jincan-amount");
-            jincanBalanceLabel.name = "jincan-balance";
-            jincanBody.Add(jincanBalanceLabel);
-            jincanCapsule.Add(jincanBody);
-            var jincanPlus = Btn("+", () => NavigateToStoreTabFromView(StoreTab.Recharge), "currency-plus-btn currency-plus-jincan", "jincan-plus");
-            jincanPlus.tooltip = "前往商店充值金灿";
-            jincanCapsule.Add(jincanPlus);
-            rightGroup.Add(jincanCapsule);
-
-            // 2) QM Coins session currency capsule
-            var wallet = Box("wallet currency-capsule currency-qm");
-            wallet.name = "qm-capsule";
-            wallet.Add(Txt("◈", "wallet-icon"));
-            var walletBody = Box("wallet-body");
-            walletBody.Add(Txt("QM 币", "wallet-caption"));
-            walletBalanceLabel = Txt(Amount(controller.Balance), "wallet-amount");
-            walletBalanceLabel.name = "chip-balance";
-            walletBody.Add(walletBalanceLabel);
-            wallet.Add(walletBody);
-            var qmPlus = Btn("+", OpenExchangeModal, "currency-plus-btn currency-plus-qm", "qm-plus");
-            qmPlus.tooltip = "使用金灿快捷兑换 QM 币（1 金灿 = 10 QM 币）";
-            wallet.Add(qmPlus);
-            rightGroup.Add(wallet);
-
-            avatarCapsuleBtn = Btn(string.Empty, () => SetAvatarDropdownOpen(!avatarDropdownOpen), "avatar-capsule", "nav-avatar-capsule");
-            avatarCapsuleBtn.tooltip = "玩家菜单与更多功能";
-            topBarAvatar = new CasinoAvatar(0, 0);
-            topBarAvatar.AddToClassList("avatar-capsule-emblem");
-            avatarCapsuleBtn.Add(topBarAvatar);
-            topBarNickname = Txt("雅局玩家", "avatar-capsule-name");
-            topBarNickname.name = "nav-avatar-name";
-            avatarCapsuleBtn.Add(topBarNickname);
-            avatarCapsuleBtn.Add(Txt("▾", "avatar-capsule-caret"));
-            rightGroup.Add(avatarCapsuleBtn);
-
-            soloHeaderInner.Add(rightGroup);
-
-            // 2. Unified top-level public page bar (when entered from Main Menu, no solo nav bar)
-            publicHeaderInner = Box("header-inner public-header-inner");
-            publicHeaderInner.style.display = DisplayStyle.None;
-            var publicLeft = Box("public-header-left");
-            var publicSeal = Box("brand-seal");
-            publicSeal.Add(Txt("M", "brand-mark"));
-            publicLeft.Add(publicSeal);
-            var publicCopy = Box("brand-wordmark");
-            publicHeaderTitle = Txt(string.Empty, "public-header-title");
-            publicHeaderTitle.name = "public-header-title";
-            publicCopy.Add(publicHeaderTitle);
-            publicCopy.Add(Txt("MACAU TABLE CLUB", "brand-caption"));
-            publicLeft.Add(publicCopy);
-            publicHeaderInner.Add(publicLeft);
-
-            var publicRight = Box("header-right");
-            var publicJincan = Box("wallet currency-capsule currency-jincan");
-            publicJincan.Add(Txt("✦", "wallet-icon currency-jincan-icon"));
-            var publicJincanBody = Box("wallet-body");
-            publicJincanBody.Add(Txt("金灿", "wallet-caption"));
-            publicJincanBalanceLabel = Txt(Amount(controller.JincanBalance), "wallet-amount currency-jincan-amount");
-            publicJincanBalanceLabel.name = "public-jincan-balance";
-            publicJincanBody.Add(publicJincanBalanceLabel);
-            publicJincan.Add(publicJincanBody);
-            var publicJincanPlus = Btn("+", () => NavigateToStoreTabFromView(StoreTab.Recharge),
-                "currency-plus-btn currency-plus-jincan", "public-jincan-plus");
-            publicJincanPlus.tooltip = "前往商店充值金灿";
-            publicJincan.Add(publicJincanPlus);
-            publicRight.Add(publicJincan);
-
-            publicHeaderBackBtn = Btn("返回主菜单", () =>
-            {
-                Action back = publicBackAction ?? returnToMenu;
-                back?.Invoke();
-            }, "button-secondary public-back-btn", "public-back");
-            publicRight.Add(publicHeaderBackBtn);
-            publicHeaderInner.Add(publicRight);
-            header.Add(publicHeaderInner);
-
-            return header;
+            AddNav(nav, "专注", CasinoPage.Focus, "nav-focus");
+            topBar = new CasinoTopBar(controller, identity, nav, OpenUtilityPage, () => NavigateToStoreTabFromView(StoreTab.Recharge),
+                OpenExchangeModal, returnToMenu, "返回主菜单");
+            return topBar.Element;
         }
 
         private VisualElement BuildExchangeModalOverlay()
@@ -897,7 +835,7 @@ namespace Casino
 
         internal void OpenExchangeModal()
         {
-            SetAvatarDropdownOpen(false);
+            DismissAvatarDropdown();
             exchangeModalOpen = true;
             if (exchangeDraftAmount <= 0)
                 exchangeDraftAmount = 10;
@@ -1015,61 +953,9 @@ namespace Casino
             exchangeFeedbackLabel.style.display = string.IsNullOrEmpty(message) ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
-        private VisualElement BuildAvatarDropdownOverlay()
-        {
-            avatarDropdownOverlay = Box("avatar-dropdown-overlay");
-            avatarDropdownOverlay.name = "avatar-dropdown-overlay";
-            avatarDropdownOverlay.style.display = DisplayStyle.None;
-            avatarDropdownOverlay.RegisterCallback<PointerDownEvent>(evt =>
-            {
-                if (evt.target == avatarDropdownOverlay)
-                    SetAvatarDropdownOpen(false);
-            });
-
-            var menu = Box("avatar-dropdown-menu");
-            menu.name = "avatar-dropdown-menu";
-
-            var header = Box("avatar-dropdown-header");
-            dropdownAvatar = new CasinoAvatar(0, 0);
-            dropdownAvatar.AddToClassList("avatar-dropdown-emblem");
-            header.Add(dropdownAvatar);
-            var copy = Box("avatar-dropdown-copy");
-            dropdownNickname = Txt("雅局玩家", "avatar-dropdown-name");
-            dropdownMeta = Txt("档案 1", "avatar-dropdown-meta");
-            copy.Add(dropdownNickname);
-            copy.Add(dropdownMeta);
-            header.Add(copy);
-            menu.Add(header);
-
-            menu.Add(Box("avatar-dropdown-divider"));
-            if (identity?.OpenProfileEditor != null)
-                menu.Add(Btn("个人名片", OpenProfileFromCurrentContext, "avatar-dropdown-item", "nav-profile"));
-            menu.Add(Btn("专注", () => OpenSoloSubpage(CasinoPage.Focus), "avatar-dropdown-item", "nav-focus"));
-            menu.Add(Btn("对局记录", () => OpenSoloSubpage(CasinoPage.Records), "avatar-dropdown-item", "nav-records"));
-            menu.Add(Btn("设置", () => OpenSoloSubpage(CasinoPage.Settings), "avatar-dropdown-item", "nav-settings"));
-
-            if (returnToMenu != null)
-            {
-                menu.Add(Box("avatar-dropdown-divider"));
-                menu.Add(Btn("返回主菜单", () =>
-                {
-                    SetAvatarDropdownOpen(false);
-                    returnToMenu();
-                }, "avatar-dropdown-item avatar-dropdown-exit", "nav-main-menu"));
-            }
-
-            avatarDropdownOverlay.Add(menu);
-            return avatarDropdownOverlay;
-        }
-
         private void AddNav(VisualElement nav, string text, CasinoPage page, string name)
         {
-            var button = Btn(text, () =>
-            {
-                SetAvatarDropdownOpen(false);
-                CloseExchangeModal();
-                controller.Navigate(page);
-            }, "nav-button", name);
+            var button = Btn(text, () => ShowSoloPage(page), "nav-button", name);
             navButtons[page] = button;
             nav.Add(button);
         }
@@ -1097,7 +983,16 @@ namespace Casino
             copy.Add(Txt("澳门桌游馆", "hero-title"));
             copy.Add(Txt("86 桌四区分厅实况运转 · 10 种澳门经典玩法 · 启动即赠 10,000 QM 币", "hero-subtitle"));
             lobbyHeroActions = Box("floor-actions hero-actions");
-            lobbyHeroActions.Add(Btn("快速进入赌场  ›", () => controller.Navigate(CasinoPage.Floor),
+            if (!embedded)
+                lobbyHeroActions.Add(Btn("对局记录", () => controller.Navigate(CasinoPage.Records),
+                    "button-secondary hero-button", "nav-records"));
+            lobbyHeroActions.Add(Btn("快速进入赌场  ›", () =>
+                {
+                    if (returnFromBrowse != null)
+                        returnFromBrowse();
+                    else
+                        controller.Navigate(CasinoPage.Floor);
+                },
                 "button-primary hero-button", "lobby-enter-floor"));
             lobbyHeroActions.Add(Btn($"快捷领礼金  +{controller.GiftCodeAmount}", () => controller.Redeem("777"),
                 "button-secondary hero-button hero-gift-quick", "lobby-quick-gift"));

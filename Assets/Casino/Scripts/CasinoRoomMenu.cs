@@ -43,7 +43,7 @@ namespace Casino
             {
                 ResetRoom();
                 ShowPage("lan-room", state.Phase == PartyPhase.Waiting ? "德州扑克 · 房间准备" : "德州扑克 · 局域网牌桌",
-                    host == null ? "离开房间" : "关闭房间", ConfirmLeave);
+                    null, null);
                 content.EnableInClassList("party-game-page", state.Phase != PartyPhase.Waiting);
                 roomInfo = Label(string.Empty, "party-muted party-wrap");
                 content.Add(roomInfo);
@@ -117,22 +117,20 @@ namespace Casino
             RefreshDetails();
             QueueTableEffects(previous, state);
             partyEffects?.BringToFront();
+            menuTopBar.Dropdown.BringToFront();
         }
 
         private void ConfirmLeave()
         {
             if (displayed == null || displayed.Phase == PartyPhase.Waiting || displayed.Phase == PartyPhase.Finished)
             {
-                OpenLobby();
+                ReturnFromLan();
                 return;
             }
 
-            var confirm = Box("party-row party-leave-confirm");
-            confirm.Add(Label(host == null ? "离开后，本场将自动托管弃牌。" : "关闭房间将结束所有玩家的本场对局。", "party-wrap"));
-            confirm.Add(Button("确认离开", OpenLobby, "party-confirm-leave"));
-            confirm.Add(Button("继续游戏", confirm.RemoveFromHierarchy));
-            if (content.Q(className: "party-leave-confirm") == null)
-                content.Insert(1, confirm);
+            ShowLeaveConfirmation(host == null
+                ? "离开后，本场将自动托管弃牌。"
+                : "关闭房间将结束所有玩家的本场对局。");
         }
 
         private void RenderWaiting(PartySnapshot state)
@@ -514,7 +512,7 @@ namespace Casino
             if (clock != null && state.SecondsLeft >= 0 && state.Phase == PartyPhase.Playing && state.Turn >= 0 && state.Seats[state.Turn].Profile != null)
             {
                 string name = state.Turn == state.Me ? "轮到你行动" : "轮到 " + state.Seats[state.Turn].Profile.Nickname;
-                int remaining = (int)Math.Ceiling(Math.Clamp(state.SecondsLeft - (now - client.SnapshotAt), 0, state.Settings.TurnSeconds));
+                int remaining = TurnSecondsRemaining(state);
                 string updated = name + " · " + remaining + " 秒";
                 if (clock.text != updated)
                     clock.text = updated;
@@ -613,7 +611,7 @@ namespace Casino
             var card = Box("party-name-card");
             var header = Box("party-row party-card-heading");
             header.Add(Label("雅客名片卡", "party-section-title"));
-            header.Add(Button("关闭", CloseDetails, "party-card-close"));
+            header.Add(Button("关闭", () => CloseDetails(), "party-card-close"));
             card.Add(header);
             var identity = Box("party-row party-name-card-identity");
             identity.Add(Avatar(seat.Profile));
@@ -658,12 +656,15 @@ namespace Casino
                 card.Add(props);
             }
             playerDetails.Add(card);
+        }
 
-            void CloseDetails()
-            {
-                inspectedSeat = -1;
-                playerDetails.style.display = DisplayStyle.None;
-            }
+        private bool CloseDetails()
+        {
+            if (inspectedSeat < 0 || playerDetails == null || playerDetails.style.display.value == DisplayStyle.None)
+                return false;
+            inspectedSeat = -1;
+            playerDetails.style.display = DisplayStyle.None;
+            return true;
         }
 
         private static VectorPlayingCard CardTile(int code, bool mini, string backSkinId = null)

@@ -12,7 +12,6 @@ namespace Casino
         public Func<PartyProfile> GetActiveProfile;
         public Func<Texture2D> GetActiveAvatarTexture;
         public Func<string> GetActiveTitle;
-        public Action<Action, string> OpenProfileEditor;
         public Func<int, bool> SetDefaultSlot;
         public Func<bool, bool> SetPublicStats;
         public event Action Changed;
@@ -22,25 +21,27 @@ namespace Casino
 
     internal sealed partial class CasinoMenu
     {
-        private void OpenProfile() => OpenProfile("返回主菜单", ShowMenu);
-
-        private void OpenProfile(string backLabel, Action onBack)
+        private void BuildProfilePage()
         {
-            profileBackText = string.IsNullOrWhiteSpace(backLabel) ? "返回主菜单" : backLabel;
-            profileBackAction = onBack ?? ShowMenu;
-            controller.SetSoloPresentation(false);
-            ShowPage("player-profile", "个人名片", profileBackText, profileBackAction);
-
+            profileContent?.RemoveFromHierarchy();
+            profileContent = Box("overlay-profile-content");
+            overlayPageHost.Add(profileContent);
+            profileStatus = Label(string.Empty, "party-message");
+            profileStatus.style.display = DisplayStyle.None;
+            profileContent.Add(profileStatus);
             var slots = Box("party-row party-tabs");
             for (int index = 1; index <= 4; index++)
             {
                 int selected = index;
                 Button tab = Button("档案 " + selected, () => SwitchSlot(selected), "profile-slot-" + selected, selected == slot);
+                tab.SetEnabled(client == null);
                 slots.Add(tab);
             }
             if (slot > 4)
                 slots.Add(Label("命令行档案 " + slot, "party-muted"));
-            content.Add(slots);
+            profileContent.Add(slots);
+            if (client != null)
+                profileContent.Add(Label("当前房间使用加入时的档案。离开房间后可切换档案。", "party-muted party-wrap"));
             if (!LoadProfile())
                 return;
 
@@ -106,7 +107,7 @@ namespace Casino
             {
                 if (pendingRecords.Count > 0)
                 {
-                    SetStatus(recordError);
+                    SetProfileStatus(recordError);
                     return;
                 }
                 string pickedPath = CasinoAvatarImage.PickImageFile();
@@ -114,12 +115,12 @@ namespace Casino
                     return;
                 if (!ImportCustomAvatarFromPath(pickedPath, out string error))
                 {
-                    SetStatus(error);
+                    SetProfileStatus(error);
                     return;
                 }
                 useCustomAvatar = true;
                 RefreshAvatarPreview();
-                SetStatus("已导入自定义头像并保存至本地档案。");
+                SetProfileStatus("已导入自定义头像并保存至本地档案。");
             }, "profile-import-avatar"));
 
             useVectorBtn = Button("切回矢量徽章", () =>
@@ -128,12 +129,12 @@ namespace Casino
                     return;
                 if (profile.CustomAvatar && !PersistCustomAvatarFlag(false, out string error))
                 {
-                    SetStatus(error);
+                    SetProfileStatus(error);
                     return;
                 }
                 useCustomAvatar = false;
                 RefreshAvatarPreview();
-                SetStatus("已切回矢量徽章头像。");
+                SetProfileStatus("已切回矢量徽章头像。");
             }, "profile-use-vector");
             customRow.Add(useVectorBtn);
             panel.Add(customRow);
@@ -170,13 +171,13 @@ namespace Casino
             {
                 if (pendingRecords.Count > 0)
                 {
-                    SetStatus(recordError);
+                    SetProfileStatus(recordError);
                     return;
                 }
                 string name = PartyCard.Clean(nickname.value, 20);
                 if (name.Length == 0)
                 {
-                    SetStatus("请输入昵称。");
+                    SetProfileStatus("请输入昵称。");
                     return;
                 }
                 PartyProfile updated = profile.Copy();
@@ -191,15 +192,15 @@ namespace Casino
                     profiles.Save(slot, updated);
                     profile = updated;
                     identityBridge.NotifyChanged();
-                    SetStatus("个人名片已保存。");
+                    SetProfileStatus("个人名片已保存。");
                 }
                 catch (Exception error) when (IsSaveError(error))
                 {
-                    SetStatus("无法保存名片 · " + error.Message);
+                    SetProfileStatus("无法保存名片 · " + error.Message);
                 }
             }, "profile-save", primary: true));
             panel.Add(actions);
-            content.Add(panel);
+            profileContent.Add(panel);
 
             var records = Box("party-panel");
             records.Add(Label("联机德州战绩", "party-section-title"));
@@ -216,7 +217,7 @@ namespace Casino
                 item.Add(Label("底牌 " + CardsText(record.Hole) + "    公共牌 " + CardsText(record.Board), "party-muted party-wrap"));
                 records.Add(item);
             }
-            content.Add(records);
+            profileContent.Add(records);
         }
 
         internal bool ImportCustomAvatarFromPath(string sourcePath, out string error)
@@ -231,7 +232,10 @@ namespace Casino
             if (!CasinoAvatarImage.ImportAndSave(sourcePath, destination, out Texture2D masked, out error))
                 return false;
             ReplaceAvatarTextureCache(slot, masked);
-            return PersistCustomAvatarFlag(true, out error);
+            if (!profile.CustomAvatar)
+                return PersistCustomAvatarFlag(true, out error);
+            identityBridge.NotifyChanged();
+            return true;
         }
 
         private bool PersistCustomAvatarFlag(bool enabled, out string error)
@@ -257,11 +261,11 @@ namespace Casino
 
         private void SwitchSlot(int selected)
         {
-            if (selected == slot)
+            if (selected == slot || client != null)
                 return;
             if (pendingRecords.Count > 0)
             {
-                SetStatus(recordError ?? "请等待当前档案的战绩保存完成。");
+                SetProfileStatus(recordError ?? "请等待当前档案的战绩保存完成。");
                 return;
             }
             slot = selected;
@@ -269,7 +273,15 @@ namespace Casino
             partyHonors = null;
             LoadProfile();
             identityBridge.NotifyChanged();
-            OpenProfile(profileBackText, profileBackAction);
+            BuildProfilePage();
+        }
+
+        private void SetProfileStatus(string message)
+        {
+            if (profileStatus == null)
+                return;
+            profileStatus.text = message ?? string.Empty;
+            profileStatus.style.display = string.IsNullOrEmpty(message) ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
         private static string CareerLine(PartyCareer career) =>

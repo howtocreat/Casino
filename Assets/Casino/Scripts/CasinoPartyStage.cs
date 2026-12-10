@@ -239,11 +239,6 @@ namespace Casino
                     TrySendChat();
                     evt.StopPropagation();
                 }
-                else if (evt.keyCode == KeyCode.Escape)
-                {
-                    SetChatDrawerOpen(false);
-                    evt.StopPropagation();
-                }
             }, TrickleDown.TrickleDown);
             inputRow.Add(chatInput);
 
@@ -286,26 +281,6 @@ namespace Casino
             {
                 focused.Blur();
                 chatHandleBtn?.Focus();
-            }
-        }
-
-        private void OnMenuKeyDown(KeyDownEvent evt)
-        {
-            if (client == null || displayed == null || chatDrawerWrap == null)
-                return;
-            if (evt.keyCode == KeyCode.Escape && chatDrawerOpen)
-            {
-                SetChatDrawerOpen(false);
-                evt.StopPropagation();
-                return;
-            }
-            if (evt.keyCode == KeyCode.T && !evt.ctrlKey && !evt.altKey && !evt.commandKey && !evt.shiftKey)
-            {
-                Focusable focused = menuRoot.panel?.focusController?.focusedElement;
-                if (focused is TextField || (focused is VisualElement ve && ve.GetFirstAncestorOfType<TextField>() != null))
-                    return;
-                SetChatDrawerOpen(!chatDrawerOpen);
-                evt.StopPropagation();
             }
         }
 

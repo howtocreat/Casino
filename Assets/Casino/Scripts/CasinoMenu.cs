@@ -24,9 +24,6 @@ namespace Casino
         private PartyProfile profile;
         private AchievementTracker partyHonors;
         private int slot;
-        private string profileBackText = "返回主菜单";
-        private Action profileBackAction;
-        private Label mainMenuJincanLabel;
         private Label pageTitleLabel;
         private double now;
         private VisualElement content;
@@ -70,23 +67,26 @@ namespace Casino
                     PartyProfile active = EnsureActiveProfile();
                     return active?.Title == null ? null : AchievementTracker.Catalog.FirstOrDefault(d => d.Id == active.Title)?.Title;
                 },
-                OpenProfileEditor = (onBack, backLabel) => OpenProfile(backLabel, onBack),
                 SetDefaultSlot = SetDefaultProfileSlotFromSettings,
                 SetPublicStats = SetPublicStatsFromSettings
             };
             controller.ExternalHonorsReset = ResetAllPartyHonors;
-            controller.AccountChanged += RefreshMenuJincan;
-            controller.AccountChanged += SyncLanCosmetics;
-            controller.SoloRoundRecorded += RecordSoloRound;
 
             root.Add(soloRoot);
             root.Add(menuRoot);
-            solo = new CasinoView(soloRoot, controller, ShowMenu, () => PartyHonors, identityBridge);
+            solo = new CasinoView(soloRoot, controller, ShowMenu, () => PartyHonors, identityBridge,
+                OpenGlobalPage, OpenStoreOverlay);
             menuRoot.styleSheets.Add(Resources.Load<StyleSheet>("Casino"));
             menuRoot.AddToClassList("casino");
             menuRoot.AddToClassList("party-shell");
             menuRoot.RegisterCallback<GeometryChangedEvent>(Resize);
-            menuRoot.RegisterCallback<KeyDownEvent>(OnMenuKeyDown);
+            menuTopBar = new CasinoTopBar(controller, identityBridge, null, OpenGlobalPage,
+                () => OpenStoreOverlay(StoreTab.Recharge), null, ExitFromMenuTopBar, "退出游戏");
+            MountGlobalOverlay();
+            controller.AccountChanged += RefreshShellWallets;
+            controller.AccountChanged += SyncLanCosmetics;
+            controller.SoloRoundRecorded += RecordSoloRound;
+            identityBridge.Changed += RefreshShellIdentity;
             ShowMenu();
         }
 
@@ -130,7 +130,7 @@ namespace Casino
             if (pendingRecords.Count > 0)
                 return false;
             controller.SetDefaultProfileSlot(selected);
-            if (slot != selected)
+            if (slot != selected && client == null)
             {
                 slot = selected;
                 profile = null;
@@ -174,87 +174,19 @@ namespace Casino
             if (controller.ActivePage != CasinoPage.Lobby)
                 controller.Navigate(CasinoPage.Lobby);
             ShowShell("main-menu");
-            var menu = Box("party-menu");
-            var artwork = Resources.Load<Texture2D>("Art/Lobby");
-            if (artwork != null)
-            {
-                var photo = Box("party-menu-photo");
-                photo.style.backgroundImage = new StyleBackground(artwork);
-                menu.Add(photo);
-            }
-
-            // Main menu top-right JinCan balance capsule
-            var topBar = Box("party-menu-topbar");
-            var jincanCapsule = Box("wallet currency-capsule currency-jincan");
-            jincanCapsule.name = "main-jincan-capsule";
-            jincanCapsule.Add(Label("✦", "wallet-icon currency-jincan-icon"));
-            var jincanBody = Box("wallet-body");
-            jincanBody.Add(Label("金灿", "wallet-caption"));
-            mainMenuJincanLabel = Label(controller.JincanBalance.ToString("#,0", System.Globalization.CultureInfo.InvariantCulture),
-                "wallet-amount currency-jincan-amount");
-            mainMenuJincanLabel.name = "main-jincan-balance";
-            jincanBody.Add(mainMenuJincanLabel);
-            jincanCapsule.Add(jincanBody);
-            var jincanPlus = Button("+", () =>
-            {
-                controller.SelectStoreTab(StoreTab.Recharge);
-                OpenPublicPage(CasinoPage.Store, "雅局商店", "返回主菜单", ShowMenu);
-            }, "main-jincan-plus");
-            jincanPlus.AddToClassList("currency-plus-btn");
-            jincanPlus.AddToClassList("currency-plus-jincan");
-            jincanPlus.tooltip = "前往商店充值金灿";
-            jincanCapsule.Add(jincanPlus);
-            topBar.Add(jincanCapsule);
-            menu.Add(topBar);
-
-            var face = Box("party-menu-face");
-            face.Add(Label("MACAU TABLE CLUB", "party-kicker"));
-            face.Add(Label("澳门雅局", "party-brand"));
-            var play = Box("party-menu-play");
-            play.Add(Button("单人畅玩", () => OpenSolo(CasinoPage.Lobby), "main-solo", primary: true));
-            play.Add(Button("多人联机", OpenLobby, "main-multiplayer"));
-            face.Add(play);
-            var utilities = Box("party-menu-utilities party-row");
-            utilities.Add(Button("收藏室", () => OpenPublicPage(CasinoPage.Collection, "收藏室", "返回主菜单", ShowMenu), "main-collection"));
-            utilities.Add(Button("商店", () =>
-            {
-                controller.SelectStoreTab(StoreTab.Recharge);
-                OpenPublicPage(CasinoPage.Store, "雅局商店", "返回主菜单", ShowMenu);
-            }, "main-store"));
-            utilities.Add(Button("个人名片", () => OpenProfile("返回主菜单", ShowMenu), "main-profile"));
-            utilities.Add(Button("成就馆", () => OpenPublicPage(CasinoPage.Achievements, "成就馆", "返回主菜单", ShowMenu), "main-achievements"));
-            utilities.Add(Button("设置", () => OpenPublicPage(CasinoPage.Settings, "设置", "返回主菜单", ShowMenu), "main-settings"));
-            utilities.Add(Button("退出游戏", Exit, "main-quit"));
-            face.Add(utilities);
-            face.Add(Label("v" + CasinoController.Version, "party-muted party-menu-version"));
-            menu.Add(face);
-            menuRoot.Add(menu);
-        }
-
-        private void RefreshMenuJincan()
-        {
-            if (mainMenuJincanLabel != null)
-                mainMenuJincanLabel.text = controller.JincanBalance.ToString("#,0", System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        internal void OpenPublicPage(CasinoPage page, string title, string backText, Action onBack)
-        {
-            controller.SetSoloPresentation(false);
-            menuRoot.style.display = DisplayStyle.None;
-            soloRoot.style.display = DisplayStyle.Flex;
-            soloRoot.name = "public-" + page.ToString().ToLowerInvariant();
-            solo.SetPublicMode(true, title, backText, onBack);
-            controller.Navigate(page);
-            solo.Render();
+            BuildLounge();
+            menuTopBar.Dropdown.BringToFront();
         }
 
         private void OpenSolo(CasinoPage page)
         {
+            menuTopBar.DismissDropdown();
             controller.SetSoloPresentation(true);
             menuRoot.style.display = DisplayStyle.None;
+            menuRoot.Clear();
+            loungeCareer = null;
             soloRoot.style.display = DisplayStyle.Flex;
             soloRoot.name = "single-player";
-            solo.SetPublicMode(false, null, null, null);
             controller.Navigate(page);
             solo.Render();
             if (page == CasinoPage.Lobby)
@@ -263,10 +195,20 @@ namespace Casino
 
         private void ShowShell(string name)
         {
+            CloseLeaveConfirmation();
+            solo.CloseSoloBrowse();
+            solo.DismissAvatarDropdown();
+            solo.CloseExchangeModal();
             soloRoot.style.display = DisplayStyle.None;
             menuRoot.style.display = DisplayStyle.Flex;
             menuRoot.name = name;
+            menuTopBar.DismissDropdown();
             menuRoot.Clear();
+            menuTopBar.SetExitLabel(name == "main-menu" ? "退出游戏" : "返回主菜单");
+            menuRoot.Add(menuTopBar.Element);
+            menuRoot.Add(menuTopBar.Dropdown);
+            menuTopBar.RefreshIdentity();
+            loungeCareer = null;
         }
 
         private void ShowPage(string name, string title, string backText, Action back)
@@ -280,7 +222,9 @@ namespace Casino
             var header = Box("party-page-header");
             pageTitleLabel = Label(title, "party-page-title");
             header.Add(pageTitleLabel);
-            header.Add(Button(backText, back, "party-back"));
+            if (back != null)
+                header.Add(Button(backText, back, "party-back"));
+            menuTopBar.Dropdown.BringToFront();
             content.Add(header);
             status = Label(string.Empty, "party-message");
             status.style.display = DisplayStyle.None;
@@ -339,13 +283,6 @@ namespace Casino
             }
 
             var bar = Box("party-panel party-row party-lan-actions");
-            var identity = Box("party-row party-lan-identity");
-            if (available)
-            {
-                identity.Add(Avatar(profile));
-                identity.Add(Label(profile.Nickname, "party-name"));
-            }
-            bar.Add(identity);
             Button create = Button("创建德州房间", CreateRoom, "lan-host", primary: true);
             create.SetEnabled(available);
             bar.Add(create);
@@ -497,7 +434,10 @@ namespace Casino
                 RefreshRooms();
 
             if (client == null)
+            {
+                UpdateOverlayTurn();
                 return;
+            }
 
             host?.Pump(now);
             if (host != null)
@@ -506,6 +446,7 @@ namespace Casino
             if (client.Closed || host?.Error != null)
             {
                 OpenLobby(host?.Error ?? client.Error);
+                UpdateOverlayTurn();
                 return;
             }
 
@@ -528,6 +469,7 @@ namespace Casino
                 SetStatus(recordError ?? client.Error);
             }
             UpdateClock();
+            UpdateOverlayTurn();
             UpdatePartyEffects(launchSmokeFocused ?? Application.isFocused);
         }
 
@@ -633,11 +575,19 @@ namespace Casino
 
         public void Dispose()
         {
+            CloseGlobalOverlay();
             SavePendingSoloRecords();
             StopNetwork();
-            controller.AccountChanged -= RefreshMenuJincan;
+            controller.AccountChanged -= RefreshShellWallets;
             controller.AccountChanged -= SyncLanCosmetics;
             controller.SoloRoundRecorded -= RecordSoloRound;
+            identityBridge.Changed -= RefreshShellIdentity;
+            overlayRoot.UnregisterCallback<PointerDownEvent>(OnOverlayBackdrop);
+            BindKeyboard(null);
+            root.UnregisterCallback<FocusInEvent>(KeepModalFocus);
+            root.UnregisterCallback<AttachToPanelEvent>(OnShellAttached);
+            root.UnregisterCallback<DetachFromPanelEvent>(OnShellDetached);
+            overlayView.Dispose();
             controller.ExternalHonorsReset = null;
             solo.Dispose();
             foreach (Texture2D texture in customAvatarCache.Values)
@@ -645,7 +595,6 @@ namespace Casino
             customAvatarCache.Clear();
             ClearRemoteAvatarCache();
             menuRoot.UnregisterCallback<GeometryChangedEvent>(Resize);
-            menuRoot.UnregisterCallback<KeyDownEvent>(OnMenuKeyDown);
             root.Clear();
         }
 

@@ -41,7 +41,11 @@ namespace Casino
         private string bgmPreviewTrackId;
 
         public bool CanResumeSession => !resumedSession && RoundsPlayed == 0 && Balance == Session.StartingChips && session.HasSavedSession;
-        private bool AwaitingCheckout => ActivePage == CasinoPage.Store && ActiveStoreTab == StoreTab.Recharge &&
+
+        // An overlay checkout may run while ActivePage still belongs to the solo table.
+        internal bool StoreOverlayVisible { get; set; }
+        private bool IsStorePresented => StoreOverlayVisible || ActivePage == CasinoPage.Store;
+        private bool AwaitingCheckout => IsStorePresented && ActiveStoreTab == StoreTab.Recharge &&
             CheckoutPack != null && ReceiptId.Length == 0;
 
         internal void InitializeAccount(string directory)
@@ -185,7 +189,7 @@ namespace Casino
 
         public void SelectPack(string id)
         {
-            if (ActivePage != CasinoPage.Store || ActiveStoreTab != StoreTab.Recharge || CheckoutPack != null)
+            if (!IsStorePresented || ActiveStoreTab != StoreTab.Recharge || CheckoutPack != null)
                 return;
 
             JincanPack pack = Packs.FirstOrDefault(item => item.Id == id);
@@ -209,7 +213,7 @@ namespace Casino
 
         public void CancelCheckout()
         {
-            if (ActivePage != CasinoPage.Store || CheckoutPack == null)
+            if (!IsStorePresented || CheckoutPack == null)
                 return;
 
             CheckoutPack = null;
