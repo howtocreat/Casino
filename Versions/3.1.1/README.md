@@ -1,6 +1,6 @@
 # Casino 3.1.1
 
-Local Windows x64 maintenance & polish release, 10 December 2026. From the project root, run **Casino-Portable.exe** to play. In Unity 6000.6.9f1, use **Casino → Play Lobby** or run **Play-Casino.cmd**.
+Windows x64 release, 10 December 2026. Download the single portable EXE from the [v3.1.1 GitHub Release](https://github.com/howtocreat/Casino/releases/tag/v3.1.1) and double-click it to play. From the project root, run **Casino-Portable.exe**. In Unity 6000.6.9f1, use **Casino → Play Lobby** or run **Play-Casino.cmd**.
 
 ## Changes since 3.1.0
 

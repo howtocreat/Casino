@@ -2,13 +2,13 @@
 
 Casino is a 2D, Chinese-language simulation of a Macau-style casino. Play **Texas Hold'em with 2–8 players over LAN** or explore **10 casino games across 86 tables and machines** in single-player. QM chips and JinCan are virtual currencies. The in-game shop simulates purchases at USD 0.00.
 
-**Local source and Windows x64 build** 3.1.1 · **Unity** 6000.6.9f1 · **Public Windows download** 2.2.1
+**Latest release** 3.1.1 · **Platform** Windows x64 · **Unity** 6000.6.9f1
 
 See the [3.1.1 release notes](Versions/3.1.1/README.md), [3.1.0 release notes](Versions/3.1.0/README.md), and the [3.0.0 local build record](Versions/3.0.0/README.md).
 
 ## Download and play
 
-[**Download Casino 2.2.1 for Windows x64**](https://github.com/howtocreat/Casino/releases/download/v2.2.1/Casino-2.2.1-Windows-x64.exe) · [Public release notes](https://github.com/howtocreat/Casino/releases/tag/v2.2.1) · [Usage and rights](USAGE.md)
+[**Download Casino 3.1.1 for Windows x64**](https://github.com/howtocreat/Casino/releases/download/v3.1.1/Casino-3.1.1-Windows-x64.exe) · [GitHub release notes](https://github.com/howtocreat/Casino/releases/tag/v3.1.1) · [Usage and rights](USAGE.md)
 
 Double-click the downloaded EXE. The portable package includes the game runtime and prepares it automatically on first launch. Select **单人畅玩** to enter the solo casino or follow the steps below to join a friend.
 

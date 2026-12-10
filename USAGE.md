@@ -4,6 +4,7 @@
 
 You may download and run these official, unmodified Windows x64 builds for personal, non-commercial use to the extent the project maintainers can grant that permission.
 
+- [Casino-3.1.1-Windows-x64.exe](https://github.com/howtocreat/Casino/releases/download/v3.1.1/Casino-3.1.1-Windows-x64.exe)
 - [Casino-2.2.1-Windows-x64.exe](https://github.com/howtocreat/Casino/releases/download/v2.2.1/Casino-2.2.1-Windows-x64.exe)
 - [Casino-2.0.2-Windows-x64-Portable.exe](https://github.com/howtocreat/Casino/releases/download/v2.0.2/Casino-2.0.2-Windows-x64-Portable.exe)
 

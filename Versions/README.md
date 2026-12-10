@@ -2,7 +2,7 @@
 
 Version notes are listed newest first. Archive filenames refer to local files. The available Git tags provide versioned release source.
 
-The project-root portable executable contains the most recent locally packaged player. See the [download section](../README.md#download-and-play) for the Windows package linked by the project.
+The project-root portable executable contains the most recent locally packaged player. See the [v3.1.1 GitHub Release](https://github.com/howtocreat/Casino/releases/tag/v3.1.1) for the current public Windows download and the [Releases page](https://github.com/howtocreat/Casino/releases) for previous public builds.
 
 - [3.1.1](3.1.1/README.md) fixes global overlay and confirmation stylesheet loading and modal layering, restores the unified Macau Emerald & Dark-Gold VIP Lounge aesthetic with full-screen `Art/Lobby` main menu backdrop, makes all solo session data (QM balance, unclaimed table winnings, and latest 300 rounds) permanently persistent on startup, unlocks equal local-account JinCan prop usage for LAN guests and hosts, upgrades Treasure Pavilion pool previews to rarity-grouped thumbnail cards, and polishes the Profile view. Local archives are `3.1.1/Casino-3.1.1-Windows-x64.exe` and `3.1.1/Casino-3.1.1-source.zip`.
 - [3.1.0](3.1.0/README.md) adds the shared overlay, solo patron and net-worth views, the expanded Treasure Pavilion, and PartyWire v5 with spectators, replay, stack history, and host-authorized paid props. Local archives are `3.1.0/Casino-3.1.0-Windows-x64.exe` and `3.1.0/Casino-3.1.0-source.zip`.
