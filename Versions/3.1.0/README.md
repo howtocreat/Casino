@@ -2,6 +2,13 @@
 
 Development snapshot, 10 December 2026. Open the source in Unity 6000.6.9f1 and select **Casino → Play Lobby**, or run `Play-Casino.cmd` from the project root. The local Phase 1 source archive is `Casino-3.1.0-source.zip`. The project-root `Casino-Portable.exe` runs the packaged 3.0.0 milestone.
 
+## Wave 1 integration
+
+- The shared top bar opens profile, shop, collection, honors, and settings pages in one overlay. The merged shell retains LAN cosmetic updates and recording of solo rounds to each profile.
+- The account ledger adds rare, epic, and legendary Treasure pools, new pity counters, a wish target, Starlight, and draw history. The current shop interface still uses its previous presentation.
+- On Windows 11 x64 with Unity 6000.6.9f1 and .NET SDK 11.0.100, `Tools/TestCore.ps1` passed 48 suites and `Tools/TestFloor.ps1` passed 13 suites. The Unity lobby entry point also opened the merged main menu in batch-mode Play Mode.
+- The scripted launch smoke still targets earlier menu controls. Interactive overlay checks and a two-machine v5 LAN run remain pending.
+
 ## Phase 3 Core and Phase 5 Core
 
 - Solo results accumulate per profile from settled casino rounds. Wagers and net profit preserve fractional QM. The largest single win records net profit for one round. Existing profiles retain their LAN careers and visibility, and start with private, empty solo careers. Each name-card summary is filtered independently before broadcast.

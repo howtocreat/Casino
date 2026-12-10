@@ -51,7 +51,7 @@ Use **Alt + Enter** or the in-game fullscreen toggle to enter native borderless 
 
 On Windows, preferences, checkpoints, achievement progress, and exported records are stored under **%USERPROFILE%\AppData\LocalLow\MacauTableLab\Casino**.
 
-New solo launches start at **10,000 QM**. Exchange **1 JinCan for 10 QM** using the top-right QM `+` button. The store offers simulated JinCan packs, direct cosmetic sales, and single or five-pull Treasure Pavilion draws. The tenth consecutive pull without a legendary theme is guaranteed legendary. Eligible unowned legendary themes take priority, and duplicates return JinCan.
+New solo launches start at **10,000 QM**. Exchange **1 JinCan for 10 QM** using the top-right QM `+` button. The store offers simulated JinCan packs, direct cosmetic sales, and single or five-pull Treasure Pavilion draws. In the 3.1.0 development source, the Treasure Pavilion engine guarantees a legendary cosmetic by 60 pulls and grants Starlight for duplicate cosmetics. The shop interface update is pending.
 
 The separate **account.json** ledger keeps your JinCan, owned and equipped cosmetics, draw guarantee progress, and honor reward receipts between sessions. A progress reset clears solo and LAN honors and preserves those receipts. See the [account and economy reference](Docs/ACCOUNT-ECONOMY.md).
 
@@ -91,7 +91,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestCore.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\TestFloor.ps1
 ```
 
-The core suites cover chip conservation, eight-player side pots, transport deadlines, blind continuity, room reset, and per-profile medals. The v5 tests exercise both career privacy flags, item ownership and consumption, cosmetic broadcasts, late spectators, paginated history across extensions and reconnect, private live hand names, exact showdown cards, and last-hand replay. The suites also verify permanent account recovery, exchange, purchases and loadout, honor reward deduplication, and atomic Treasure draws. The floor smoke test writes to **Logs/floor-smoke.log**. Run `Play-Casino.cmd -casino-smoke solo` to verify Unity Play Mode. Run `Tools/LaunchDualLanTest.ps1 -Smoke` for an automated match between two Windows processes using profiles 1 and 2. Add `-Direct` to exercise IPv4 loopback instead of discovery. Both runs check closing a guest during their turn and reusing the room port. Automated launch checks use isolated saves under **Logs/**.
+The core suites cover chip conservation, eight-player side pots, transport deadlines, blind continuity, room reset, and per-profile medals. The v5 tests exercise both career privacy flags, item ownership and consumption, cosmetic broadcasts, late spectators, paginated history across extensions and reconnect, private live hand names, exact showdown cards, and last-hand replay. The suites also verify permanent account recovery, exchange, purchases and loadout, honor reward deduplication, and atomic Treasure draws. The floor smoke test writes to **Logs/floor-smoke.log**. Run `Play-Casino.cmd` to open the lobby in Unity Play Mode. The scripted 3.1.0 launch smoke still targets the previous menu controls. For the packaged 3.0.0 player, `Tools/LaunchDualLanTest.ps1 -Smoke` runs an automated match between two Windows processes using profiles 1 and 2. Add `-Direct` to exercise IPv4 loopback instead of discovery. Both runs check closing a guest during their turn and reusing the room port. Automated launch checks use isolated saves under **Logs/**.
 
 ## Project layout
 
